@@ -185,7 +185,7 @@ void copy_engine(const fs::path& engine_src_dir, const fs::path& manifest_file, 
     const fs::path backup = fs::path(engine_dir).concat(L".cy-backup");
 
     bool copied = false;
-    for (const wchar_t* name : {L"cyinstall.exe", L"cyinstall-ui.exe"}) {
+    for (const fs::path& name : {fs::path(exe_name("cyinstall")), fs::path(exe_name("cyinstall-ui"))}) {
         const fs::path src = engine_src_dir / name;
         if (!fs::exists(src, ec)) continue;
         const fs::path dst = engine_dir / name;
@@ -224,7 +224,7 @@ json app_install_json(const Receipt& r)
           {"logs", path_to_utf8(r.paths.logs)}}},
         {"options", r.options},
         {"components", r.components},
-        {"updater", path_to_utf8(r.install_dir / kEngineFolder / L"cyinstall.exe")},
+        {"updater", path_to_utf8(r.install_dir / kEngineFolder / exe_name("cyinstall"))},
     };
 }
 
@@ -246,7 +246,7 @@ json register_uninstall_entry(const Manifest& m, const Receipt& r, Transaction& 
     uint64_t bytes = 0;
     for (const auto& f : r.files) bytes += f.size;
 
-    const fs::path    engine_exe = r.install_dir / kEngineFolder / L"cyinstall.exe";
+    const fs::path    engine_exe = r.install_dir / kEngineFolder / exe_name("cyinstall");
     const std::string exe        = narrow(quote_argument(engine_exe.wstring()));
     const std::string scope_arg  = r.scope == Scope::Machine ? " --scope machine" : "";
 
@@ -255,13 +255,13 @@ json register_uninstall_entry(const Manifest& m, const Receipt& r, Transaction& 
     e.display_name           = m.app.name;
     e.display_version        = r.version;
     e.publisher              = m.app.publisher;
-    e.display_icon           = narrow((r.install_dir / path_from_utf8(m.windows.main_executable)).wstring()) + ",0";
+    e.display_icon           = narrow((r.install_dir / path_from_utf8(m.target().main_executable)).wstring()) + ",0";
     e.install_location       = narrow(r.install_dir.wstring());
     e.url_info_about         = m.app.homepage;
     e.quiet_uninstall_string = exe + " uninstall --app " + m.app.id + scope_arg + " --yes --quiet";
 
     // "Uninstall" and "Modify" in Apps & features open the interface when it is installed.
-    const fs::path  ui_exe = r.install_dir / kEngineFolder / L"cyinstall-ui.exe";
+    const fs::path  ui_exe = r.install_dir / kEngineFolder / exe_name("cyinstall-ui");
     std::error_code ec;
     if (fs::exists(ui_exe, ec)) {
         const std::string ui = narrow(quote_argument(ui_exe.wstring()));

@@ -5,7 +5,11 @@
 #include <cyi/options.hpp>
 #include <cyi/text.hpp>
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <iostream>
@@ -153,8 +157,12 @@ json ask_option(const OptionDef& o, const json& current, const std::string& lang
 
 bool stdin_is_console()
 {
+#ifdef _WIN32
     DWORD mode = 0;
     return GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode) != 0;
+#else
+    return ::isatty(STDIN_FILENO) != 0;
+#endif
 }
 
 bool ConsolePrompt::confirm(std::string_view question, bool default_answer)

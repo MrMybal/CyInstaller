@@ -796,6 +796,21 @@ void parse_integration_extras(Reader& r, const json& integ, Manifest& m)
 
 } // namespace
 
+const PlatformSection& Manifest::target() const
+{
+#ifdef _WIN32
+    return windows;
+#else
+    return linux_platform;
+#endif
+}
+
+const PlatformSection* Manifest::section(std::string_view os) const
+{
+    const PlatformSection* s = os == "win" ? &windows : os == "linux" ? &linux_platform : nullptr;
+    return s && s->declared ? s : nullptr;
+}
+
 ManifestLoadResult parse_manifest(const json& doc)
 {
     Reader   r;
@@ -862,15 +877,22 @@ ManifestLoadResult parse_manifest(const json& doc)
 
     // platforms
     if (const json* platforms = r.object(doc, "platforms", "", true)) {
-        if (const json* win = r.object(*platforms, "windows", "/platforms", true)) {
-            r.unknown_keys(*win, "/platforms/windows", {"archs", "min_os", "main_executable"});
-            if (win->contains("archs")) m.windows.archs = r.strings(*win, "archs", "/platforms/windows");
-            m.windows.min_os          = r.string(*win, "min_os", "/platforms/windows");
-            m.windows.main_executable = r.string(*win, "main_executable", "/platforms/windows", true);
-            for (const auto& a : m.windows.archs)
-                if (a != "x64" && a != "arm64" && a != "x86")
-                    r.error("/platforms/windows/archs", "unknown architecture \"" + a + "\"");
+        r.unknown_keys(*platforms, "/platforms", {"windows", "linux"});
+        for (auto [name, section] : {std::pair{"windows", &m.windows}, std::pair{"linux", &m.linux_platform}}) {
+            const std::string ptr = std::string("/platforms/") + name;
+            const json*       j   = r.object(*platforms, name, "/platforms");
+            if (!j) continue;
+            section->declared = true;
+            r.unknown_keys(*j, ptr, {"archs", "min_os", "main_executable"});
+            if (j->contains("archs")) section->archs = r.strings(*j, "archs", ptr);
+            section->min_os          = r.string(*j, "min_os", ptr);
+            section->main_executable = r.string(*j, "main_executable", ptr, true);
+            for (const auto& a : section->archs)
+                if (a != "x64" && a != "arm64" && (a != "x86" || section == &m.linux_platform))
+                    r.error(ptr + "/archs", "unknown architecture \"" + a + "\"");
         }
+        if (!m.windows.declared && !m.linux_platform.declared)
+            r.error("/platforms", "at least one of \"windows\" and \"linux\" is required");
     }
 
     // install

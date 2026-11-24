@@ -45,11 +45,14 @@ struct AppInfo {
     std::string   license;
 };
 
-struct WindowsPlatform {
+// platforms.windows / platforms.linux: what the application provides for one system.
+struct PlatformSection {
+    bool                     declared = false;   // present in the manifest
     std::vector<std::string> archs{"x64"};
     std::string              min_os;
     std::string              main_executable;
 };
+using WindowsPlatform = PlatformSection;
 
 struct InstallConfig {
     std::vector<Scope>          scopes{Scope::User};
@@ -238,7 +241,13 @@ struct Manifest {
     std::vector<PrereqRequirement>  prerequisites;
     AppInfo                         app;
     std::string                     github;   // "owner/repo"
-    WindowsPlatform                 windows;
+    PlatformSection                 windows;
+    PlatformSection                 linux_platform;
+
+    // The section of the system the engine runs on ("win" or "linux", see os_name()).
+    const PlatformSection& target() const;
+    // The section for "win" or "linux", nullptr for another name or an undeclared section.
+    const PlatformSection* section(std::string_view os) const;
     InstallConfig                   install;
     PathsConfig                     paths;
     std::vector<std::string>        mutable_files;

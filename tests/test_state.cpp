@@ -1,5 +1,8 @@
 #include "test_helpers.hpp"
 
+#include <cyi/platform.hpp>
+#include <cyi/text.hpp>
+
 #include <cyi/error.hpp>
 #include <cyi/state.hpp>
 #include <cyi/text.hpp>
@@ -15,8 +18,8 @@ namespace {
 // Redirects every known folder to a temporary sandbox for the duration of a test.
 class Sandbox {
 public:
-    Sandbox() { _wputenv_s(L"CYI_SANDBOX", dir_.path().c_str()); }
-    ~Sandbox() { _wputenv_s(L"CYI_SANDBOX", L""); }
+    Sandbox() { cyi::set_env_var("CYI_SANDBOX", cyi::path_to_utf8(dir_.path())); }
+    ~Sandbox() { cyi::set_env_var("CYI_SANDBOX", std::nullopt); }
     const fs::path& path() const { return dir_.path(); }
 
 private:
@@ -44,7 +47,9 @@ TEST_CASE("receipt round trip")
     const Receipt back = Receipt::from_json(j);
     CHECK(back.app_id == r.app_id);
     CHECK(back.install_dir == r.install_dir);
+#ifdef _WIN32
     CHECK(j["install_dir"] == "C:/Users/me/AppData/Local/Programs/Sample App");
+#endif
     CHECK(back.paths.extra.size() == 1);
     CHECK(back.paths.extra[0].second == PathCategory::UserFiles);
     CHECK(back.files[0].size == 12);
@@ -79,7 +84,10 @@ TEST_CASE("operation lock is exclusive and released on destruction")
     }
     OperationLock again(Scope::User, "mrmybal.sample", "install");
     again.release();
+#ifdef _WIN32   // deleted on close; on Linux the file stays (an flock on a deleted file would race)
     CHECK_FALSE(fs::exists(app_state_dir(Scope::User, "mrmybal.sample") / L"lock"));
+#endif
+    OperationLock third(Scope::User, "mrmybal.sample", "install");   // free again
 }
 
 TEST_CASE("receipts are listed per scope")

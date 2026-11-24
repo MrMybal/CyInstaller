@@ -4,14 +4,15 @@ add_executable(cyinstall_tests
     test_manifest.cpp
     test_options.cpp
     test_archive.cpp
-    test_fs_safety.cpp
     test_state.cpp
     test_phase2.cpp
     test_phase3.cpp
-    test_phase4.cpp
     test_phase7.cpp
     test_portable.cpp
 )
+if(WIN32)   # Windows paths and prerequisites detected through the registry
+    target_sources(cyinstall_tests PRIVATE test_fs_safety.cpp test_phase4.cpp)
+endif()
 target_link_libraries(cyinstall_tests PRIVATE cyinstall_core cyi_doctest cyi_miniz)
 # Internal headers of the engine (detail:: helpers).
 target_include_directories(cyinstall_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/core/src")
@@ -24,6 +25,18 @@ add_test(NAME unit COMMAND cyinstall_tests)
 # End-to-end test: installs and uninstalls a sample application in a sandbox.
 add_executable(cyi_sample_app sample_app/main.cpp)
 cyi_apply_compile_options(cyi_sample_app)
+
+if(NOT WIN32)
+    # Linux: end-to-end tests in Python (tests/e2e_linux), in a sandbox.
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(NAME e2e_linux
+        COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/e2e_linux/basic.py"
+                --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"
+                --work-dir "${CMAKE_CURRENT_BINARY_DIR}/e2e_linux")
+    add_test(NAME portable COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_portable.py")
+    add_test(NAME messages COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_messages.py")
+    return()
+endif()
 
 # An application using the C++ client header, for the phase 6 test.
 add_executable(cyi_client_app client_app/main.cpp)

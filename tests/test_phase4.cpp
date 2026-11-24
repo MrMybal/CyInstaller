@@ -25,11 +25,11 @@ namespace {
 
 class Sandbox {
 public:
-    Sandbox() { _wputenv_s(L"CYI_SANDBOX", dir_.path().c_str()); }
+    Sandbox() { cyi::set_env_var("CYI_SANDBOX", cyi::path_to_utf8(dir_.path())); }
     ~Sandbox()
     {
         delete_registry_key({"HKCU", "Software/CyInstaller-Sandbox"});
-        _wputenv_s(L"CYI_SANDBOX", L"");
+        cyi::set_env_var("CYI_SANDBOX", std::nullopt);
     }
     const fs::path& path() const { return dir_.path(); }
 

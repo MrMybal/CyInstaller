@@ -118,7 +118,7 @@ void apply_integrations(const IntegrationContext& c, std::vector<json>& records,
     for (const auto& s : m.shortcuts) {
         if (!evaluate_condition(s.when, c.options)) continue;
         ShortcutSpec spec;
-        spec.link      = detail::shortcut_folder(kf, s.location) / widen(c.vars.resolve(s.name) + ".lnk");
+        spec.link      = detail::shortcut_folder(kf, s.location) / widen(c.vars.resolve(s.name) + shortcut_extension());
         spec.target    = c.vars.resolve_path(s.target);
         spec.arguments = widen(c.vars.resolve(s.args));
         if (!s.working_dir.empty()) spec.working_dir = c.vars.resolve_path(s.working_dir);
@@ -132,7 +132,7 @@ void apply_integrations(const IntegrationContext& c, std::vector<json>& records,
     }
 
     const std::string main_icon =
-        native(c.vars.resolve("{install_dir}/") + m.windows.main_executable) + ",0";
+        native(c.vars.resolve("{install_dir}/") + m.target().main_executable) + ",0";
 
     // File associations: our ProgID, listed in OpenWithProgids; default handler only if there is none.
     bool assoc_changed = false;

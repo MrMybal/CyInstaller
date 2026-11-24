@@ -19,22 +19,15 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
-# Linux is in progress (docs/11-roadmap.md, phase 7): only the portable part of the engine is
-# compiled there for now, to keep it portable.
+# Linux is in progress (docs/11-roadmap.md, phase 7): the engine and cyinstall, without the interface.
 if(NOT WIN32)
-    message(WARNING "CyInstaller: Linux support is in progress; only the portable sources of the engine are compiled.")
-    set(CYI_PORTABLE_ONLY ON)
     set(CYI_BUILD_UI OFF)
-    set(CYI_BUILD_TESTS OFF)
 endif()
 
 include(cmake/CompilerOptions.cmake)
 include(cmake/Dependencies.cmake)
 
 add_subdirectory(src/core)
-if(CYI_PORTABLE_ONLY)
-    return()
-endif()
 add_subdirectory(src/cli)
 if(CYI_BUILD_UI)
     add_subdirectory(src/ui)

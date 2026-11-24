@@ -139,7 +139,7 @@ void delete_shortcut(const LegacyAction& a, const Variables& vars, EventSink& ev
 {
     const fs::path    p   = vars.resolve_path(a.path);
     const std::string ext = to_lower_ascii(narrow(p.extension().wstring()));
-    if (ext != ".lnk" && ext != ".url") throw Error(ExitCode::InvalidManifest, "not a shortcut: " + path_to_utf8(p));
+    if (ext != ".lnk" && ext != ".url" && ext != ".desktop") throw Error(ExitCode::InvalidManifest, "not a shortcut: " + path_to_utf8(p));
     std::error_code ec;
     std::string     error;
     if (fs::exists(p, ec) && sys::delete_file(p, error)) events.log(LogLevel::Info, "deleted " + path_to_utf8(p));

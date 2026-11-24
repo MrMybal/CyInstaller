@@ -20,7 +20,11 @@
 
 #include <CLI11.hpp>
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <csignal>
+#endif
 
 #include <fstream>
 #include <iostream>
@@ -34,6 +38,7 @@ namespace {
 
 CancellationToken g_cancel;
 
+#ifdef _WIN32
 BOOL WINAPI on_console_ctrl(DWORD type)
 {
     if (type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT) {
@@ -42,6 +47,9 @@ BOOL WINAPI on_console_ctrl(DWORD type)
     }
     return FALSE;
 }
+#else
+extern "C" void on_signal(int) { g_cancel.cancel(); }
+#endif
 
 struct GlobalOptions {
     bool        json_output     = false;
@@ -201,19 +209,14 @@ int run_elevated_copy(Session& session, const ElevationRequired& e)
 }
 
 // A secret key from a file, else from an environment variable (both optional), without the line end.
-std::string read_secret_key(const std::string& file, const wchar_t* env_var)
+std::string read_secret_key(const std::string& file, const char* env_name)
 {
     std::string key;
     if (!file.empty()) {
         const auto bytes = read_file_bytes(path_from_utf8(file));
         key.assign(bytes.begin(), bytes.end());
-    } else if (env_var) {
-        wchar_t* value = nullptr;
-        size_t   len   = 0;
-        if (_wdupenv_s(&value, &len, env_var) == 0 && value) {
-            key = narrow(value);
-            std::free(value);
-        }
+    } else if (env_name) {
+        key = env_var(env_name).value_or("");
     }
     while (!key.empty() && (key.back() == '\n' || key.back() == '\r' || key.back() == ' ')) key.pop_back();
     return key;
@@ -235,7 +238,7 @@ int cmd_info(Session& s, const GlobalOptions& g, const std::string& app_id)
               {"protocol", kProtocol},
               {"executable", path_to_utf8(current_executable())},
               {"elevated", is_elevated()},
-              {"arch", windows_arch()}};
+              {"arch", system_arch()}};
     if (auto sb = sandbox_root()) r["sandbox"] = path_to_utf8(*sb);
 
     std::string text = "CyInstaller " + std::string(kEngineVersion) + " (protocol " + std::to_string(kProtocol) + ")";
@@ -366,6 +369,7 @@ std::optional<int> relocate_if_needed(const GlobalOptions& g, const std::string&
 
 } // namespace
 
+#ifdef _WIN32
 int wmain(int argc, wchar_t** wargv)
 {
     SetConsoleOutputCP(CP_UTF8);
@@ -373,6 +377,13 @@ int wmain(int argc, wchar_t** wargv)
 
     std::vector<std::string> args;
     for (int i = 0; i < argc; ++i) args.push_back(narrow(wargv[i]));
+#else
+int main(int argc, char** cargv)
+{
+    std::signal(SIGINT, on_signal);
+    std::signal(SIGTERM, on_signal);
+    std::vector<std::string> args(cargv, cargv + argc);
+#endif
     std::vector<const char*> argv;
     for (const auto& a : args) argv.push_back(a.c_str());
 
@@ -799,12 +810,7 @@ int wmain(int argc, wchar_t** wargv)
                 const auto bytes = read_file_bytes(path_from_utf8(sign_key));
                 secret           = std::string(bytes.begin(), bytes.end());
             } else {
-                wchar_t* value = nullptr;
-                size_t   len   = 0;
-                if (_wdupenv_s(&value, &len, L"CYINSTALLER_SIGNING_KEY") == 0 && value) {
-                    secret = narrow(value);
-                    std::free(value);
-                }
+                secret = env_var("CYINSTALLER_SIGNING_KEY").value_or("");
             }
             if (secret.empty()) throw Error(ExitCode::InvalidArgs, "no secret key: use --key <file> or CYINSTALLER_SIGNING_KEY");
             const fs::path file = path_from_utf8(sign_file);
@@ -826,8 +832,8 @@ int wmain(int argc, wchar_t** wargv)
             if (!rel_hooks.empty()) rel_req.hooks_dir = fs::absolute(path_from_utf8(rel_hooks));
             if (!rel_previous.empty()) rel_req.previous_update = fs::absolute(path_from_utf8(rel_previous));
             if (!rel_notes.empty()) rel_req.notes_file = fs::absolute(path_from_utf8(rel_notes));
-            rel_req.secret_key         = read_secret_key(rel_key, L"CYINSTALLER_SIGNING_KEY");
-            rel_req.rotate_from_secret = read_secret_key(rel_rotate_from, L"CYINSTALLER_ROTATE_FROM_KEY");
+            rel_req.secret_key         = read_secret_key(rel_key, "CYINSTALLER_SIGNING_KEY");
+            rel_req.rotate_from_secret = read_secret_key(rel_rotate_from, "CYINSTALLER_ROTATE_FROM_KEY");
             json r       = build_release(rel_req, session.events());
             r["code"]    = 0;
             r["status"]  = "ok";

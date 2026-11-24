@@ -46,6 +46,9 @@ uint64_t free_space(const fs::path& path);
 // Opens a file with a C stdio mode ("rb", "wb", "ab"): nullptr on failure.
 std::FILE* open_file(const fs::path& file, const char* mode);
 
+// Linux: makes a file executable (0755) or not (0644), as stored in a package. Nothing on Windows.
+void set_executable(const fs::path& file, bool executable);
+
 // Cryptographically secure random bytes. Throws Error on failure.
 void random_bytes(uint8_t* out, size_t size);
 

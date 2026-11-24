@@ -333,8 +333,12 @@ json build_update_json(const ReleaseManifestInput& in)
     const auto ref = [](const fs::path& file) {
         return json{{"file", narrow(file.filename().wstring())}, {"sha256", sha256_file(file)}, {"size", fs::file_size(file)}};
     };
-    for (const auto& arch : m.windows.archs) {
-        const std::string platform = "win-" + arch;
+    std::vector<std::string> platforms;
+    for (const auto& a : m.windows.archs)
+        if (m.windows.declared) platforms.push_back("win-" + a);
+    for (const auto& a : m.linux_platform.archs)
+        if (m.linux_platform.declared) platforms.push_back("linux-" + a);
+    for (const auto& platform : platforms) {
         const fs::path    payload  = in.assets_dir / widen(m.app.file_name + "-" + v + "-" + platform + ".zip");
         const fs::path    setup    = in.assets_dir / widen(m.app.file_name + "-" + v + "-" + platform + "-setup.exe");
         const fs::path    engine   = in.assets_dir / widen("cyinstall-" + platform + ".zip");

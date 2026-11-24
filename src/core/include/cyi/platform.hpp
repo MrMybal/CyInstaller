@@ -41,12 +41,23 @@ std::optional<fs::path> sandbox_root();   // CYI_SANDBOX, if set
 
 bool     is_elevated();
 fs::path current_executable();
-std::string windows_arch();   // "x64", "arm64", "x86"
+std::string system_arch();   // "x64", "arm64", "x86"
+std::string os_name();
+
+// The file name of a program of the engine: "cyinstall" -> "cyinstall.exe" on Windows.
+inline std::string exe_name(std::string_view base)
+{
+#ifdef _WIN32
+    return std::string(base) + ".exe";
+#else
+    return std::string(base);
+#endif
+}       // "win" or "linux": prefix of the release platforms ("win-x64", "linux-x64")
 
 // --- Shortcuts -------------------------------------------------------------------------------
 
 struct ShortcutSpec {
-    fs::path     link;   // full path of the .lnk file
+    fs::path     link;   // full path of the shortcut (.lnk, .desktop)
     fs::path     target;
     std::wstring arguments;
     fs::path     working_dir;
@@ -56,6 +67,7 @@ struct ShortcutSpec {
 };
 
 void create_shortcut(const ShortcutSpec& spec);
+std::string shortcut_extension();   // ".lnk" on Windows, ".desktop" on Linux
 
 // --- Registry --------------------------------------------------------------------------------
 

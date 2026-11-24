@@ -114,7 +114,8 @@ CyInstaller/
 │  │     ├─ *_windows.cpp      implémentation Windows de sys.hpp, cyi/platform.hpp (dossiers, registre,
 │  │     │                     raccourcis, processus, élévation, scripts, environnement),
 │  │     │                     cyi/http.hpp (WinHTTP) et de l'empaquetage des setups (ressources PE)
-│  │     └─ *_linux.cpp        (phase 7) XDG, .desktop, /proc, pkexec, libcurl, setup ELF
+│  │     └─ *_linux.cpp        dossiers XDG, raccourcis .desktop, registre émulé (registry.json), /proc et
+│  │                           signaux, posix_spawn, pkexec, libcurl ; setup ELF à venir
 │  ├─ cli/                     cyinstall.exe
 │  └─ ui/                      cyinstall-ui.exe (CyUI + backend DirectX 11)
 ├─ catalog/

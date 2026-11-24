@@ -171,7 +171,7 @@ fs::path current_executable()
     }
 }
 
-std::string windows_arch()
+std::string system_arch()
 {
     USHORT process = 0, native = 0;
     if (IsWow64Process2(GetCurrentProcess(), &process, &native)) {
@@ -512,10 +512,16 @@ std::optional<std::string> env_var(std::string_view name)
 
 void set_env_var(std::string_view name, const std::optional<std::string>& value)
 {
-    SetEnvironmentVariableW(widen(name).c_str(), value ? widen(*value).c_str() : nullptr);
+    // _wputenv_s updates both the C runtime copy (read by env_var) and the process environment
+    // (inherited by child processes); an empty value removes the variable.
+    _wputenv_s(widen(name).c_str(), value ? widen(*value).c_str() : L"");
 }
 
 uint32_t current_process_id() { return GetCurrentProcessId(); }
+
+std::string os_name() { return "win"; }
+
+std::string shortcut_extension() { return ".lnk"; }
 
 fs::path system_directory()
 {

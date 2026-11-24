@@ -96,6 +96,8 @@ std::FILE* open_file(const fs::path& file, const char* mode)
     return _wfopen_s(&f, file.c_str(), widen(mode).c_str()) == 0 ? f : nullptr;
 }
 
+void set_executable(const fs::path&, bool) {}
+
 void random_bytes(uint8_t* out, size_t size)
 {
     if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, out, static_cast<ULONG>(size), BCRYPT_USE_SYSTEM_PREFERRED_RNG)))

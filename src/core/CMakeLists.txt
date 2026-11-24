@@ -31,6 +31,7 @@ set(CYI_CORE_PORTABLE
     src/op_prereq.cpp
     src/release.cpp
     src/messages.cpp
+    src/http_common.cpp
 )
 
 # One implementation of the system layer (sys.hpp, cyi/platform.hpp, cyi/http.hpp, setup packaging)
@@ -47,14 +48,14 @@ if(WIN32)
     )
     set(CYI_CORE_SYSTEM_LIBS wintrust crypt32 version winhttp ole32 shell32 shlwapi uuid advapi32 user32 rstrtmgr bcrypt)
 else()
-    # Linux (phase 7): the system layer is not written yet. The portable sources are compiled alone,
-    # so that they stay portable.
-    add_library(cyinstall_portable OBJECT ${CYI_CORE_PORTABLE})
-    target_include_directories(cyinstall_portable PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/src")
-    target_compile_definitions(cyinstall_portable PRIVATE CYI_ENGINE_VERSION="${PROJECT_VERSION}" CYI_PROTOCOL=${CYI_PROTOCOL_VERSION})
-    target_link_libraries(cyinstall_portable PRIVATE nlohmann_json::nlohmann_json cyi_miniz cyi_monocypher)
-    cyi_apply_compile_options(cyinstall_portable)
-    return()
+    set(CYI_CORE_SYSTEM
+        src/sys_linux.cpp
+        src/platform_linux.cpp
+        src/http_curl.cpp
+        src/setup_package_linux.cpp
+    )
+    find_package(CURL REQUIRED)
+    set(CYI_CORE_SYSTEM_LIBS CURL::libcurl)
 endif()
 
 add_library(cyinstall_core STATIC

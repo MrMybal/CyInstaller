@@ -36,6 +36,10 @@ les éditeurs grâce à la clé `$schema`). Ce document en est la référence li
       "archs": ["x64"],
       "min_os": "10.0.17763",
       "main_executable": "MonApp.exe"
+    },
+    "linux": {
+      "archs": ["x64"],
+      "main_executable": "bin/monapp"
     }
   },
 
@@ -174,8 +178,14 @@ les éditeurs grâce à la clé `$schema`). Ce document en est la référence li
 }
 ```
 
-Seuls `schema_version`, `app.id`, `app.name`, `app.publisher`, `source.github`,
-`platforms.windows.main_executable` et `signing.publisher_key` sont **obligatoires**.
+Seuls `schema_version`, `app.id`, `app.name`, `app.publisher`, `source.github`, une section de `platforms`
+(`windows` et/ou `linux`) avec son `main_executable`, et `signing.publisher_key` sont **obligatoires**.
+
+**Plateformes.** Chaque section décrit ce que l'app fournit pour un système : `archs` (`x64`, `arm64`, et `x86` sous
+Windows), `main_executable` (chemin dans le paquet), `min_os`. Le moteur lit la section du système où il tourne ; une
+app sans section pour ce système est refusée à l'installation. Les paquets d'une release sont nommés par plateforme :
+`<file_name>-<version>-win-x64.zip`, `<file_name>-<version>-linux-x64.zip` ; sous Linux, les permissions Unix
+stockées dans le zip sont conservées (programmes exécutables).
 Tout le reste a une valeur par défaut. Un manifeste minimal fait une vingtaine de lignes ([§14](#14-manifeste-minimal)).
 
 ## 2. Variables

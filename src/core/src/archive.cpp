@@ -63,6 +63,7 @@ private:
 struct Entry {
     mz_uint      index;
     ArchiveEntry info;
+    uint32_t     unix_mode = 0;   // permissions stored by a Unix zip tool (0 = none)
 };
 
 std::vector<Entry> validated_entries(mz_zip_archive* zip)
@@ -90,7 +91,7 @@ std::vector<Entry> validated_entries(mz_zip_archive* zip)
         if (!seen.insert(to_lower_ascii(path)).second && !st.m_is_directory)
             throw Error(ExitCode::IntegrityFailed, "duplicate entry in archive: " + path);
 
-        entries.push_back({i, {path, st.m_uncomp_size, st.m_is_directory != 0}});
+        entries.push_back({i, {path, st.m_uncomp_size, st.m_is_directory != 0}, made_by_os == 3 ? unix_mode & 0777u : 0u});
     }
     return entries;
 }
@@ -240,6 +241,7 @@ std::vector<ExtractedFile> extract_archive(const fs::path& zip, const fs::path& 
         if (!ok || !out)
             throw Error(ExitCode::IntegrityFailed, "cannot extract " + e.info.path + " (corrupted archive?)");
 
+        if (e.unix_mode) sys::set_executable(target, (e.unix_mode & 0111u) != 0);   // keeps programs runnable on Linux
         files.push_back({e.info.path, e.info.size, sink.hash.finish()});
     }
     return files;

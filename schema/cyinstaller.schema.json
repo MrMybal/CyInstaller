@@ -43,8 +43,19 @@
 
     "platforms": {
       "type": "object",
-      "required": ["windows"],
+      "minProperties": 1,
+      "additionalProperties": false,
       "properties": {
+        "linux": {
+          "type": "object",
+          "required": ["main_executable"],
+          "additionalProperties": false,
+          "properties": {
+            "archs": { "type": "array", "items": { "enum": ["x64", "arm64"] }, "uniqueItems": true, "default": ["x64"] },
+            "min_os": { "type": "string" },
+            "main_executable": { "type": "string", "description": "Path of the main executable in the package, e.g. bin/myapp." }
+          }
+        },
         "windows": {
           "type": "object",
           "required": ["main_executable"],

@@ -19,6 +19,19 @@ ctest --test-dir build -C Release --output-on-failure
 Résultat : `build\bin\Release\cyinstall.exe` (ligne de commande) et `cyinstall-ui.exe` (interface CyUI), exe
 autonomes, runtime C++ lié statiquement. `-DCYI_BUILD_UI=OFF` construit sans l'interface.
 
+## Build (Linux, en cours)
+
+Prérequis : g++ ≥ 13 ou Clang, CMake ≥ 3.24, Ninja, libcurl (`libcurl4-openssl-dev`), Python 3 pour les tests.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Résultat : `build/bin/cyinstall` (ligne de commande, scope utilisateur). Pas encore d'interface ni de setup Linux
+(docs/11-roadmap.md, phase 7).
+
 ## Construire un setup
 
 ```powershell
@@ -48,6 +61,8 @@ app C++ : [`client/cyinstall_client.hpp`](client/cyinstall_client.hpp) (autres l
 - `tools/check_schema.py` (hors ctest, `pip install pyyaml jsonschema`) : workflows et schéma du manifeste.
 - `e2e_phase7` : confirmation du démarrage et retour arrière, rétrogradations, rotation de clé, élévation pour
   « tous les utilisateurs » (simulée), reçu perdu reconstruit par `repair`.
+- `e2e_linux` (Linux) : installation, vérification, réparation, application en cours d'exécution, désinstallation
+  standard et complète, releases signées (install --repo, check, update, rollback), en bac à sable.
 - `portable` : aucun fichier portable du moteur n'appelle Windows directement (`tools/check_portable.py`).
 - `messages` : chaque message du moteur a sa version française (`tools/check_messages.py`, si Python est présent).
 - `e2e` à `e2e_phase4` : installent (avec prérequis), vérifient, réparent, modifient, mettent à jour (releases signées lues dans un dossier local) et désinstallent une application d'exemple avec `cyinstall.exe`, dans un **bac à sable** :

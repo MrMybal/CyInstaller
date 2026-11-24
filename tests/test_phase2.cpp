@@ -22,8 +22,8 @@ namespace {
 
 class Sandbox {
 public:
-    Sandbox() { _wputenv_s(L"CYI_SANDBOX", dir_.path().c_str()); }
-    ~Sandbox() { _wputenv_s(L"CYI_SANDBOX", L""); }
+    Sandbox() { cyi::set_env_var("CYI_SANDBOX", cyi::path_to_utf8(dir_.path())); }
+    ~Sandbox() { cyi::set_env_var("CYI_SANDBOX", std::nullopt); }
     const fs::path& path() const { return dir_.path(); }
 
 private:
@@ -210,6 +210,7 @@ TEST_CASE("an interrupted operation is undone by the next one")
     CHECK_FALSE(Transaction::recover(Scope::User, "mrmybal.sample", sink));   // nothing left
 }
 
+#ifdef _WIN32
 TEST_CASE("sandbox registry mapping")
 {
     Sandbox sb;
@@ -230,3 +231,4 @@ TEST_CASE("sandbox registry mapping")
     delete_registry_key({"HKCU", "Software/CyInstaller-Sandbox"});
     CHECK_FALSE(registry_key_exists(user));
 }
+#endif

@@ -51,9 +51,12 @@ json build_release(const ReleaseRequest& req, EventSink& ev)
     const auto version = SemVer::parse(req.version);
     if (!version) throw Error(ExitCode::InvalidArgs, "invalid version \"" + req.version + "\" (expected x.y.z)");
     const std::string v = version->to_string();
-    if (req.platform.rfind("win-", 0) != 0 ||
-        std::find(m.windows.archs.begin(), m.windows.archs.end(), req.platform.substr(4)) == m.windows.archs.end())
-        throw Error(ExitCode::InvalidArgs, "platform " + req.platform + " is not declared in platforms.windows.archs");
+    // "win-x64" -> platforms.windows, "linux-x64" -> platforms.linux.
+    const size_t           dash    = req.platform.find('-');
+    const std::string      os      = req.platform.substr(0, dash);
+    const PlatformSection* section = dash == std::string::npos ? nullptr : m.section(os);
+    if (!section || std::find(section->archs.begin(), section->archs.end(), req.platform.substr(dash + 1)) == section->archs.end())
+        throw Error(ExitCode::InvalidArgs, "platform " + req.platform + " is not declared in the platforms of the manifest");
 
     if (req.secret_key.empty()) throw Error(ExitCode::InvalidArgs, "no signing key (CYINSTALLER_SIGNING_KEY)");
     if (public_key_of(req.secret_key) != m.signing.publisher_key)
@@ -61,8 +64,8 @@ json build_release(const ReleaseRequest& req, EventSink& ev)
 
     std::error_code ec;
     if (!fs::is_directory(req.app_dir, ec)) throw Error(ExitCode::InvalidArgs, "application folder not found: " + path_to_utf8(req.app_dir));
-    if (!fs::is_regular_file(req.app_dir / path_from_utf8(m.windows.main_executable), ec))
-        throw Error(ExitCode::InvalidArgs, m.windows.main_executable + " is not in " + path_to_utf8(req.app_dir));
+    if (!fs::is_regular_file(req.app_dir / path_from_utf8(section->main_executable), ec))
+        throw Error(ExitCode::InvalidArgs, section->main_executable + " is not in " + path_to_utf8(req.app_dir));
     for (const char* reserved : {"_cyinstall", "_hooks"})
         if (fs::exists(req.app_dir / reserved, ec))
             throw Error(ExitCode::InvalidArgs, "the application folder must not contain " + std::string(reserved) + "/ (reserved)");

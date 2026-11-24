@@ -2,10 +2,13 @@ add_executable(cyinstall
     main.cpp
     console_prompt.cpp
     relocation.cpp
-    cyinstall.rc
 )
+if(WIN32)
+    target_sources(cyinstall PRIVATE cyinstall.rc)
+    target_link_libraries(cyinstall PRIVATE shell32)
+endif()
 
-target_link_libraries(cyinstall PRIVATE cyinstall_core cyi_cli11 shell32)
+target_link_libraries(cyinstall PRIVATE cyinstall_core cyi_cli11)
 target_compile_definitions(cyinstall PRIVATE
     CYI_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
     CYI_VERSION_MINOR=${PROJECT_VERSION_MINOR}

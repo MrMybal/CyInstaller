@@ -28,10 +28,17 @@ TEST_CASE("variables")
 {
     Variables v;
     v.set("app.name", "MonApp");
+#ifdef _WIN32
     v.set_path("programs", fs::path(L"C:\\Users\\me\\AppData\\Local\\Programs"));
     CHECK(v.resolve("{programs}/{app.name}") == "C:/Users/me/AppData/Local/Programs/MonApp");
     CHECK(v.resolve("{{literal}}") == "{literal}");
     CHECK(v.resolve_path("{programs}/{app.name}") == fs::path(L"C:\\Users\\me\\AppData\\Local\\Programs\\MonApp"));
+#else
+    v.set_path("programs", fs::path("/home/me/.local/opt"));
+    CHECK(v.resolve("{programs}/{app.name}") == "/home/me/.local/opt/MonApp");
+    CHECK(v.resolve("{{literal}}") == "{literal}");
+    CHECK(v.resolve_path("{programs}/{app.name}") == fs::path("/home/me/.local/opt/MonApp"));
+#endif
     CHECK_THROWS_AS(v.resolve("{unknown}"), Error);
     CHECK_THROWS_AS(v.resolve("{app.name"), Error);
     CHECK_THROWS_AS(v.resolve_path("relative/{app.name}"), Error);

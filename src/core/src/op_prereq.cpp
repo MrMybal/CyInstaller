@@ -18,7 +18,7 @@ json run_prereq(const PrereqRequest& req, OperationContext& ctx)
     std::optional<Receipt>  receipt;
     std::optional<Manifest> manifest;
     json                    options;
-    std::string             arch = windows_arch();
+    std::string             arch = system_arch();
 
     if (!req.app_id.empty()) {
         detail::Opened o = detail::open_installation(req.app_id, req.scope);

@@ -4,8 +4,10 @@
 #include <cyi/platform.hpp>
 #include <cyi/text.hpp>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
+#endif
 
 #include <string>
 
@@ -13,6 +15,12 @@ namespace cyi::cli {
 
 std::optional<int> run_relocated_if_needed(const std::filesystem::path& install_dir, const std::wstring& extra_args)
 {
+#ifndef _WIN32
+    // On Linux a running program can be replaced or deleted: no copy is needed.
+    (void)install_dir;
+    (void)extra_args;
+    return std::nullopt;
+#else
     const fs::path self = current_executable();
     if (!path_is_within(self, install_dir)) return std::nullopt;
 
@@ -35,6 +43,7 @@ std::optional<int> run_relocated_if_needed(const std::filesystem::path& install_
     // Do not keep the installation folder busy.
     SetCurrentDirectoryW(dir.c_str());
     return run_and_wait(dir / self.filename(), args, dir);
+#endif
 }
 
 } // namespace cyi::cli

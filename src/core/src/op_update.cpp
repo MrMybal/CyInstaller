@@ -36,7 +36,7 @@ namespace {
 
 int64_t now_unix() { return static_cast<int64_t>(std::time(nullptr)); }
 
-std::string platform_of(const Receipt& r) { return "win-" + r.arch; }
+std::string platform_of(const Receipt& r) { return os_name() + "-" + r.arch; }
 
 // Downloads go to the per-user cache, except for an elevated operation on a machine-wide
 // installation: it uses the protected cache of %ProgramData% and never trusts a file a user could
@@ -327,7 +327,7 @@ void reintegrate(const Manifest& m, Receipt& r, const std::vector<json>& old_rec
 void relaunch_app(const Manifest& m, const Receipt& r, const std::string& from_version, const std::string& extra_args,
                   EventSink& ev)
 {
-    const fs::path exe  = r.install_dir / path_from_utf8(m.windows.main_executable);
+    const fs::path exe  = r.install_dir / path_from_utf8(m.target().main_executable);
     std::wstring   args = L"--cy-updated-from " + quote_argument(widen(from_version));
     if (!extra_args.empty()) args += L" " + widen(extra_args);
     try {
@@ -351,12 +351,12 @@ json delegate_to_release_engine(ReleaseSource& src, const Receipt& r, const Upda
                                                   " but provides no engine");
     const fs::path zip = obtain_asset(src, r, um, *engine, "download_engine", ctx, ev);
     const fs::path dir = create_unique_directory(fs::temp_directory_path(), L"cyinstall-engine-");
-    extract_archive(zip, dir, {}, [](const std::string& p) { return iequals(p, "cyinstall.exe") || iequals(p, "cyinstall-ui.exe"); });
+    extract_archive(zip, dir, {}, [](const std::string& p) { return iequals(p, exe_name("cyinstall")) || iequals(p, exe_name("cyinstall-ui")); });
     std::error_code ec;
-    if (!fs::exists(dir / L"cyinstall.exe", ec)) throw Error(ExitCode::IntegrityFailed, "the engine package has no cyinstall.exe");
+    if (!fs::exists(dir / exe_name("cyinstall"), ec)) throw Error(ExitCode::IntegrityFailed, "the engine package has no " + exe_name("cyinstall"));
 
     ev.log(LogLevel::Info, "running the operation with the engine of the release");
-    const int code = run_and_wait(dir / L"cyinstall.exe", current_arguments() + L" --delegated", dir);
+    const int code = run_and_wait(dir / exe_name("cyinstall"), current_arguments() + L" --delegated", dir);
     std::vector<std::string> errors;   // the delegated engine has exited: nothing is locked anymore
     if (!remove_tree(dir, errors)) schedule_delayed_delete({{dir, true}});
     return {{"delegated_exit_code", code}};
@@ -396,10 +396,10 @@ json apply_update(ReleaseSource& src, detail::Opened& o, const UpdateManifest& u
         const fs::path zip = obtain_asset(src, r, um, *engine, "download_engine", ctx, ev);
         engine_tmp         = create_unique_directory(fs::temp_directory_path(), L"cyinstall-engine-");
         extract_archive(zip, engine_tmp, {}, [](const std::string& p) {
-            return iequals(p, "cyinstall.exe") || iequals(p, "cyinstall-ui.exe");
+            return iequals(p, exe_name("cyinstall")) || iequals(p, exe_name("cyinstall-ui"));
         });
         std::error_code ec;
-        if (fs::exists(engine_tmp / L"cyinstall.exe", ec)) engine_src = engine_tmp;
+        if (fs::exists(engine_tmp / exe_name("cyinstall"), ec)) engine_src = engine_tmp;
     }
 
     // New receipt (files filled below).
@@ -583,9 +583,10 @@ ReleaseDownload download_release(const std::string& repo, const std::string& ver
         throw Error(ExitCode::IntegrityFailed, "cyinstaller.json does not match update.json");
     ev.step("resolve", StepStatus::Done);
 
-    const AssetRef* payload = um.asset("win-" + windows_arch(), "payload");
-    if (!payload && windows_arch() == "arm64") payload = um.asset("win-x64", "payload");
-    if (!payload) throw Error(ExitCode::InvalidArgs, "this release has no package for win-" + windows_arch());
+    const std::string platform = os_name() + "-" + system_arch();
+    const AssetRef*   payload  = um.asset(platform, "payload");
+    if (!payload && system_arch() == "arm64") payload = um.asset(os_name() + "-x64", "payload");
+    if (!payload) throw Error(ExitCode::InvalidArgs, "this release has no package for " + platform);
     d.payload = d.dir / widen(payload->file);
     ev.step("download", StepStatus::Start, "Downloading " + payload->file);
     src->fetch("v" + um.version.to_string(), payload->file, d.payload, progress_options("download", ctx, ev));

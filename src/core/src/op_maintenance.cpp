@@ -86,7 +86,7 @@ VerifyReport verify_installation(const Receipt& r, const Manifest* m, EventSink&
             if (!known.count(to_lower_ascii(rel)) && !is_mutable(m, rel)) report.extra.push_back(rel);
         }
     }
-    for (const wchar_t* name : {L"cyinstall.exe", L"cyinstaller.json", L"app-install.json"})
+    for (const fs::path& name : {fs::path(exe_name("cyinstall")), fs::path("cyinstaller.json"), fs::path("app-install.json")})
         if (!fs::exists(engine / name, ec)) report.engine_missing = true;
 
     for (const auto& i : r.integrations)
@@ -239,8 +239,8 @@ Receipt rebuild_receipt(const RepairRequest& req, EventSink& ev)
     r.version         = version->to_string();
     r.channel         = info.value("channel", "stable");
     r.scope           = scope_from_string(info.value("scope", "user")).value_or(Scope::User);
-    r.arch            = windows_arch();
-    if (std::find(m.windows.archs.begin(), m.windows.archs.end(), r.arch) == m.windows.archs.end()) r.arch = "x64";
+    r.arch            = system_arch();
+    if (std::find(m.target().archs.begin(), m.target().archs.end(), r.arch) == m.target().archs.end()) r.arch = "x64";
     r.install_dir     = dir;
     r.github          = m.github;
     r.installed_at    = utc_now_iso8601();
@@ -291,7 +291,7 @@ Receipt rebuild_receipt(const RepairRequest& req, EventSink& ev)
             !verify_signature(bytes, std::string(sig_bytes.begin(), sig_bytes.end()),
                               follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key)))
             throw Error(ExitCode::IntegrityFailed, "the update.json of version " + r.version + " is not signed by the publisher");
-        if (const AssetRef* a = um.asset("win-" + r.arch, "payload")) r.payload = {a->file, a->sha256, a->size};
+        if (const AssetRef* a = um.asset(os_name() + "-" + r.arch, "payload")) r.payload = {a->file, a->sha256, a->size};
     }
     ev.log(LogLevel::Warn, "the receipt of " + r.name + " was lost: rebuilt from " + path_to_utf8(dir / kEngineFolder));
     save_receipt(r);
@@ -590,7 +590,7 @@ json run_modify(const ModifyRequest& req, OperationContext& ctx)
 
 json option_defaults_document(const Manifest& m, Scope scope)
 {
-    const Variables vars = detail::base_variables(m, scope, "0.0.0", windows_arch());
+    const Variables vars = detail::base_variables(m, scope, "0.0.0", system_arch());
     return {{"schema_version", 1},
             {"app_id", m.app.id},
             {"options", default_option_values(m, vars)},

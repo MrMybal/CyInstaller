@@ -15,7 +15,7 @@ namespace cyi::ui {
 
 App::App(LaunchConfig cfg, Host& host) : cfg_(std::move(cfg)), host_(host), mode_(cfg_.mode)
 {
-    arch_ = windows_arch();
+    arch_ = system_arch();
     if (!cfg_.capture_dir.empty()) runner_.prompt().set_auto_answer(true);
     try {
         switch (mode_) {

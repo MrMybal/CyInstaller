@@ -23,8 +23,10 @@ namespace {
 
 std::string pick_arch(const Manifest& m)
 {
-    const std::string native = windows_arch();
-    const auto&       archs  = m.windows.archs;
+    if (!m.target().declared)
+        throw Error(ExitCode::InvalidArgs, m.app.name + " is not available for " + (os_name() == "win" ? "Windows" : "Linux"));
+    const std::string native = system_arch();
+    const auto&       archs  = m.target().archs;
     if (std::find(archs.begin(), archs.end(), native) != archs.end()) return native;
     if (native == "arm64" && std::find(archs.begin(), archs.end(), "x64") != archs.end()) return "x64";   // emulation
     throw Error(ExitCode::InvalidArgs, m.app.name + " is not available for this architecture (" + native + ")");
@@ -54,10 +56,10 @@ uint64_t check_archive(const fs::path& payload, const Manifest& m, const std::ve
         if (iequals(first, reserved))
             throw Error(ExitCode::IntegrityFailed, "the package must not contain the reserved folder " + reserved + "/");
         if (e.is_dir || !detail::file_selected(m, e.path, components)) continue;
-        if (iequals(e.path, m.windows.main_executable)) has_main = true;
+        if (iequals(e.path, m.target().main_executable)) has_main = true;
         total += e.size;
     }
-    if (!has_main) throw Error(ExitCode::IntegrityFailed, "the package does not contain " + m.windows.main_executable);
+    if (!has_main) throw Error(ExitCode::IntegrityFailed, "the package does not contain " + m.target().main_executable);
     return total;
 }
 
@@ -233,7 +235,7 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
                 {"scope", to_string(r.scope)},
                 {"install_dir", path_to_utf8(r.install_dir)},
                 {"components", r.components},
-                {"main_executable", path_to_utf8(r.install_dir / path_from_utf8(m.windows.main_executable))},
+                {"main_executable", path_to_utf8(r.install_dir / path_from_utf8(m.target().main_executable))},
                 {"log", path_to_utf8(oplog.path())},
                 {"message", message}};
     } catch (const Error& e) {

@@ -67,10 +67,16 @@ def main():
             'source': {'github': 'MrMybal/Demo'},
             'platforms': {'linux': {'archs': ['x64', 'arm64'], 'main_executable': 'demo-app'}},
             'files': {'mutable': ['settings.ini']},
-            'integration': {'shortcuts': [
-                {'location': 'start_menu', 'name': '{app.name}', 'target': '{install_dir}/demo-app'},
-                {'location': 'desktop', 'name': '{app.name}', 'target': '{install_dir}/demo-app', 'option': 'desktop_shortcut'},
-            ]},
+            'integration': {
+                'shortcuts': [
+                    {'location': 'start_menu', 'name': '{app.name}', 'target': '{install_dir}/demo-app'},
+                    {'location': 'desktop', 'name': '{app.name}', 'target': '{install_dir}/demo-app', 'option': 'desktop_shortcut'},
+                ],
+                'file_associations': [{'extension': '.demo', 'prog_id': 'MrMybal.Demo.Project', 'description': 'Demo project',
+                                       'command': '"{install_dir}/demo-app" "%1"'}],
+                'url_protocols': [{'scheme': 'demoapp', 'command': '"{install_dir}/demo-app" --url "%1"'}],
+                'path_env': {'dirs': ['{install_dir}/bin'], 'option': 'add_to_path'},
+            },
             'signing': {'publisher_key': key},
         }
 
@@ -82,7 +88,8 @@ def main():
             for name, data, mode in [('demo-app', Path(args.sample_app).read_bytes(), 0o755),
                                      ('readme.txt', f'v{version}\n'.encode(), 0o644),
                                      ('data/sub/file.txt', b'data\n', 0o644),
-                                     ('settings.ini', b'default=1\n', 0o644)]:
+                                     ('settings.ini', b'default=1\n', 0o644),
+                                     ('bin/demo-tool', b'#!/bin/sh\necho demo-tool\n', 0o755)]:
                 info = zipfile.ZipInfo(name)
                 info.create_system = 3   # Unix: the permissions are in external_attr
                 info.external_attr = (stat.S_IFREG | mode) << 16
@@ -91,7 +98,7 @@ def main():
 
     payload = work / 'DemoApp-1.0.0-linux-x64.zip'
     make_payload(payload, '1.0.0')
-    install = ['install', '--manifest', str(manifest), '--payload', str(payload), '--version', '1.0.0']
+    install = ['install', '--manifest', str(manifest), '--payload', str(payload), '--version', '1.0.0', '--set', 'add_to_path=true']
 
     # --- install --------------------------------------------------------------------------------
     print('install')
@@ -110,6 +117,28 @@ def main():
     check(entry['values']['InstallLocation']['data'] == str(install_dir), 'application entry recorded (emulated registry)')
     code, r, _ = run('list')
     check(code == 0 and any(a['app_id'] == 'mrmybal.demo' for a in r.get('apps', [])), 'list shows the application')
+
+    print('desktop integrations')
+    mime_xml = home / '.local/share/mime/packages/mrmybal.demo-mrmybal-demo-project.xml'
+    opener = applications / 'mrmybal.demo-open-mrmybal-demo-project.desktop'
+    url_handler = applications / 'mrmybal.demo-url-demoapp.desktop'
+    mimeapps = home / '.config/mimeapps.list'
+    tool_link = home / '.local/bin/demo-tool'
+    check(mime_xml.is_file() and '*.demo' in mime_xml.read_text() and 'application/x-mrmybal-demo-project' in mime_xml.read_text(),
+          'MIME type defined for *.demo')
+    check(opener.is_file() and 'MimeType=application/x-mrmybal-demo-project;' in opener.read_text() and ' %f' in opener.read_text(),
+          'file handler (.desktop with MimeType and %f)')
+    check(url_handler.is_file() and 'x-scheme-handler/demoapp' in url_handler.read_text() and '--url %u' in url_handler.read_text(),
+          'URL handler (.desktop with %u)')
+    check(mimeapps.is_file() and 'x-scheme-handler/demoapp=mrmybal.demo-url-demoapp.desktop;' in mimeapps.read_text(),
+          'default handler of demoapp: in mimeapps.list')
+    check(tool_link.is_symlink() and os.readlink(tool_link) == str(install_dir / 'bin/demo-tool'),
+          'PATH: ~/.local/bin/demo-tool links to the tool')
+    out = subprocess.run([str(tool_link)], capture_output=True, text=True).stdout
+    check('demo-tool' in out, 'the linked tool runs')
+    info = json.loads((install_dir / '_cyinstall/app-install.json').read_text())
+    check(info['paths']['cache'] == str(home / '.cache/CyberAlien/Demo App') and
+          info['paths']['logs'] == str(home / '.local/state/CyberAlien/Demo App/logs'), 'cache and logs in the XDG folders')
     code, r, _ = run(*install)
     check(code == 18, f'a second install is refused (code {code})')
 
@@ -153,6 +182,9 @@ def main():
     check((config / 'prefs.json').is_file(), 'a standard uninstall keeps the configuration')
     reg = json.loads(registry.read_text())
     check('mrmybal.demo' not in json.dumps(reg), 'application entry removed')
+    check(not mime_xml.exists() and not opener.exists() and not url_handler.exists() and not tool_link.is_symlink(),
+          'MIME type, handlers and PATH link removed')
+    check('demoapp' not in mimeapps.read_text(), 'default handler removed from mimeapps.list')
 
     code, r, _ = run(*install)
     code2, r, _ = run('uninstall', '--app', 'mrmybal.demo', '--clean', '--yes')

@@ -33,6 +33,8 @@ struct KnownFolders {
     fs::path temp;
     fs::path windows;
     fs::path cyi_state;
+    fs::path cache_home;   // XDG_CACHE_HOME on Linux, = localappdata on Windows
+    fs::path state_home;   // XDG_STATE_HOME on Linux, = localappdata on Windows
 };
 
 KnownFolders           known_folders(Scope scope);
@@ -210,6 +212,36 @@ void launch_detached(const fs::path& exe, const std::wstring& args, const fs::pa
 // machine-wide installation), it runs with the rights of the desktop shell, never as administrator.
 // Otherwise the same as launch_detached.
 void launch_as_desktop_user(const fs::path& exe, const std::wstring& args, const fs::path& working_dir);
+
+// --- Desktop integration without a registry (Linux, freedesktop.org) --------------------------------
+// Windows keeps file associations, URL protocols and PATH in the registry (integration.cpp). On
+// Linux these functions write the freedesktop.org equivalents and return the integration records of
+// what they created: {"type": "file", "path"} (a .desktop file, a MIME definition, a link in a bin
+// folder) or {"type": "mime_default", "mime", "desktop"} (default handler in mimeapps.list).
+bool uses_registry_integrations();   // true on Windows
+
+struct DesktopHandler {
+    std::string  app_id;
+    std::string  app_name;
+    std::string  name;         // part of the file names: <app_id>-<name>.desktop
+    std::wstring command;      // Windows-style command line, "%1" = the file or URL
+    fs::path     icon;
+};
+
+struct DesktopResult {
+    std::vector<nlohmann::json> records;
+    std::vector<std::string>    warnings;
+};
+
+// Extension ".ext" opened by the application: MIME type application/x-<prog_id>, glob *.ext.
+DesktopResult desktop_file_association(Scope scope, const DesktopHandler& handler, const std::string& extension,
+                                       const std::string& prog_id, const std::string& description);
+// URL scheme handled by the application; default handler only if the scheme has none.
+DesktopResult desktop_url_scheme(Scope scope, const DesktopHandler& handler, const std::string& scheme);
+// The executables of `dir` linked into ~/.local/bin (/usr/local/bin for "machine"); existing names are kept.
+DesktopResult desktop_path_links(Scope scope, const fs::path& dir);
+void          remove_desktop_record(const nlohmann::json& record);
+bool          desktop_record_present(const nlohmann::json& record);
 
 // --- Environment and scripts ----------------------------------------------------------------------
 

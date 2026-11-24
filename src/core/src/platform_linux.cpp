@@ -265,6 +265,8 @@ KnownFolders known_folders(Scope scope)
     k.startup      = machine ? root / "etc/xdg/autostart" : k.appdata / "autostart";
     k.temp         = sandbox ? root / "tmp" : fs::path(env_var("TMPDIR").value_or("/tmp"));
     k.cyi_state    = machine ? k.programdata / "cyinstaller" : k.localappdata / "cyinstaller";
+    k.cache_home   = user("XDG_CACHE_HOME", home / ".cache");
+    k.state_home   = user("XDG_STATE_HOME", home / ".local/state");
     return k;
 }
 
@@ -274,7 +276,7 @@ ProtectedFolders protected_folders(Scope scope)
     for (Scope s : {Scope::User, Scope::Machine}) {
         const KnownFolders k = known_folders(s);
         for (const auto* p : {&k.programs, &k.appdata, &k.localappdata, &k.documents, &k.desktop, &k.startmenu, &k.startup,
-                              &k.home, &k.temp, &k.cyi_state})
+                              &k.home, &k.temp, &k.cyi_state, &k.cache_home, &k.state_home})
             if (!p->empty()) pf.known.push_back(*p);
         for (const auto* p : {&k.programfiles, &k.programdata}) pf.roots.push_back(*p);
     }
@@ -349,6 +351,223 @@ void create_shortcut(const ShortcutSpec& spec)
     d << "Terminal=false\n";
     write_text_atomic(spec.link, d.str());
     ::chmod(spec.link.c_str(), 0755);   // a launcher on the desktop must be executable to be trusted
+}
+
+// --- freedesktop.org integrations ---------------------------------------------------------------------
+
+namespace {
+
+struct DesktopDirs {
+    fs::path applications, mime, mimeapps, bin;
+};
+
+DesktopDirs desktop_dirs(Scope scope)
+{
+    const KnownFolders k       = known_folders(scope);
+    const auto         sandbox = sandbox_root();
+    if (scope == Scope::Machine) {
+        const fs::path root = sandbox ? *sandbox : fs::path("/");
+        return {root / "usr/local/share/applications", root / "usr/local/share/mime", {}, root / "usr/local/bin"};
+    }
+    return {k.startmenu, k.localappdata / "mime", k.appdata / "mimeapps.list", k.home / ".local/bin"};
+}
+
+std::string xml_escape(const std::string& s)
+{
+    std::string out;
+    for (char c : s) {
+        switch (c) {
+        case '&': out += "&amp;"; break;
+        case '<': out += "&lt;"; break;
+        case '>': out += "&gt;"; break;
+        case '"': out += "&quot;"; break;
+        default: out += c;
+        }
+    }
+    return out;
+}
+
+// Exec= of a handler: "%1" of the Windows-style command becomes the field code (%f or %u).
+std::string handler_exec(const std::wstring& command, const char* field)
+{
+    std::string exec;
+    bool        has_field = false;
+    for (const auto& a : split_arguments(command)) {
+        std::string part = a;
+        if (const size_t pos = part.find("%1"); pos != std::string::npos) {
+            exec += (exec.empty() ? "" : " ") + std::string(field);   // a field code stands alone
+            has_field = true;
+            continue;
+        }
+        exec += (exec.empty() ? "" : " ") + desktop_quote(part);
+    }
+    if (!has_field) exec += std::string(" ") + field;
+    return exec;
+}
+
+json file_record(const fs::path& p) { return {{"type", "file"}, {"path", path_to_utf8(p)}}; }
+
+fs::path write_handler(const DesktopDirs& d, const DesktopHandler& h, const std::string& mime, const char* field)
+{
+    const fs::path file = d.applications / (h.app_id + "-" + h.name + ".desktop");
+    std::ostringstream s;
+    s << "[Desktop Entry]\nType=Application\nVersion=1.5\nName=" << desktop_value(h.app_name) << "\n"
+      << "Exec=" << handler_exec(h.command, field) << "\n"
+      << "MimeType=" << mime << ";\nNoDisplay=true\nTerminal=false\n";
+    const std::string ext = to_lower_ascii(h.icon.extension().string());
+    if (ext == ".png" || ext == ".svg" || ext == ".xpm") s << "Icon=" << h.icon.string() << "\n";
+    write_text_atomic(file, s.str());
+    return file;
+}
+
+// [Default Applications] of mimeapps.list: the current handler of `mime`, or empty.
+std::string read_default(const fs::path& mimeapps, const std::string& mime)
+{
+    std::ifstream in(mimeapps);
+    bool          section = false;
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.front() == '[') {
+            section = line.rfind("[Default Applications]", 0) == 0;
+            continue;
+        }
+        if (section && line.rfind(mime + "=", 0) == 0) {
+            std::string v = line.substr(mime.size() + 1);
+            return v.substr(0, v.find(';'));
+        }
+    }
+    return {};
+}
+
+// Sets (or removes, with an empty desktop) the default handler of `mime` in mimeapps.list.
+void write_default(const fs::path& mimeapps, const std::string& mime, const std::string& desktop)
+{
+    std::vector<std::string> lines;
+    {
+        std::ifstream in(mimeapps);
+        for (std::string line; std::getline(in, line);) lines.push_back(line);
+    }
+    bool   section = false, done = desktop.empty();
+    size_t section_end = lines.size(), section_start = lines.size();
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (!lines[i].empty() && lines[i].front() == '[') {
+            if (section) section_end = i;
+            section = lines[i].rfind("[Default Applications]", 0) == 0;
+            if (section) section_start = i;
+            continue;
+        }
+        if (section && lines[i].rfind(mime + "=", 0) == 0) {
+            if (desktop.empty()) lines[i] = "\x01";   // removed below
+            else lines[i] = mime + "=" + desktop + ";";
+            done = true;
+        }
+    }
+    if (!done) {
+        if (section_start == lines.size()) {
+            lines.push_back("[Default Applications]");
+            lines.push_back(mime + "=" + desktop + ";");
+        } else {
+            lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(std::min(section_end, lines.size())), mime + "=" + desktop + ";");
+        }
+    }
+    std::string out;
+    for (const auto& l : lines)
+        if (l != "\x01") out += l + "\n";
+    write_text_atomic(mimeapps, out);
+}
+
+} // namespace
+
+bool uses_registry_integrations() { return false; }
+
+DesktopResult desktop_file_association(Scope scope, const DesktopHandler& handler, const std::string& extension,
+                                       const std::string& prog_id, const std::string& description)
+{
+    const DesktopDirs d = desktop_dirs(scope);
+    std::string       mime_name = to_lower_ascii(prog_id);
+    std::replace(mime_name.begin(), mime_name.end(), '.', '-');
+    const std::string mime = "application/x-" + mime_name;
+    DesktopResult     r;
+
+    const fs::path xml = d.mime / "packages" / (handler.app_id + "-" + mime_name + ".xml");
+    write_text_atomic(xml, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                           "<mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n"
+                           "  <mime-type type=\"" + mime + "\">\n"
+                           "    <comment>" + xml_escape(description) + "</comment>\n"
+                           "    <glob pattern=\"*" + xml_escape(extension) + "\"/>\n"
+                           "  </mime-type>\n"
+                           "</mime-info>\n");
+    r.records.push_back(file_record(xml));
+    DesktopHandler h = handler;
+    h.name           = "open-" + mime_name;
+    r.records.push_back(file_record(write_handler(d, h, mime, "%f")));
+    return r;
+}
+
+DesktopResult desktop_url_scheme(Scope scope, const DesktopHandler& handler, const std::string& scheme)
+{
+    const DesktopDirs d    = desktop_dirs(scope);
+    const std::string mime = "x-scheme-handler/" + scheme;
+    DesktopHandler    h    = handler;
+    h.name                 = "url-" + scheme;
+    const std::string desktop = h.app_id + "-" + h.name + ".desktop";
+    DesktopResult     r;
+    if (!d.mimeapps.empty()) {
+        const std::string current = read_default(d.mimeapps, mime);
+        if (!current.empty() && current != desktop) {
+            r.warnings.push_back("URL scheme \"" + scheme + ":\" is already registered by another application: skipped");
+            return r;
+        }
+    }
+    r.records.push_back(file_record(write_handler(d, h, mime, "%u")));
+    if (!d.mimeapps.empty()) {
+        write_default(d.mimeapps, mime, desktop);
+        r.records.push_back({{"type", "mime_default"}, {"mime", mime}, {"desktop", desktop}, {"file", path_to_utf8(d.mimeapps)}});
+    }
+    return r;
+}
+
+DesktopResult desktop_path_links(Scope scope, const fs::path& dir)
+{
+    const DesktopDirs d = desktop_dirs(scope);
+    DesktopResult     r;
+    std::error_code   ec;
+    fs::create_directories(d.bin, ec);
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        struct stat st {};
+        if (::stat(e.path().c_str(), &st) != 0 || !S_ISREG(st.st_mode) || !(st.st_mode & S_IXUSR)) continue;
+        const fs::path link = d.bin / e.path().filename();
+        std::error_code lec;
+        if (fs::is_symlink(link, lec) && fs::read_symlink(link, lec) == e.path()) {
+            r.records.push_back(file_record(link));   // already ours
+            continue;
+        }
+        if (fs::exists(fs::symlink_status(link, lec))) {
+            r.warnings.push_back(path_to_utf8(link) + " already exists: not replaced");
+            continue;
+        }
+        fs::create_symlink(e.path(), link, lec);
+        if (lec) r.warnings.push_back("cannot create " + path_to_utf8(link) + ": " + lec.message());
+        else r.records.push_back(file_record(link));
+    }
+    return r;
+}
+
+void remove_desktop_record(const json& record)
+{
+    const std::string type = record.value("type", "");
+    if (type == "file") {
+        ::unlink(path_from_utf8(record.value("path", "")).c_str());
+    } else if (type == "mime_default") {
+        const fs::path file = path_from_utf8(record.value("file", ""));
+        if (read_default(file, record.value("mime", "")) == record.value("desktop", "")) write_default(file, record.value("mime", ""), "");
+    }
+}
+
+bool desktop_record_present(const json& record)
+{
+    if (record.value("type", "") != "file") return true;   // a default handler may be changed by the user
+    std::error_code ec;
+    return fs::exists(fs::symlink_status(path_from_utf8(record.value("path", "")), ec));
 }
 
 // --- Registry (emulated in registry.json) -----------------------------------------------------------
@@ -637,7 +856,23 @@ fs::path find_in_path(const std::string& program)
 RegistryLocation environment_location(Scope scope) { return registry_location(scope, "Environment"); }
 
 void notify_environment_changed() {}
-void notify_associations_changed() {}
+
+void notify_associations_changed()
+{
+    for (Scope s : {Scope::User, Scope::Machine}) {
+        if (s == Scope::Machine && !is_elevated() && !sandbox_root()) continue;
+        const DesktopDirs d = desktop_dirs(s);
+        std::error_code   ec;
+        RunOptions        o;
+        o.timeout = std::chrono::seconds(30);
+        if (fs::is_directory(d.mime / "packages", ec))
+            if (const fs::path tool = find_in_path("update-mime-database"); !tool.empty())
+                run_captured(tool, quote_argument(d.mime.wstring()), o);
+        if (fs::is_directory(d.applications, ec))
+            if (const fs::path tool = find_in_path("update-desktop-database"); !tool.empty())
+                run_captured(tool, quote_argument(d.applications.wstring()), o);
+    }
+}
 
 // --- Processes --------------------------------------------------------------------------------------
 

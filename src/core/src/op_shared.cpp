@@ -40,7 +40,9 @@ Variables base_variables(const Manifest& m, Scope scope, const std::string& vers
     v.set("app.publisher", m.app.publisher);
     v.set("app.file_name", m.app.file_name);
     v.set("version", version);
-    v.set("os", "win");
+    v.set("os", os_name());
+    v.set_path("cache_home", k.cache_home);
+    v.set_path("state_home", k.state_home);
     v.set("arch", arch);
     return v;
 }

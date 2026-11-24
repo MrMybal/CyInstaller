@@ -45,7 +45,11 @@ TEST_CASE("minimal manifest gets the documented defaults")
     CHECK(m.install.default_scope == Scope::User);
     CHECK(m.install.default_dir.at(Scope::User) == "{programs}/{app.name}");
     CHECK(m.paths.config == "{appdata}/{app.publisher}/{app.name}");
+#ifdef _WIN32
     CHECK(m.paths.cache == "{localappdata}/{app.publisher}/{app.name}/cache");
+#else
+    CHECK(m.paths.cache == "{cache_home}/{app.publisher}/{app.name}");
+#endif
     CHECK(m.update.default_channel == "stable");
 }
 

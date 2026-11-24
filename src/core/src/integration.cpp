@@ -107,6 +107,40 @@ void record(std::vector<json>& records, Transaction& tx, json r, bool existed)
     records.push_back(std::move(r));
 }
 
+// File associations, URL protocols and PATH on Linux (desktop_* functions of the platform).
+void apply_desktop_integrations(const IntegrationContext& c, std::vector<json>& records, Transaction& tx, EventSink& events)
+{
+    const Manifest& m = c.manifest;
+    DesktopHandler  base;
+    base.app_id   = m.app.id;
+    base.app_name = m.app.name;
+    const auto take = [&](DesktopResult r) {
+        for (auto& rec : r.records) record(records, tx, std::move(rec), false);   // written now: undone on failure
+        for (const auto& w : r.warnings) events.log(LogLevel::Warn, w);
+    };
+    bool assoc_changed = false;
+    for (const auto& f : m.file_associations) {
+        if (!evaluate_condition(f.when, c.options)) continue;
+        DesktopHandler h = base;
+        h.command        = widen(c.vars.resolve(f.command));
+        if (!f.icon.empty()) h.icon = split_icon(c.vars.resolve(f.icon)).first;
+        take(desktop_file_association(c.scope, h, f.extension, f.prog_id, f.description.empty() ? m.app.name : c.vars.resolve(f.description)));
+        assoc_changed = true;
+    }
+    for (const auto& u : m.url_protocols) {
+        if (!evaluate_condition(u.when, c.options)) continue;
+        DesktopHandler h = base;
+        h.command        = widen(c.vars.resolve(u.command));
+        take(desktop_url_scheme(c.scope, h, u.scheme));
+        assoc_changed = true;
+    }
+    if (assoc_changed) notify_associations_changed();
+    for (const auto& p : m.path_env) {
+        if (!evaluate_condition(p.when, c.options)) continue;
+        for (const auto& d : p.dirs) take(desktop_path_links(c.scope, c.vars.resolve_path(d)));
+    }
+}
+
 } // namespace
 
 void apply_integrations(const IntegrationContext& c, std::vector<json>& records, Transaction& tx, EventSink& events)
@@ -134,6 +168,9 @@ void apply_integrations(const IntegrationContext& c, std::vector<json>& records,
     const std::string main_icon =
         native(c.vars.resolve("{install_dir}/") + m.target().main_executable) + ",0";
 
+    if (!uses_registry_integrations()) {   // Linux: freedesktop.org files (platform)
+        apply_desktop_integrations(c, records, tx, events);
+    } else {
     // File associations: our ProgID, listed in OpenWithProgids; default handler only if there is none.
     bool assoc_changed = false;
     for (const auto& f : m.file_associations) {
@@ -212,8 +249,9 @@ void apply_integrations(const IntegrationContext& c, std::vector<json>& records,
         }
     }
     if (env_changed) notify_environment_changed();
+    }
 
-    // Custom registry values.
+    // Custom registry values (kept in registry.json on Linux, see platform_linux.cpp).
     for (const auto& g : m.registry) {
         if (!evaluate_condition(g.when, c.options)) continue;
         const RegistryLocation key     = registry_location(c.scope, c.vars.resolve(g.key));
@@ -272,6 +310,9 @@ void remove_integration(const json& r, EventSink& events)
             registry_set_string(loc, "Path", updated, true);
             notify_environment_changed();
         }
+    } else if (type == "file" || type == "mime_default") {
+        remove_desktop_record(r);
+        if (type == "file" && r.value("path", "").find("/mime/packages/") != std::string::npos) notify_associations_changed();
     } else {
         events.log(LogLevel::Warn, "unknown integration type \"" + type + "\" left in place");
     }
@@ -281,7 +322,7 @@ void remove_integration_undoable(const json& r, Transaction& tx, const fs::path&
 {
     const std::string      type = r.value("type", "");
     const RegistryLocation loc  = loc_of(r);
-    if (type == "shortcut") {
+    if (type == "shortcut" || type == "file") {
         tx.backup_and_remove(path_from_utf8(r.value("path", "")), backup_root);
         return;
     }
@@ -310,6 +351,7 @@ bool integration_present(const json& r)
     if (type == "registry_key") return registry_key_exists(loc_of(r));
     if (type == "registry_value") return registry_value_exists(loc_of(r), r.value("name", ""));
     if (type == "path_env") return path_var_contains(registry_get_string(loc_of(r), "Path").value_or(""), r.value("dir", ""));
+    if (type == "file" || type == "mime_default") return desktop_record_present(r);
     return true;   // file_assoc_default: the user may legitimately pick another default application
 }
 
@@ -318,6 +360,8 @@ std::string describe_integration(const json& r)
     const std::string type = r.value("type", "");
     if (type == "shortcut") return "shortcut " + r.value("path", "");
     if (type == "path_env") return "PATH entry " + r.value("dir", "");
+    if (type == "file") return "file " + r.value("path", "");
+    if (type == "mime_default") return "default handler of " + r.value("mime", "");
     if (type == "registry_value") return "registry value " + r.value("hive", "") + "/" + r.value("key", "") + " : " + r.value("name", "");
     return type + " " + r.value("hive", "") + "/" + r.value("key", "");
 }

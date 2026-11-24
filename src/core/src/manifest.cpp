@@ -937,10 +937,17 @@ ManifestLoadResult parse_manifest(const json& doc)
     }
 
     // paths
+#ifdef _WIN32
     m.paths.config = "{appdata}/{app.publisher}/{app.name}";
     m.paths.data   = "{localappdata}/{app.publisher}/{app.name}/data";
     m.paths.cache  = "{localappdata}/{app.publisher}/{app.name}/cache";
     m.paths.logs   = "{localappdata}/{app.publisher}/{app.name}/logs";
+#else   // XDG: ~/.config, ~/.local/share, ~/.cache, ~/.local/state
+    m.paths.config = "{appdata}/{app.publisher}/{app.name}";
+    m.paths.data   = "{localappdata}/{app.publisher}/{app.name}";
+    m.paths.cache  = "{cache_home}/{app.publisher}/{app.name}";
+    m.paths.logs   = "{state_home}/{app.publisher}/{app.name}/logs";
+#endif
     if (const json* paths = r.object(doc, "paths", "")) {
         r.unknown_keys(*paths, "/paths", {"config", "data", "cache", "logs", "extra"});
         m.paths.config = r.string(*paths, "config", "/paths", false, m.paths.config);

@@ -51,6 +51,8 @@ KnownFolders real_known_folders(Scope scope)
     k.temp         = temp_folder();
     k.windows      = known_folder(FOLDERID_Windows);
     k.cyi_state    = (machine ? k.programdata : k.localappdata) / L"CyInstaller";
+    k.cache_home   = k.localappdata;
+    k.state_home   = k.localappdata;
     return k;
 }
 
@@ -71,6 +73,8 @@ KnownFolders sandbox_known_folders(const fs::path& root, Scope scope)
     k.temp         = root / L"Temp";
     k.windows      = known_folder(FOLDERID_Windows);
     k.cyi_state    = (machine ? k.programdata : k.localappdata) / L"CyInstaller";
+    k.cache_home   = k.localappdata;
+    k.state_home   = k.localappdata;
     return k;
 }
 
@@ -522,6 +526,14 @@ uint32_t current_process_id() { return GetCurrentProcessId(); }
 std::string os_name() { return "win"; }
 
 std::string shortcut_extension() { return ".lnk"; }
+
+// The registry does all of it on Windows (integration.cpp).
+bool          uses_registry_integrations() { return true; }
+DesktopResult desktop_file_association(Scope, const DesktopHandler&, const std::string&, const std::string&, const std::string&) { return {}; }
+DesktopResult desktop_url_scheme(Scope, const DesktopHandler&, const std::string&) { return {}; }
+DesktopResult desktop_path_links(Scope, const fs::path&) { return {}; }
+void          remove_desktop_record(const nlohmann::json&) {}
+bool          desktop_record_present(const nlohmann::json&) { return true; }
 
 fs::path system_directory()
 {

@@ -225,6 +225,7 @@ const Template kFrench[] = {
     {"cannot move downloaded file to {}", "impossible de déplacer le fichier téléchargé vers {}"},
     {"pkexec is not available: run the command with sudo", "pkexec n'est pas disponible : lancez la commande avec sudo"},
     {"request failed for {}: {}", "la requête a échoué pour {} : {}"},
+    {"{} already exists: not replaced", "{} existe déjà : non remplacé"},
     {"prerequisite {}: {}", "prérequis {} : {}"},
     {"prerequisites could not be installed: {}", "les prérequis n'ont pas pu être installés : {}"},
     {"previous installation cleanup failed: {}", "le nettoyage de l'installation précédente a échoué : {}"},

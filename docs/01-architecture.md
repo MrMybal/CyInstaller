@@ -36,6 +36,14 @@
 
 ### Contenu d'un setup
 
+**Linux** : un setup (`.run`) est une copie de `cyinstall` suivie d'un zip (`setup.json`, `cyinstaller.json`, paquet,
+`engine/cyinstall` propre, `license.txt`) et de 16 octets de fin (taille du zip, puis `CYISETUP`). Lancé sans commande,
+`cyinstall` voit qu'il est un setup : il installe l'application (questions dans le terminal, ou `--silent` pour les
+valeurs par défaut), met à jour une autre version installée (une version plus ancienne seulement avec
+`--allow-downgrade`), ou répond `ALREADY_INSTALLED` (18) pour la même version. Le setup en ligne installe depuis les
+releases. Les autres options (`--dir`, `--set`, `--scope`, `--json`…) sont transmises à la commande exécutée.
+
+**Windows** :
 Un setup est une copie de `cyinstall-ui.exe` à laquelle `cyinstall pack` ajoute des ressources Windows (`RCDATA`),
 avant toute signature Authenticode :
 

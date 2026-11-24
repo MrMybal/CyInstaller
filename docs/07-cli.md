@@ -91,6 +91,8 @@ cyinstall options --app <id> --export-defaults | --schema    # idem, d'après le
 
 ```powershell
 cyinstall check     --app <id> [--channel <c>] [--auto] [--json]
+cyinstall update    --app <id> --from-package <zip> --package-manifest <cyinstaller.json> --package-version <x.y.z>
+                    [--allow-downgrade]       # depuis un paquet local (ce que fait un setup plus récent)
 cyinstall update    --app <id> [--version <x.y.z> [--allow-downgrade]] [--download-only] [--apply]
                     [--wait-pid <pid>] [--relaunch [--relaunch-args "..."]] [--json]
 cyinstall update ui --app <id> [--wait-pid <pid>] [--relaunch] [--mandatory-blocks]
@@ -153,7 +155,7 @@ cyinstall pack   --manifest <cyinstaller.json> (--payload <zip> | --online) --ve
 cyinstall release-manifest --manifest <…> --changelog CHANGELOG.md --version <x.y.z> --assets <dossier>
                            [--out update.json] [--history 20] [--previous <update.json>] [--rotate-from <clé>]
 cyinstall release --manifest <cyinstaller.json> --changelog CHANGELOG.md --app-dir <dossier construit>
-                  --version <x.y.z> --out <dossier de release> [--key <fichier>] [--platform win-x64]
+                  --version <x.y.z> --out <dossier de release> [--key <fichier>] [--platform <win-x64|linux-x64…>]
                   [--hooks <dossier>] [--no-websetup] [--sign-command "<commande> {file}"]
                   [--previous <update.json précédent>] [--notes-file <notes.md>] [--history 20]
                   [--rotate-from <ancienne clé secrète>]
@@ -173,6 +175,10 @@ cyinstall release --manifest <cyinstaller.json> --changelog CHANGELOG.md --app-d
 4. `cyinstaller.json`, setup hors ligne et (sauf `--no-websetup`) setup en ligne, chacun signé par `--sign-command`.
 5. `update.json`, `update.json.sig`, puis `SHA256SUMS.txt` sur tous les fichiers. `--notes-file` écrit la section
    du CHANGELOG pour le texte de la release GitHub.
+
+`--platform` vaut par défaut celle du système qui lance la commande : une release Linux se construit sous Linux et une
+release Windows sous Windows, car le moteur livré est celui qui exécute `release` (`cyinstall-<plateforme>.zip`). Les
+setups sont `-setup.exe` / `-websetup.exe` sous Windows, `-setup.run` / `-websetup.run` sous Linux.
 
 `--rotate-from` (ou la variable `CYINSTALLER_ROTATE_FROM_KEY`) change la clé de signature : l'ancienne clé secrète
 signe la nouvelle clé publique (`signing.publisher_key` du manifeste), et ce maillon est ajouté à `key_rotations` de

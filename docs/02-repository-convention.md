@@ -90,6 +90,7 @@ Pour la version `1.4.0` de `MonApp` :
 | `MonApp-1.4.0-win-x64.zip` | ✓ | **Payload** : fichiers de l'app pour Windows x64. Utilisé par install en ligne, update, repair. |
 | `MonApp-1.4.0-win-x64-setup.exe` | ✓ | **Setup hors ligne** : moteur + manifeste + payload embarqués. |
 | `MonApp-win-x64-websetup.exe` | | **Setup en ligne** : moteur + manifeste, télécharge le payload de la dernière version. Nom sans version, pour un lien stable. |
+| `MonApp-1.4.0-linux-x64.zip`, `MonApp-1.4.0-linux-x64-setup.run`, `MonApp-linux-x64-websetup.run`, `cyinstall-linux-x64.zip` | | Les mêmes fichiers pour Linux (`platforms.linux`), construits sous Linux. Le zip garde les permissions Unix (programmes exécutables). |
 | `cyinstaller.json` | ✓ | Manifeste de cette version (copie exacte de `.cyinstaller/cyinstaller.json`, variables non résolues). |
 | `update.json` | ✓ | Manifeste de mise à jour ([04](04-update-manifest.md)). |
 | `update.json.sig` | ✓ | Signature ed25519 de `update.json` ([09](09-security.md)). |

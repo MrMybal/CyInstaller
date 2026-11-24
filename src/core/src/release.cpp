@@ -41,8 +41,10 @@ void sign_exe(const std::string& command, const fs::path& exe, EventSink& ev)
 
 } // namespace
 
-json build_release(const ReleaseRequest& req, EventSink& ev)
+json build_release(const ReleaseRequest& request, EventSink& ev)
 {
+    ReleaseRequest req = request;
+    if (req.platform.empty()) req.platform = os_name() + "-" + system_arch();
     // --- Checks first: nothing is written if the release would be wrong --------------------------
     const auto loaded = load_manifest_file(req.manifest_file);
     if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest:\n" + loaded.error_summary());
@@ -69,9 +71,16 @@ json build_release(const ReleaseRequest& req, EventSink& ev)
     for (const char* reserved : {"_cyinstall", "_hooks"})
         if (fs::exists(req.app_dir / reserved, ec))
             throw Error(ExitCode::InvalidArgs, "the application folder must not contain " + std::string(reserved) + "/ (reserved)");
-    for (const wchar_t* name : {L"cyinstall.exe", L"cyinstall-ui.exe"})
+    // The engine shipped is the one running this command: it must be built for the target system.
+    if (os != os_name())
+        throw Error(ExitCode::InvalidArgs, "a " + req.platform + " release must be built on " + (os == "win" ? "Windows" : "Linux"));
+    std::vector<std::string> engine_files = {exe_name("cyinstall")};
+    if (fs::is_regular_file(req.engine_dir / exe_name("cyinstall-ui"), ec) || os_name() == "win")
+        engine_files.push_back(exe_name("cyinstall-ui"));   // no interface on Linux yet
+    for (const auto& name : engine_files)
         if (!fs::is_regular_file(req.engine_dir / name, ec))
             throw Error(ExitCode::InvalidArgs, "engine not found: " + path_to_utf8(req.engine_dir / name));
+    const std::string setup_ext = os_name() == "win" ? ".exe" : ".run";
 
     if (!req.previous_update.empty() && fs::exists(req.previous_update, ec)) {
         const UpdateManifest prev = UpdateManifest::parse(read_json_file(req.previous_update));
@@ -104,12 +113,12 @@ json build_release(const ReleaseRequest& req, EventSink& ev)
     try {
         // --- Engine: the copies shipped in this release (signed if a certificate is available) -----
         ev.step("engine", StepStatus::Start, "Preparing the engine");
-        for (const wchar_t* name : {L"cyinstall.exe", L"cyinstall-ui.exe"}) {
+        for (const auto& name : engine_files) {
             fs::copy_file(req.engine_dir / name, work / L"engine" / name, fs::copy_options::overwrite_existing);
             sign_exe(req.sign_command, work / L"engine" / name, ev);
         }
         const fs::path engine_zip = req.out_dir / widen("cyinstall-" + req.platform + ".zip");
-        create_archive(engine_zip, directory_entries(work / L"engine"));
+        create_archive(engine_zip, directory_entries(work / L"engine"), {engine_files.begin(), engine_files.end()});
         ev.step("engine", StepStatus::Done);
 
         // --- Payload ----------------------------------------------------------------------------
@@ -119,7 +128,7 @@ json build_release(const ReleaseRequest& req, EventSink& ev)
         if (fs::is_directory(hooks, ec))
             for (auto& [name, src] : directory_entries(hooks)) entries.emplace_back("_hooks/" + name, src);
         const fs::path payload = req.out_dir / widen(m.app.file_name + "-" + v + "-" + req.platform + ".zip");
-        create_archive(payload, entries);
+        create_archive(payload, entries, {section->main_executable});
         ev.step("payload", StepStatus::Done);
 
         fs::copy_file(req.manifest_file, req.out_dir / L"cyinstaller.json", fs::copy_options::overwrite_existing);
@@ -130,15 +139,15 @@ json build_release(const ReleaseRequest& req, EventSink& ev)
         pack.manifest_file = req.manifest_file;
         pack.payload_file  = payload;
         pack.version       = v;
-        pack.ui_exe        = work / L"engine" / L"cyinstall-ui.exe";
-        pack.cli_exe       = work / L"engine" / L"cyinstall.exe";
-        pack.out_file      = req.out_dir / widen(m.app.file_name + "-" + v + "-" + req.platform + "-setup.exe");
+        pack.ui_exe        = work / L"engine" / exe_name("cyinstall-ui");
+        pack.cli_exe       = work / L"engine" / exe_name("cyinstall");
+        pack.out_file      = req.out_dir / widen(m.app.file_name + "-" + v + "-" + req.platform + "-setup" + setup_ext);
         pack_setup(pack);
         sign_exe(req.sign_command, pack.out_file, ev);
         if (req.websetup) {
             pack.online       = true;
             pack.payload_file = fs::path();
-            pack.out_file     = req.out_dir / widen(m.app.file_name + "-" + req.platform + "-websetup.exe");
+            pack.out_file     = req.out_dir / widen(m.app.file_name + "-" + req.platform + "-websetup" + setup_ext);
             pack_setup(pack);
             sign_exe(req.sign_command, pack.out_file, ev);
         }

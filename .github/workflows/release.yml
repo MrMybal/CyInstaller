@@ -1,6 +1,6 @@
 # Publishes the engine on a tag vX.Y.Z: cyinstall-win-x64.zip (cyinstall.exe + cyinstall-ui.exe),
-# the JSON schema of the manifest, the C++ client header and SHA256SUMS.txt.
-# The applications' package.yml downloads the engine from these releases (version pinned).
+# cyinstall-linux-x64.zip (cyinstall), the JSON schema of the manifest, the C++ client header and
+# SHA256SUMS.txt. The applications' package.yml downloads the engine from these releases (version pinned).
 name: Release
 
 on:
@@ -8,16 +8,17 @@ on:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]   # not the moving major tag v1 of package.yml
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 60
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-
       - name: Check the tag against the project version
+        id: v
         shell: pwsh
         run: |
           $tag = '${{ github.ref_name }}'
@@ -26,37 +27,74 @@ jobs:
           $cmake = Get-Content CMakeLists.txt -Raw
           if ($cmake -notmatch 'VERSION\s+(\d+\.\d+\.\d+)') { throw 'no VERSION in CMakeLists.txt' }
           if ($Matches[1] -ne ($version -replace '-.*$', '')) { throw "CMakeLists.txt is $($Matches[1]), tag is $tag" }
-          "VERSION=$version" >> $env:GITHUB_ENV
+          "version=$version" >> $env:GITHUB_OUTPUT
 
-      - name: Configure and build
+  windows:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure, build and test
         shell: pwsh
         run: |
           cmake -S . -B build -A x64
           cmake --build build --config Release --parallel
-
-      - name: Tests
-        shell: pwsh
-        run: ctest --test-dir build -C Release --output-on-failure -E "^ui$"
-
-      - name: Assemble the release
+          ctest --test-dir build -C Release --output-on-failure -E "^ui$"
+      - name: Engine archive
         shell: pwsh
         run: |
-          $out = New-Item -ItemType Directory -Force dist
           $stage = New-Item -ItemType Directory -Force build/engine-stage
           Copy-Item build/bin/Release/cyinstall.exe, build/bin/Release/cyinstall-ui.exe $stage
-          Compress-Archive -Path "$stage/*" -DestinationPath "$out/cyinstall-win-x64.zip"
-          Copy-Item schema/cyinstaller.schema.json, client/cyinstall_client.hpp $out
-          $sums = Get-ChildItem $out -File | Sort-Object Name -CaseSensitive | ForEach-Object {
-            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-          }
-          [IO.File]::WriteAllText("$out/SHA256SUMS.txt", ($sums -join "`n") + "`n")
-          Get-Content "$out/SHA256SUMS.txt"
+          Compress-Archive -Path "$stage/*" -DestinationPath cyinstall-win-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-win-x64
+          path: cyinstall-win-x64.zip
 
+  linux:
+    needs: check
+    runs-on: ubuntu-22.04   # an older glibc: the engine runs on more distributions
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build libcurl4-openssl-dev
+      - name: Configure, build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+      - name: Engine archive (keeps the executable bit)
+        run: cd build/bin && zip -X ../../cyinstall-linux-x64.zip cyinstall
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-linux-x64
+          path: cyinstall-linux-x64.zip
+
+  publish:
+    needs: [check, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
+          Copy-Item schema/cyinstaller.schema.json, client/cyinstall_client.hpp dist
+          $sums = Get-ChildItem dist -File | Sort-Object Name -CaseSensitive | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          [IO.File]::WriteAllText("dist/SHA256SUMS.txt", ($sums -join "`n") + "`n")
+          Get-Content dist/SHA256SUMS.txt
           $pre = if ($env:VERSION -match '-') { '--prerelease' } else { $null }
-          $notes = "CyInstaller $env:VERSION`n`nEngine for Windows x64. Applications pin it with ``cyinstaller_version: `"$env:VERSION`"`` in package.yml."
+          $notes = "CyInstaller $env:VERSION`n`nEngines for Windows x64 and Linux x64. Applications pin them with ``cyinstaller_version: `"$env:VERSION`"`` in package.yml."
           gh release create '${{ github.ref_name }}' (Get-ChildItem dist -File).FullName --title "CyInstaller $env:VERSION" --notes $notes --verify-tag $pre

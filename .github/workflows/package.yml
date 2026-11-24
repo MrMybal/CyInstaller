@@ -81,7 +81,8 @@ on:
 
 jobs:
   package:
-    runs-on: windows-latest
+    # A Linux package is built on Linux: the engine shipped is the one that runs `cyinstall release`.
+    runs-on: ${{ startsWith(inputs.platform, 'linux-') && 'ubuntu-latest' || 'windows-latest' }}
     timeout-minutes: 30
     permissions:
       contents: write
@@ -91,6 +92,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       WORK: ${{ github.workspace }}/.cyinstaller-work
+      PLATFORM: ${{ inputs.platform }}
+      CYI: ${{ github.workspace }}/.cyinstaller-work/engine/${{ startsWith(inputs.platform, 'linux-') && 'cyinstall' || 'cyinstall.exe' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -116,17 +119,18 @@ jobs:
         run: |
           $tag = 'v${{ inputs.cyinstaller_version }}' -replace '^vv', 'v'
           gh release download $tag --repo '${{ inputs.cyinstaller_repository }}' --dir "$env:WORK/engine-dl" `
-            --pattern 'cyinstall-win-x64.zip' --pattern 'SHA256SUMS.txt'
-          $expected = (Get-Content "$env:WORK/engine-dl/SHA256SUMS.txt" | Where-Object { $_ -match '  cyinstall-win-x64\.zip$' }) -split '  ' | Select-Object -First 1
-          $actual = (Get-FileHash "$env:WORK/engine-dl/cyinstall-win-x64.zip" -Algorithm SHA256).Hash.ToLower()
+            --pattern "cyinstall-$env:PLATFORM.zip" --pattern 'SHA256SUMS.txt'
+          $expected = (Get-Content "$env:WORK/engine-dl/SHA256SUMS.txt" | Where-Object { $_ -match "  cyinstall-$env:PLATFORM\.zip$" }) -split '  ' | Select-Object -First 1
+          $actual = (Get-FileHash "$env:WORK/engine-dl/cyinstall-$env:PLATFORM.zip" -Algorithm SHA256).Hash.ToLower()
           if (-not $expected -or $expected -ne $actual) { throw "checksum mismatch for the engine ($actual, expected $expected)" }
-          Expand-Archive "$env:WORK/engine-dl/cyinstall-win-x64.zip" "$env:WORK/engine"
-          & "$env:WORK/engine/cyinstall.exe" --version
+          Expand-Archive "$env:WORK/engine-dl/cyinstall-$env:PLATFORM.zip" "$env:WORK/engine"
+          if ($IsLinux) { chmod +x "$env:WORK/engine/cyinstall" }   # Expand-Archive drops the Unix permissions
+          & $env:CYI "--version"
 
       - name: Validate the manifest
         shell: pwsh
         run: |
-          & "$env:WORK/engine/cyinstall.exe" manifest validate '${{ inputs.manifest }}'
+          & $env:CYI manifest validate '${{ inputs.manifest }}'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: update.json of the previous release
@@ -146,6 +150,7 @@ jobs:
         env:
           CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
         run: |
+          if ($IsLinux) { Write-Host 'Authenticode signing is for Windows packages only'; "command=" >> $env:GITHUB_OUTPUT; exit 0 }
           if (-not $env:CERT) { Write-Host 'no WINDOWS_SIGNING_CERT: executables are not signed'; "command=" >> $env:GITHUB_OUTPUT; exit 0 }
           $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT))
@@ -184,7 +189,7 @@ jobs:
           if ('${{ inputs.websetup }}' -ne 'true') { $cliArgs += '--no-websetup' }
           if (Test-Path "$env:WORK/previous/update.json") { $cliArgs += @('--previous', "$env:WORK/previous/update.json") }
           if ($env:SIGN_COMMAND) { $cliArgs += @('--sign-command', $env:SIGN_COMMAND) }
-          & "$env:WORK/engine/cyinstall.exe" @cliArgs
+          & $env:CYI @cliArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Content "$env:WORK/release/SHA256SUMS.txt"
 

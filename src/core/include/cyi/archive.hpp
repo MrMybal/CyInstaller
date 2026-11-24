@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,7 +37,10 @@ using ProgressFn = std::function<bool(uint64_t, uint64_t)>;
 
 // Writes a zip from (archive path, source file) pairs. Archive paths use '/' and must pass
 // is_safe_archive_path. Throws cyi::Error.
-void create_archive(const fs::path& zip, const std::vector<std::pair<std::string, fs::path>>& entries);
+// Every entry gets Unix permissions (0644, or 0755 for the names in `executables` and, on Linux, for
+// files that are executable), so that programs stay runnable when the package is extracted on Linux.
+void create_archive(const fs::path& zip, const std::vector<std::pair<std::string, fs::path>>& entries,
+                    const std::set<std::string>& executables = {});
 
 // Every file below `dir`, as (relative path with '/', file), sorted.
 std::vector<std::pair<std::string, fs::path>> directory_entries(const fs::path& dir);

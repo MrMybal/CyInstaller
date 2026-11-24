@@ -30,6 +30,7 @@
 #include <iostream>
 #include <sstream>
 #include <memory>
+#include <set>
 
 using namespace cyi;
 using json = nlohmann::json;
@@ -353,6 +354,65 @@ int report_error(EventSink& events, ExitCode code, const std::string& message)
 }
 
 // uninstall and repair replace or delete the engine copy: they run from a temporary copy.
+fs::path g_setup_engine_dir;   // running as a setup: the clean engine copy extracted from it
+
+// The commands of cyinstall: a setup run without one installs its application.
+bool has_command(const std::vector<std::string>& args)
+{
+    static const std::set<std::string> commands = {
+        "info", "list", "manifest", "install", "uninstall", "verify", "repair", "modify", "options", "check", "update",
+        "prereq", "prereq-elevated", "rollback", "skip", "config", "keygen", "sign", "pack", "release", "release-manifest",
+        "startup", "confirm"};
+    for (size_t i = 1; i < args.size(); ++i)
+        if (commands.count(args[i]) || args[i] == "--help" || args[i] == "-h" || args[i] == "--version" || args[i] == "-v") return true;
+    return false;
+}
+
+// A setup (Linux: cyinstall with its package appended, setup_package_linux.cpp). Without a command
+// it installs its application, or updates it when another version is installed; the same version
+// answers ALREADY_INSTALLED (18). --silent: default options, no question.
+struct SetupRun {
+    fs::path dir;
+    ~SetupRun()
+    {
+        std::vector<std::string> errors;
+        if (!dir.empty()) remove_tree(dir, errors);
+    }
+
+    std::vector<std::string> arguments(const json& info, const std::vector<std::string>& args)
+    {
+        dir                  = create_unique_directory(fs::temp_directory_path(), L"cyinstall-setup-");
+        const EmbeddedSetup s = extract_embedded_setup(dir);
+        g_setup_engine_dir   = s.engine_dir;
+
+        bool                     silent = false;
+        std::vector<std::string> user;
+        for (size_t i = 1; i < args.size(); ++i) {
+            if (args[i] == "--silent") silent = true;
+            else user.push_back(args[i]);
+        }
+        const std::string id = info.value("app_id", ""), version = info.value("version", "");
+        const bool        online    = info.value("online", false);
+        const auto        installed = find_installed(id);
+        const auto        iv = installed ? SemVer::parse(installed->version) : std::nullopt, sv = SemVer::parse(version);
+
+        std::vector<std::string> out = {args[0]};
+        if (installed && !online && iv && sv && *iv != *sv) {
+            out.insert(out.end(), {"update", "--app", id, "--from-package", path_to_utf8(s.payload), "--package-manifest",
+                                   path_to_utf8(s.manifest), "--package-version", version});
+        } else if (online) {
+            out.insert(out.end(), {"install", "--repo", info.value("repo", ""), "--channel", info.value("channel", "stable")});
+            if (silent) out.push_back("--defaults");
+        } else {
+            out.insert(out.end(), {"install", "--manifest", path_to_utf8(s.manifest), "--payload", path_to_utf8(s.payload), "--version", version});
+            if (silent) out.push_back("--defaults");
+        }
+        if (silent) out.push_back("--non-interactive");
+        out.insert(out.end(), user.begin(), user.end());
+        return out;
+    }
+};
+
 bool g_app_inferred = false;   // --app was deduced from the _cyinstall folder: give it to the relocated copy
 
 std::optional<int> relocate_if_needed(const GlobalOptions& g, const std::string& app_id, std::optional<Scope> scope)
@@ -384,6 +444,15 @@ int main(int argc, char** cargv)
     std::signal(SIGTERM, on_signal);
     std::vector<std::string> args(cargv, cargv + argc);
 #endif
+    SetupRun setup_run;
+    if (!has_command(args)) {
+        try {
+            if (auto info = embedded_setup_info()) args = setup_run.arguments(*info, args);
+        } catch (const std::exception& e) {
+            std::cerr << "error: " << e.what() << "\n";
+            return static_cast<int>(ExitCode::IntegrityFailed);
+        }
+    }
     std::vector<const char*> argv;
     for (const auto& a : args) argv.push_back(a.c_str());
 
@@ -518,6 +587,10 @@ int main(int argc, char** cargv)
     update->add_flag("--relaunch", update_req.relaunch, "Start the application again after the update");
     update->add_option("--relaunch-args", update_req.relaunch_args, "Extra arguments for the restarted application");
     update->add_flag("--allow-downgrade", update_req.allow_downgrade, "With --version: accept a version older than the installed one");
+    std::string from_package, package_manifest, package_version;
+    update->add_option("--from-package", from_package, "Update from this package (a setup) instead of the releases");
+    update->add_option("--package-manifest", package_manifest, "With --from-package: the manifest of the package");
+    update->add_option("--package-version", package_version, "With --from-package: the version of the package");
     update->add_flag("--install-prereqs", update_req.install_prereqs, "Install prerequisites the new version needs");
     update->add_flag("--install-optional-prereqs", update_req.install_optional_prereqs, "Also install optional prerequisites");
 
@@ -598,7 +671,7 @@ int main(int argc, char** cargv)
     release->add_option("--app-dir", rel_app_dir, "Folder of the built application")->required();
     release->add_option("--version", rel_req.version, "Version (the tag without its v)")->required();
     release->add_option("--out", rel_out, "Release folder to create")->required();
-    release->add_option("--platform", rel_req.platform, "Platform (default win-x64)");
+    release->add_option("--platform", rel_req.platform, "Platform: win-x64, linux-x64... (default: this system)");
     release->add_option("--key", rel_key, "Secret key file (default: variable CYINSTALLER_SIGNING_KEY)");
     release->add_option("--hooks", rel_hooks, "Hooks folder (default: hooks next to the manifest)");
     release->add_flag("--no-websetup", rel_no_websetup, "Do not build the online setup");
@@ -669,6 +742,7 @@ int main(int argc, char** cargv)
             if (install_req.repo.empty() && install_req.version.empty())
                 throw Error(ExitCode::InvalidArgs, "--version is required with --manifest and --payload");
             if (!install_manifest.empty()) install_req.manifest_file = fs::absolute(path_from_utf8(install_manifest));
+            if (!g_setup_engine_dir.empty()) install_req.engine_dir = g_setup_engine_dir;   // not the setup itself
             install_req.scope         = parse_scope(g.scope);
             if (!install_dir.empty()) install_req.install_dir = path_from_utf8(install_dir);
             install_req.options    = collect_options(install_options_file, install_sets);
@@ -723,6 +797,23 @@ int main(int argc, char** cargv)
         if (*check) {
             check_req.scope = parse_scope(g.scope);
             return finish(session, run_check(check_req, session.ctx()));
+        }
+
+        if (*update && !from_package.empty()) {   // a newer (or, with --allow-downgrade, older) setup
+            if (package_manifest.empty() || package_version.empty())
+                throw Error(ExitCode::InvalidArgs, "--from-package needs --package-manifest and --package-version");
+            PackageUpdateRequest p;
+            p.app_id                   = update_req.app_id;
+            p.scope                    = parse_scope(g.scope);
+            p.manifest_file            = fs::absolute(path_from_utf8(package_manifest));
+            p.payload_file             = fs::absolute(path_from_utf8(from_package));
+            p.version                  = package_version;
+            p.engine_dir               = g_setup_engine_dir;
+            p.install_prereqs          = update_req.install_prereqs;
+            p.install_optional_prereqs = update_req.install_optional_prereqs;
+            p.allow_downgrade          = update_req.allow_downgrade;
+            if (auto code = relocate_if_needed(g, p.app_id, p.scope)) return *code;
+            return finish(session, run_update_from_package(p, session.ctx()));
         }
 
         if (*update) {

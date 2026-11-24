@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <map>
 #include <set>
 
 namespace cyi {
@@ -121,7 +122,55 @@ bool is_safe_archive_path(std::string_view path) noexcept
     return true;
 }
 
-void create_archive(const fs::path& zip, const std::vector<std::pair<std::string, fs::path>>& entries)
+namespace {
+
+uint32_t le32(const unsigned char* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | (uint32_t(p[3]) << 24); }
+uint16_t le16(const unsigned char* p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
+
+// miniz writes no Unix permissions: they are set afterwards in the central directory, whose fields
+// have a fixed size (version made by = Unix, external attributes = mode << 16).
+void set_unix_modes(const fs::path& zip, const std::map<std::string, uint32_t>& modes)
+{
+    std::fstream f(zip, std::ios::binary | std::ios::in | std::ios::out);
+    if (!f) throw Error(ExitCode::Error, "cannot write " + path_to_utf8(zip));
+    f.seekg(0, std::ios::end);
+    const uint64_t size = static_cast<uint64_t>(f.tellg());
+    const uint64_t tail = std::min<uint64_t>(size, 22 + 65535);
+    std::vector<unsigned char> end(tail);
+    f.seekg(static_cast<std::streamoff>(size - tail));
+    f.read(reinterpret_cast<char*>(end.data()), static_cast<std::streamsize>(tail));
+    size_t eocd = std::string::npos;
+    for (size_t i = tail >= 22 ? tail - 22 + 1 : 0; i-- > 0;)
+        if (le32(&end[i]) == 0x06054b50) {
+            eocd = i;
+            break;
+        }
+    if (eocd == std::string::npos) throw Error(ExitCode::Error, "cannot write " + path_to_utf8(zip));
+    const uint32_t cd_size   = le32(&end[eocd + 12]);
+    const uint32_t cd_offset = le32(&end[eocd + 16]);
+    std::vector<unsigned char> cd(cd_size);
+    f.seekg(cd_offset);
+    f.read(reinterpret_cast<char*>(cd.data()), cd_size);
+    for (size_t p = 0; p + 46 <= cd.size() && le32(&cd[p]) == 0x02014b50;) {
+        const uint16_t name_len = le16(&cd[p + 28]), extra_len = le16(&cd[p + 30]), comment_len = le16(&cd[p + 32]);
+        const std::string name(reinterpret_cast<const char*>(&cd[p + 46]), name_len);
+        if (auto it = modes.find(name); it != modes.end()) {
+            cd[p + 4] = 20;   // version made by: 2.0,
+            cd[p + 5] = 3;    // on Unix
+            const uint32_t attr = (it->second << 16) | (le32(&cd[p + 38]) & 0xFFFF);
+            for (int k = 0; k < 4; ++k) cd[p + 38 + k] = static_cast<unsigned char>(attr >> (8 * k));
+        }
+        p += 46u + name_len + extra_len + comment_len;
+    }
+    f.seekp(cd_offset);
+    f.write(reinterpret_cast<const char*>(cd.data()), cd_size);
+    if (!f) throw Error(ExitCode::Error, "cannot write " + path_to_utf8(zip));
+}
+
+} // namespace
+
+void create_archive(const fs::path& zip, const std::vector<std::pair<std::string, fs::path>>& entries,
+                    const std::set<std::string>& executables)
 {
     fs::create_directories(fs::absolute(zip).parent_path());
     FILE* out = nullptr;
@@ -159,6 +208,16 @@ void create_archive(const fs::path& zip, const std::vector<std::pair<std::string
         fs::remove(zip, ec);
         throw Error(ExitCode::Error, failure.empty() ? "cannot write " + path_to_utf8(zip) : failure);
     }
+    std::map<std::string, uint32_t> modes;
+    for (const auto& [name, src] : entries) {
+        bool exec = executables.count(name) > 0;
+#ifndef _WIN32
+        std::error_code ec;
+        exec = exec || (fs::status(src, ec).permissions() & fs::perms::owner_exec) != fs::perms::none;
+#endif
+        modes[name] = 0100000u | (exec ? 0755u : 0644u);   // regular file
+    }
+    set_unix_modes(zip, modes);
 }
 
 std::vector<std::pair<std::string, fs::path>> directory_entries(const fs::path& dir)

@@ -340,7 +340,8 @@ json build_update_json(const ReleaseManifestInput& in)
         if (m.linux_platform.declared) platforms.push_back("linux-" + a);
     for (const auto& platform : platforms) {
         const fs::path    payload  = in.assets_dir / widen(m.app.file_name + "-" + v + "-" + platform + ".zip");
-        const fs::path    setup    = in.assets_dir / widen(m.app.file_name + "-" + v + "-" + platform + "-setup.exe");
+        const fs::path    setup    = in.assets_dir / widen(m.app.file_name + "-" + v + "-" + platform +
+                                                       (platform.rfind("win-", 0) == 0 ? "-setup.exe" : "-setup.run"));
         const fs::path    engine   = in.assets_dir / widen("cyinstall-" + platform + ".zip");
         std::error_code   ec;
         if (!fs::exists(payload, ec)) continue;

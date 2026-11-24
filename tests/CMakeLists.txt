@@ -33,6 +33,10 @@ if(NOT WIN32)
         COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/e2e_linux/basic.py"
                 --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"
                 --work-dir "${CMAKE_CURRENT_BINARY_DIR}/e2e_linux")
+    add_test(NAME e2e_linux_release
+        COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/e2e_linux/release.py"
+                --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"
+                --work-dir "${CMAKE_CURRENT_BINARY_DIR}/e2e_linux_release")
     add_test(NAME portable COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_portable.py")
     add_test(NAME messages COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_messages.py")
     return()

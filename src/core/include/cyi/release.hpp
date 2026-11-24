@@ -20,7 +20,7 @@ struct ReleaseRequest {
     fs::path    app_dir;          // the built application (what goes into the installation folder)
     fs::path    out_dir;          // must not exist or be empty
     std::string version;
-    std::string platform = "win-x64";
+    std::string platform;         // "win-x64", "linux-x64"... (default: the system running the command)
     std::string secret_key;       // "ed25519-secret:..." (CYINSTALLER_SIGNING_KEY)
     fs::path    engine_dir;       // cyinstall.exe + cyinstall-ui.exe to ship
     fs::path    hooks_dir;        // default: <manifest folder>/hooks, copied into _hooks/

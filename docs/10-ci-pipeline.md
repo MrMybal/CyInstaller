@@ -71,7 +71,7 @@ jobs:
 |--------|--------|-------------|
 | `artifact` | — (obligatoire) | Nom de l'artefact contenant les fichiers de l'app. |
 | `cyinstaller_version` | — (obligatoire) | Version du moteur à embarquer (`0.1.0` ou `v0.1.0`), épinglée pour des releases reproductibles. |
-| `platform` | `win-x64` | Plateforme cible (une par appel). |
+| `platform` | `win-x64` | Plateforme cible (une par appel) : `win-x64` sur un runner Windows, `linux-x64` sur un runner Ubuntu (choisi automatiquement). Pour publier les deux, deux jobs `package` sont nécessaires (§5). |
 | `manifest` | `.cyinstaller/cyinstaller.json` | |
 | `changelog` | `CHANGELOG.md` | |
 | `hooks` | `hooks/` à côté du manifeste | Dossier copié dans `_hooks/` du paquet. |
@@ -122,9 +122,10 @@ En v1 (Windows seul), `package` publie directement.
 - `build.yml` : à chaque push et pull request, compile, lance `ctest` (unitaires et bout en bout en bac à sable),
   vérifie les workflows et le schéma (`tools/check_schema.py`), puis le test d'interface (informatif sur les
   runners hébergés, captures gardées 7 jours).
-- `release.yml` : sur tag `vX.Y.Z` (qui doit correspondre à `VERSION` du `CMakeLists.txt`), compile, teste et publie
-  `cyinstall-win-x64.zip` (`cyinstall.exe` + `cyinstall-ui.exe`), `cyinstaller.schema.json`, `cyinstall_client.hpp`
-  et `SHA256SUMS.txt`.
+- `release.yml` : sur tag `vX.Y.Z` (qui doit correspondre à `VERSION` du `CMakeLists.txt`), compile et teste sous
+  Windows et sous Linux (Ubuntu 22.04, glibc plus ancienne), puis publie dans une seule release
+  `cyinstall-win-x64.zip` (`cyinstall.exe` + `cyinstall-ui.exe`), `cyinstall-linux-x64.zip` (`cyinstall`),
+  `cyinstaller.schema.json`, `cyinstall_client.hpp` et `SHA256SUMS.txt`.
 - `package.yml` : le workflow réutilisable décrit ici. Les apps l'appellent par tag majeur (`@v1`) : le tag `v1`
   doit être déplacé sur chaque release compatible de CyInstaller.
 

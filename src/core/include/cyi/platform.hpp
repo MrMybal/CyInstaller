@@ -205,6 +205,28 @@ bool has_admin_rights_for_machine();
 // with CYI_TEST_ELEVATED=1.
 int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path& working_dir, bool wait, bool hidden);
 
+// Linux, running as root for someone (pkexec, sudo): that person. Their folders stay "the user's"
+// folders ({documents}, the per-user state of machine-wide applications...), and what the engine
+// creates in them is given back to them. Never set on Windows (an elevated process keeps its user),
+// nor in a sandbox.
+struct InvokingUser {
+    uint32_t    uid = 0;
+    uint32_t    gid = 0;
+    std::string name;
+    fs::path    home;
+};
+std::optional<InvokingUser> invoking_user();
+
+// Gives `path` (recursively for a folder) and the folders above it, up to the home folder, back to
+// the invoking user when root created them. Does nothing outside their home folder or without one.
+void give_back_to_user(const fs::path& path);
+
+// End of an elevated process: gives the CyInstaller folders of the invoking user back to them.
+void give_back_user_folders();
+
+// Start of a process: as root, files are created readable by everybody (umask 022). Nothing on Windows.
+void prepare_process();
+
 // Starts a program without waiting for it (the relaunched application after an update).
 void launch_detached(const fs::path& exe, const std::wstring& args, const fs::path& working_dir);
 

@@ -542,4 +542,10 @@ fs::path system_directory()
     return fs::path(buf);
 }
 
+// An elevated process keeps its user on Windows: nothing to give back.
+std::optional<InvokingUser> invoking_user() { return std::nullopt; }
+void                        give_back_to_user(const fs::path&) {}
+void                        give_back_user_folders() {}
+void                        prepare_process() {}
+
 } // namespace cyi

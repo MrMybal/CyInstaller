@@ -86,12 +86,13 @@ int message(const std::wstring& text, MessageIcon icon)
 }
 
 // A machine-wide installation is maintained with administrator rights: this program starts again
-// elevated with the same arguments (one UAC prompt) and this copy ends. Throws if refused.
-bool elevate_for(const std::optional<Receipt>& r)
+// elevated with the same arguments (one UAC prompt) and this copy ends, at once or, with `wait`
+// (Linux setups, whose files must outlive the elevated copy), with its exit code. Nothing if no
+// rights are needed. Throws if refused.
+std::optional<int> elevate_for(const std::optional<Receipt>& r, bool wait)
 {
-    if (!r || r->scope != Scope::Machine || has_admin_rights_for_machine()) return false;
-    start_elevated(current_executable(), current_arguments(), current_executable().parent_path(), false, false);
-    return true;
+    if (!r || r->scope != Scope::Machine || has_admin_rights_for_machine()) return std::nullopt;
+    return start_elevated(current_executable(), current_arguments(), current_executable().parent_path(), wait, false);
 }
 
 } // namespace
@@ -111,6 +112,11 @@ int main(int argc, char** cargv)
 {
     std::vector<std::string> args(cargv, cargv + argc);
 #endif
+    prepare_process();
+    // Linux, as root for someone (pkexec, sudo): their CyInstaller folders stay theirs.
+    struct GiveBack {
+        ~GiveBack() { give_back_user_folders(); }
+    } give_back;
     std::vector<const char*> argv;
     for (const auto& a : args) argv.push_back(a.c_str());
 
@@ -234,7 +240,8 @@ int main(int argc, char** cargv)
                 inferred   = true;
             }
             const auto r = find_installed(cfg.app_id, cfg.scope);
-            if (!*update && elevate_for(r)) return 0;
+            if (!*update)
+                if (const auto c = elevate_for(r, false)) return *c;
             if (r && relocated.empty() && relocate_if_inside(r->install_dir, inferred ? L" --app " + quote_argument(widen(cfg.app_id)) : L""))
                 return 0;   // the relocated copy takes over
         } else if (auto info = !setup_files.empty() ? std::optional<json>(read_json_file(path_from_utf8(setup_files) / "setup.json"))
@@ -262,10 +269,12 @@ int main(int argc, char** cargv)
             cfg.setup  = std::move(setup);
             const auto installed = find_installed(cfg.app_id, cfg.scope);
             cfg.mode             = installed ? Mode::Maintenance : Mode::Install;
-            if (!silent && elevate_for(installed)) {   // the elevated setup extracts itself again
+            cfg.wait_for_elevated = !setup_files.empty();
+            // The elevated setup extracts itself again (Windows) or uses the same files (Linux, waited for).
+            if (const auto c = silent ? std::optional<int>() : elevate_for(installed, cfg.wait_for_elevated)) {
                 std::vector<std::string> errors;
                 remove_tree(setup_dir, errors);
-                return 0;
+                return *c;
             }
 
             if (silent) {   // no window at all

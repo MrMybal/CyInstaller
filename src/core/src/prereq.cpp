@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <mutex>
 #include <regex>
 #include <set>
@@ -91,6 +92,28 @@ std::vector<std::string> strings_of(const json& j, const char* key)
     return out;
 }
 
+// "packages": { "apt": "git" | ["git", ...], ... }
+std::map<std::string, std::vector<std::string>> packages_of(const json& j, const std::function<void(const std::string&)>& err)
+{
+    std::map<std::string, std::vector<std::string>> out;
+    if (!j.contains("packages")) return out;
+    if (!j["packages"].is_object()) {
+        err("\"packages\" must map a package manager (apt, dnf, zypper, pacman) to package names");
+        return out;
+    }
+    for (const auto& [pm, names] : j["packages"].items()) {
+        if (pm != "apt" && pm != "dnf" && pm != "zypper" && pm != "pacman") err("unknown package manager \"" + pm + "\"");
+        std::vector<std::string> list;
+        if (names.is_string()) list.push_back(names.get<std::string>());
+        else if (names.is_array())
+            for (const auto& n : names)
+                if (n.is_string()) list.push_back(n.get<std::string>());
+        if (list.empty()) err("no package name for " + pm);
+        out[pm] = list;
+    }
+    return out;
+}
+
 std::vector<int> ints_of(const json& j, const char* key, std::vector<int> fallback)
 {
     if (!j.contains(key)) return fallback;
@@ -129,7 +152,10 @@ PrereqDefinition parse_prereq_definition(const json& j, std::vector<std::string>
         rule.display_name_regex = r.value("display_name_regex", "");
         rule.ignore_versions    = strings_of(r, "ignore_versions");
         rule.same_major         = r.value("same_major", false);
-        if (rule.type == "registry" || rule.type == "registry_names") {
+        rule.packages           = packages_of(r, err);
+        if (rule.type == "package") {
+            // without "packages": those of the system_package source (checked below)
+        } else if (rule.type == "registry" || rule.type == "registry_names") {
             if (rule.key.empty()) err("detect " + rule.type + " needs \"key\"");
         } else if (rule.type == "file") {
             if (rule.path.empty()) err("detect file needs \"path\"");
@@ -165,7 +191,15 @@ PrereqDefinition parse_prereq_definition(const json& j, std::vector<std::string>
     if (src.contains("urls") && src["urls"].is_object())
         for (const auto& [k, v] : src["urls"].items())
             if (v.is_string()) d.source.urls[k] = v.get<std::string>();
-    if (d.source.type == "url") {
+    d.source.packages = packages_of(src, err);
+    for (auto& rule : d.detect) {
+        if (rule.type != "package" || !rule.packages.empty()) continue;
+        rule.packages = d.source.packages;
+        if (rule.packages.empty()) err("detect package needs \"packages\" (or a system_package source)");
+    }
+    if (d.source.type == "system_package") {
+        if (d.source.packages.empty()) err("source system_package needs \"packages\"");
+    } else if (d.source.type == "url") {
         if (d.source.url.empty()) err("source url needs \"url\"");
     } else if (d.source.type == "url_by_arch") {
         if (d.source.urls.empty()) err("source url_by_arch needs \"urls\"");
@@ -189,8 +223,9 @@ PrereqDefinition parse_prereq_definition(const json& j, std::vector<std::string>
                 if (n.is_string()) d.verify.authenticode_publishers.push_back(n.get<std::string>());
         if (d.verify.authenticode_publishers.empty()) err("verify.authenticode_publisher must be a name or a list of names");
     }
-    if (d.verify.sha256.empty() && !d.verify.sha256_from_source && !d.verify.sha512_from_source &&
-        d.verify.authenticode_publishers.empty())
+    // Packages of the distribution are verified by its package manager (signed repositories).
+    if (d.source.type != "system_package" && d.verify.sha256.empty() && !d.verify.sha256_from_source &&
+        !d.verify.sha512_from_source && d.verify.authenticode_publishers.empty())
         err("\"verify\" needs sha256, sha256_from_source, sha512_from_source or authenticode_publisher: an installer is never run unverified");
     if (!d.verify.sha256.empty() && d.verify.sha256.size() != 64) err("verify.sha256 must be 64 hexadecimal characters");
 
@@ -204,6 +239,11 @@ PrereqDefinition parse_prereq_definition(const json& j, std::vector<std::string>
     d.install.timeout_s               = ins.value("timeout_s", 600);
     d.install.msi                     = ins.value("msi", false);
     d.install.reboot_before_continue  = ins.value("reboot_before_continue", false);
+    if (d.source.type == "system_package") {
+        d.install.requires_admin = true;   // the package manager runs as root
+        d.install.reboot_codes.clear();
+        if (!ins.contains("timeout_s")) d.install.timeout_s = 1800;
+    }
     if (d.install.timeout_s <= 0) err("install.timeout_s must be > 0");
 
     const json fb = j.value("fallback", json::object());
@@ -230,9 +270,122 @@ const std::vector<PrereqDefinition>& prereq_catalog()
 
 const PrereqDefinition* find_catalog_prereq(std::string_view id)
 {
-    for (const auto& d : prereq_catalog())
-        if (d.id == id) return &d;
-    return nullptr;
+    // An id may have one definition per system (Git for Windows, git from the distribution).
+    const PrereqDefinition* any = nullptr;
+    for (const auto& d : prereq_catalog()) {
+        if (d.id != id) continue;
+        if (!any) any = &d;
+        if (d.platforms.empty()) return &d;
+        for (const auto& p : d.platforms)
+            if (p.rfind(os_name() + "-", 0) == 0) return &d;
+    }
+    return any;
+}
+
+// --- Package managers -----------------------------------------------------------------------------
+
+bool valid_package_name(std::string_view name) noexcept
+{
+    if (name.empty() || name.size() > 200 || name.front() == '-') return false;
+    return std::all_of(name.begin(), name.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '+' ||
+               c == '_' || c == ':' || c == '@' || c == '-';
+    });
+}
+
+std::string system_package_manager()
+{
+    if (os_name() != "linux") return "";   // a pacman of MSYS2 on Windows is not the system's
+    if (sandbox_root())
+        if (auto forced = env_var("CYI_TEST_PACKAGE_MANAGER"); forced && !forced->empty()) return *forced;
+    for (const auto& [pm, tool] : std::initializer_list<std::pair<const char*, const char*>>{
+             {"apt", "apt-get"}, {"dnf", "dnf"}, {"zypper", "zypper"}, {"pacman", "pacman"}})
+        if (!find_in_path(tool).empty()) return pm;
+    return "";
+}
+
+std::string upstream_version(std::string_view v)
+{
+    if (const size_t colon = v.find(':'); colon != std::string_view::npos &&
+        std::all_of(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(colon), [](char c) { return c >= '0' && c <= '9'; }))
+        v.remove_prefix(colon + 1);   // epoch
+    size_t n = 0;
+    while (n < v.size() && ((v[n] >= '0' && v[n] <= '9') || v[n] == '.')) ++n;
+    std::string out(v.substr(0, n));
+    while (!out.empty() && out.back() == '.') out.pop_back();
+    return is_loose_version(out) ? out : "";
+}
+
+std::vector<std::string> package_alternatives(const std::string& names)
+{
+    std::vector<std::string> out;
+    size_t                   start = 0;
+    while (start <= names.size()) {
+        size_t end = names.find('|', start);
+        if (end == std::string::npos) end = names.size();
+        if (end > start) out.push_back(names.substr(start, end - start));
+        start = end + 1;
+    }
+    return out;
+}
+
+bool package_available(const std::string& manager, const std::string& package)
+{
+    if (!valid_package_name(package)) return false;
+    fs::path     tool;
+    std::wstring args;
+    if (manager == "apt") tool = find_in_path("apt-cache"), args = L"policy ";
+    else if (manager == "dnf") tool = find_in_path("dnf"), args = L"-q info ";
+    else if (manager == "zypper") tool = find_in_path("zypper"), args = L"--non-interactive --quiet info ";
+    else if (manager == "pacman") tool = find_in_path("pacman"), args = L"-Si ";
+    if (tool.empty()) return false;
+    std::string output;
+    RunOptions  opts;
+    opts.timeout   = std::chrono::seconds(60);
+    opts.on_output = [&](const std::string& l) { output += l + "\n"; };
+    const RunResult r = run_captured(tool, args + quote_argument(widen(package)), opts);
+    if (r.timed_out || r.exit_code != 0) return false;
+    if (manager == "apt") return output.find("Candidate:") != std::string::npos && output.find("Candidate: (none)") == std::string::npos;
+    if (manager == "zypper") return output.find("Version") != std::string::npos;
+    return true;
+}
+
+std::optional<std::string> installed_package_version(const std::string& manager, const std::string& package)
+{
+    if (!valid_package_name(package)) return std::nullopt;
+    fs::path     tool;
+    std::wstring args;
+    if (manager == "apt") {
+        tool = find_in_path("dpkg-query");
+        args = L"-W -f=${Status}|${Version}\\n " + quote_argument(widen(package));
+    } else if (manager == "dnf" || manager == "zypper") {
+        tool = find_in_path("rpm");
+        args = L"-q --qf %{VERSION}\\n " + quote_argument(widen(package));
+    } else if (manager == "pacman") {
+        tool = find_in_path("pacman");
+        args = L"-Q " + quote_argument(widen(package));
+    }
+    if (tool.empty()) return std::nullopt;
+    std::vector<std::string> lines;
+    RunOptions               opts;
+    opts.timeout   = std::chrono::seconds(15);
+    opts.on_output = [&](const std::string& l) {
+        if (!l.empty()) lines.push_back(l);
+    };
+    const RunResult r = run_captured(tool, args, opts);
+    if (r.timed_out || r.exit_code != 0 || lines.empty()) return std::nullopt;
+    std::string version = lines.front();
+    if (manager == "apt") {   // "install ok installed|1:2.43.0-1ubuntu7" (removed packages keep "config-files")
+        const size_t bar = version.find('|');
+        if (bar == std::string::npos || version.substr(0, bar).find(" installed") == std::string::npos) return std::nullopt;
+        version = version.substr(bar + 1);
+    } else if (manager == "pacman") {   // "git 2.43.0-1"
+        const size_t space = version.find(' ');
+        version = space == std::string::npos ? "" : version.substr(space + 1);
+    } else if (version.find("not installed") != std::string::npos) {
+        return std::nullopt;
+    }
+    return upstream_version(version);
 }
 
 // --- Detection ------------------------------------------------------------------------------------
@@ -311,6 +464,15 @@ std::optional<std::string> run_rule(const PrereqDetectRule& rule, const Variable
         }
         return std::nullopt;
     }
+    if (rule.type == "package") {
+        const std::string pm = system_package_manager();
+        const auto        it = rule.packages.find(pm);
+        if (pm.empty() || it == rule.packages.end()) return std::nullopt;
+        for (const auto& names : it->second)
+            for (const auto& name : package_alternatives(vars.resolve(names)))
+                if (auto v = installed_package_version(pm, name)) return v;
+        return std::nullopt;
+    }
     if (rule.type == "uninstall_entry") {
         const std::regex re(rule.display_name_regex, std::regex::icase);
         for (Scope scope : {Scope::Machine, Scope::User}) {
@@ -382,6 +544,7 @@ json PrereqItem::to_json(const std::string& lang) const
               {"found_version", found_version},
               {"min_version", requirement.min_version},
               {"requires_admin", definition.install.requires_admin}};
+    if (definition.source.type == "system_package") j["package_manager"] = system_package_manager();
     if (!requirement.reason.empty()) j["reason"] = requirement.reason.get(lang);
     return j;
 }
@@ -471,6 +634,8 @@ Downloaded download_installer(const PrereqItem& item, OperationContext& ctx, Eve
     Downloaded     d;
     std::string    url;
 
+    if (s.type == "system_package")
+        throw Error(ExitCode::InvalidArgs, item.name + ": installed by the package manager of the system, nothing to download");
     if (s.type == "url") {
         url = v.resolve(s.url);
     } else if (s.type == "url_by_arch") {
@@ -586,6 +751,31 @@ Execution execute_installer(const fs::path& file, const std::vector<std::string>
     return {r.exit_code, r.timed_out};
 }
 
+// Installs packages with the package manager of the system (as root). apt reads its package lists
+// again and retries once if the first attempt fails (lists out of date on a fresh system).
+Execution install_packages(const std::string& pm, const std::vector<std::string>& packages, int timeout_s, EventSink& ev)
+{
+    std::wstring names;
+    for (const auto& p : packages) names += L" " + quote_argument(widen(p));
+    const fs::path tool = find_in_path(pm == "apt" ? "apt-get" : pm);
+    if (tool.empty()) return {};
+    RunOptions opts;
+    opts.timeout   = std::chrono::seconds(timeout_s);
+    opts.on_output = [&](const std::string& l) { ev.log(LogLevel::Debug, "  " + l); };
+    if (pm == "apt") opts.environment = {{L"DEBIAN_FRONTEND", L"noninteractive"}};
+    const std::wstring install = pm == "apt"      ? L"install -y -q" + names
+                                 : pm == "dnf"    ? L"install -y" + names
+                                 : pm == "zypper" ? L"--non-interactive install" + names
+                                                  : L"-S --noconfirm --needed" + names;
+    RunResult r = run_captured(tool, install, opts);
+    if (pm == "apt" && !r.timed_out && r.exit_code != 0) {
+        ev.log(LogLevel::Info, "reading the package lists again (apt-get update)");
+        run_captured(tool, L"update -q", opts);
+        r = run_captured(tool, install, opts);
+    }
+    return {r.exit_code, r.timed_out};
+}
+
 std::string classify(const Execution& e, const json& codes)
 {
     if (e.timed_out) return "timeout";
@@ -598,6 +788,37 @@ std::string classify(const Execution& e, const json& codes)
     if (in("already_installed_codes")) return "already";
     if (in("reboot_codes")) return "reboot";
     return "failed";
+}
+
+// The packages of `item` for the package manager of this system, ready for the plan ("a|b": the
+// first alternative the distribution offers).
+json package_plan_item(const PrereqItem& item)
+{
+    const std::string pm = system_package_manager();
+    if (pm.empty()) throw Error(ExitCode::PrereqMissing, item.name + ": no supported package manager (apt, dnf, zypper, pacman)");
+    const auto it = item.definition.source.packages.find(pm);
+    if (it == item.definition.source.packages.end()) throw Error(ExitCode::PrereqMissing, item.name + ": no package for " + pm);
+    std::vector<std::string> names;
+    for (const auto& n : it->second) {
+        const auto alternatives = package_alternatives(item.vars.resolve(n));
+        std::string chosen      = alternatives.empty() ? "" : alternatives.front();
+        if (alternatives.size() > 1)
+            for (const auto& a : alternatives)
+                if (package_available(pm, a)) {
+                    chosen = a;
+                    break;
+                }
+        if (!valid_package_name(chosen)) throw Error(ExitCode::InvalidManifest, item.name + ": invalid package name \"" + chosen + "\"");
+        names.push_back(chosen);
+    }
+    return {{"id", item.requirement.id},
+            {"name", item.name},
+            {"package_manager", pm},
+            {"packages", names},
+            {"timeout_s", item.definition.install.timeout_s},
+            {"success_codes", json::array({0})},
+            {"already_installed_codes", json::array()},
+            {"reboot_codes", json::array()}};
 }
 
 json plan_item(const PrereqItem& item, const fs::path& file, bool interactive)
@@ -686,10 +907,27 @@ json run_prereq_plan(const json& plan, EventSink& ev)
 {
     json results = json::array();
     for (const auto& item : plan.at("items")) {
-        const fs::path    file = path_from_utf8(item.at("file").get<std::string>());
-        const std::string id   = item.value("id", "");
-        json              r    = {{"id", id}};
-        std::error_code   ec;
+        const std::string id = item.value("id", "");
+        json              r  = {{"id", id}};
+        if (item.contains("packages")) {
+            // Packages: only names, given to the package manager of this system (which verifies them).
+            const auto names = item.value("packages", std::vector<std::string>{});
+            const bool valid = item.value("package_manager", "") == system_package_manager() && !names.empty() &&
+                               std::all_of(names.begin(), names.end(), [](const std::string& n) { return valid_package_name(n); });
+            if (!valid) {
+                r["status"] = "integrity_failed";
+                results.push_back(r);
+                continue;
+            }
+            ev.log(LogLevel::Info, "installing " + item.value("name", id) + " with " + item.value("package_manager", ""));
+            const Execution e = install_packages(item.value("package_manager", ""), names, item.value("timeout_s", 1800), ev);
+            r["exit_code"]    = e.exit_code;
+            r["status"]       = classify(e, item);
+            results.push_back(r);
+            continue;
+        }
+        const fs::path  file = path_from_utf8(item.at("file").get<std::string>());
+        std::error_code ec;
         if (!fs::is_regular_file(file, ec) || !iequals(sha256_file(file), item.value("sha256", ""))) {
             r["status"] = "integrity_failed";   // changed since the unprivileged process verified it
             results.push_back(r);
@@ -754,6 +992,24 @@ PrereqOutcome ensure_prerequisites(const Manifest& m, const json& options, const
     json             elevated_items = json::array();
     for (size_t k : chosen) {
         PrereqItem& i = items[k];
+        if (i.definition.source.type == "system_package") {   // nothing to download: the package manager does it
+            try {
+                const json p = package_plan_item(i);
+                if (!is_elevated()) {
+                    elevated_items.push_back(p);
+                    continue;
+                }
+                ev.step("prereq_install", StepStatus::Start, "Installing " + i.name);
+                const json r = run_prereq_plan({{"items", json::array({p})}}, ev).at("results").at(0);
+                const bool ok = r.value("status", "failed") == "ok";
+                if (ok) installed.insert(k);
+                else ev.log(LogLevel::Warn, i.name + ": the package manager returned " + std::to_string(r.value("exit_code", -1)));
+                ev.step("prereq_install", ok ? StepStatus::Done : StepStatus::Failed);
+            } catch (const Error& e) {
+                ev.log(LogLevel::Warn, e.what());
+            }
+            continue;
+        }
         ev.step("prereq_download", StepStatus::Start, "Downloading " + i.name);
         std::optional<fs::path> file;
         try {
@@ -832,7 +1088,7 @@ PrereqOutcome ensure_prerequisites(const Manifest& m, const json& options, const
                                    {"found_version", items[k].found_version},
                                    {"state", items[k].state},
                                    {"installed_by_cyinstaller", installed.count(k) > 0}});
-    if (outcome.reboot_required) ev.log(LogLevel::Warn, "a restart of Windows is needed to finish installing the prerequisites");
+    if (outcome.reboot_required) ev.log(LogLevel::Warn, "a restart of the computer is needed to finish installing the prerequisites");
     return outcome;
 }
 

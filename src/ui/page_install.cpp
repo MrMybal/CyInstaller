@@ -93,11 +93,19 @@ void App::relaunch_elevated_install()
                                 {"components", components_},
                                 {"install_optional", install_optional_},
                                 {"launch_after", launch_after_}});
+    const bool wait = cfg_.wait_for_elevated;
     try {
-        start_elevated(current_executable(), current_arguments() + L" --resume-install " + quote_argument(answers.wstring()),
-                       current_executable().parent_path(), false, false);
-        finish(0);
+        if (wait) host_.hide();
+        const int code = start_elevated(current_executable(),
+                                        current_arguments() + L" --resume-install " + quote_argument(answers.wstring()),
+                                        current_executable().parent_path(), wait, false);
+        if (wait) {
+            std::vector<std::string> errors;
+            remove_tree(answers.parent_path(), errors);
+        }
+        finish(code);
     } catch (const std::exception& e) {
+        if (wait) host_.show();
         std::vector<std::string> errors;
         remove_tree(answers.parent_path(), errors);
         elevation_error_ = localize_message(e.what(), cfg_.lang);

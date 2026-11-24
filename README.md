@@ -24,7 +24,7 @@ autonomes, runtime C++ lié statiquement. `-DCYI_BUILD_UI=OFF` construit sans l'
 Prérequis : g++ ≥ 13 ou Clang, CMake ≥ 3.24, Ninja, libcurl (`libcurl4-openssl-dev`), Python 3 pour les tests ; pour
 l'interface, les paquets de développement X11/Wayland que demande SDL3 (`libx11-dev libxext-dev libxrandr-dev
 libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols
-libegl1-mesa-dev libgl1-mesa-dev libdrm-dev libgbm-dev`), et `xvfb` pour
+libegl1-mesa-dev libgl1-mesa-dev libdrm-dev libgbm-dev libdecor-0-dev`), et `xvfb` pour
 son test. SDL3 est téléchargé et lié statiquement par CMake.
 
 ```sh
@@ -70,6 +70,9 @@ app C++ : [`client/cyinstall_client.hpp`](client/cyinstall_client.hpp) (autres l
   standard et complète, releases signées (install --repo, check, update, rollback), en bac à sable.
 - `e2e_linux_release` (Linux) : `cyinstall release`, setup `.run` silencieux, mise à jour par un setup plus récent,
   setup en ligne.
+- `e2e_linux_packages` (Linux) : prérequis installés par le gestionnaire de paquets, avec un faux apt et un faux dnf.
+- `e2e_linux_machine` (Linux, seulement avec `-DCYI_TEST_MACHINE=ON`, dans une machine jetable) : installation pour
+  tous les utilisateurs pour de vrai, avec pkexec et apt (voir l'en-tête de `tests/e2e_linux/machine.py`).
 - `ui_linux` (Linux, si `xvfb-run` est installé) : l'interface dans un affichage virtuel, chaque page capturée en PNG
   (installation par le setup `.run`, modification, réparation, fenêtre de mise à jour, setup plus récent,
   désinstallation, mode silencieux).

@@ -217,6 +217,10 @@ void Host::end_frame()
 
 void Host::set_title(const std::wstring& title) { SetWindowTextW(static_cast<HWND>(window_), title.c_str()); }
 
+void Host::hide() { ShowWindow(static_cast<HWND>(window_), SW_HIDE); }
+
+void Host::show() { ShowWindow(static_cast<HWND>(window_), SW_SHOW); }
+
 bool Host::capture_png(const std::filesystem::path& file)
 {
     ID3D11Texture2D* back = nullptr;

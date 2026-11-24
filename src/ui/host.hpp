@@ -29,6 +29,8 @@ public:
     bool capture_png(const std::filesystem::path& file);
 
     void set_title(const std::wstring& title);
+    void hide();   // while an elevated copy does the work
+    void show();
     void request_close() { close_requested_ = true; }
     bool close_requested() const { return close_requested_; }
     void clear_close_request() { close_requested_ = false; }

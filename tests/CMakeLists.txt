@@ -9,6 +9,7 @@ add_executable(cyinstall_tests
     test_phase3.cpp
     test_phase7.cpp
     test_portable.cpp
+    test_packages.cpp
 )
 if(WIN32)   # Windows paths and prerequisites detected through the registry
     target_sources(cyinstall_tests PRIVATE test_fs_safety.cpp test_phase4.cpp)
@@ -37,6 +38,19 @@ if(NOT WIN32)
         COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/e2e_linux/release.py"
                 --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"
                 --work-dir "${CMAKE_CURRENT_BINARY_DIR}/e2e_linux_release")
+    add_test(NAME e2e_linux_packages
+        COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/e2e_linux/packages.py"
+                --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"
+                --work-dir "${CMAKE_CURRENT_BINARY_DIR}/e2e_linux_packages")
+    # Real machine-wide installation (pkexec, apt, /opt): only in a throwaway machine (e2e_linux/machine.py).
+    option(CYI_TEST_MACHINE "Linux: test the machine scope for real (pkexec without password, apt)" OFF)
+    if(CYI_TEST_MACHINE)
+        add_test(NAME e2e_linux_machine
+            COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/e2e_linux/machine.py"
+                    --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"
+                    --work-dir "${CMAKE_CURRENT_BINARY_DIR}/e2e_linux_machine")
+        set_tests_properties(e2e_linux_machine PROPERTIES RUN_SERIAL TRUE TIMEOUT 1800)
+    endif()
     add_test(NAME portable COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_portable.py")
     add_test(NAME messages COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_messages.py")
     # Interface: every page in a virtual display (xvfb-run, package xvfb), screenshots in the work folder.

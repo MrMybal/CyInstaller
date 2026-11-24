@@ -182,7 +182,7 @@ int report_error(EventSink& events, ExitCode code, const std::string& message);
 int run_elevated_copy(Session& session, const ElevationRequired& e)
 {
     EventSink& ev = session.events();
-    ev.log(LogLevel::Info, std::string(e.what()) + ": asking Windows for administrator rights");
+    ev.log(LogLevel::Info, std::string(e.what()) + ": asking for administrator rights");
     const fs::path dir    = create_unique_directory(fs::temp_directory_path(), L"cyinstall-elevated-");
     const fs::path events = dir / L"events.jsonl";
     struct Cleanup {
@@ -456,6 +456,11 @@ int main(int argc, char** cargv)
     std::signal(SIGTERM, on_signal);
     std::vector<std::string> args(cargv, cargv + argc);
 #endif
+    prepare_process();
+    // Linux, as root for someone (pkexec, sudo): their CyInstaller folders stay theirs.
+    struct GiveBack {
+        ~GiveBack() { give_back_user_folders(); }
+    } give_back;
     SetupRun setup_run;
     if (!has_command(args)) {
         try {

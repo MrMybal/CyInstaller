@@ -33,8 +33,8 @@ json run_prereq(const PrereqRequest& req, OperationContext& ctx)
         const Scope     sc  = req.scope.value_or(manifest->install.default_scope);
         const Variables v   = detail::base_variables(*manifest, sc, "0.0.0", arch);
         options             = detail::validated_options(*manifest, default_option_values(*manifest, v), req.options);
-        if (std::find(manifest->windows.archs.begin(), manifest->windows.archs.end(), arch) == manifest->windows.archs.end() &&
-            arch == "arm64")
+        const PlatformSection* section = manifest->section(os_name());
+        if (arch == "arm64" && section && std::find(section->archs.begin(), section->archs.end(), arch) == section->archs.end())
             arch = "x64";
     }
     EventSink& ev = ctx.events;
@@ -45,6 +45,7 @@ json run_prereq(const PrereqRequest& req, OperationContext& ctx)
         for (const auto& i : evaluate_prerequisites(*manifest, options, arch)) {
             if (i.satisfied() && !req.include_optional) continue;
             if (!i.requirement.required && !req.include_optional) continue;
+            if (i.definition.source.type == "system_package") continue;   // installed by the package manager
             const fs::path f = download_prerequisite(i, ctx, ev);
             files.push_back({{"id", i.requirement.id}, {"file", path_to_utf8(f)}, {"size", fs::file_size(f)}});
             ev.log(LogLevel::Info, "verified " + i.name + ": " + path_to_utf8(f));
@@ -81,7 +82,7 @@ json run_prereq(const PrereqRequest& req, OperationContext& ctx)
                    {"app_id", manifest->app.id},
                    {"prerequisites", out.records},
                    {"reboot_required", out.reboot_required},
-                   {"message", out.reboot_required ? "prerequisites installed: restart Windows to finish"
+                   {"message", out.reboot_required ? "prerequisites installed: restart the computer to finish"
                                                    : "prerequisites are installed"}};
     return result;
 }

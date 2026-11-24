@@ -21,6 +21,22 @@ pour de vrai le 2026-11-24 (`cyinstall prereq download`).
 | `python` | Python 3.12 (installation par utilisateur) | `py -3 --version`, puis `python --version` | python.org, version épinglée (3.12.8) | « Python Software Foundation » |
 | `directx-june2010` | DirectX End-User Runtime (DLL d3dx) | fichier `{system}/d3dx9_43.dll` | `dxwebsetup.exe` Microsoft | « Microsoft Corporation » |
 
+**Linux** : les prérequis viennent du gestionnaire de paquets de la distribution (source `system_package`, §2). Un même
+`id` peut avoir une définition par système (`git`, `python`, `dotnet-runtime`, `aspnetcore-runtime`) : le moteur prend
+celle de son système. Noms vérifiés sur Ubuntu 24.04 (`apt-cache policy`) ; ceux de dnf, zypper et pacman suivent les
+noms usuels de Fedora, openSUSE et Arch.
+
+| id | Logiciel | apt | dnf | zypper | pacman |
+|----|----------|-----|-----|--------|--------|
+| `git` | Git (détection `git --version`, puis paquet) | `git` | `git` | `git` | `git` |
+| `python` | Python 3 (détection `python3 --version`) | `python3` | `python3` | `python3` | `python` |
+| `dotnet-runtime` | .NET Runtime (`min_version` 8.0…) | `dotnet-runtime-<canal>` | `dotnet-runtime-<canal>` | — | `dotnet-runtime` |
+| `aspnetcore-runtime` | ASP.NET Core Runtime | `aspnetcore-runtime-<canal>` | `aspnetcore-runtime-<canal>` | — | `aspnet-runtime` |
+| `gtk3` | GTK 3 | `libgtk-3-0t64` ou `libgtk-3-0` | `gtk3` | `libgtk-3-0` | `gtk3` |
+| `webkit2gtk-4.1` | WebKitGTK 4.1 (applications Tauri…) | `libwebkit2gtk-4.1-0` | `webkit2gtk4.1` | `libwebkit2gtk-4_1-0` | `webkit2gtk-4.1` |
+| `fuse2` | FUSE 2 (AppImage) | `libfuse2t64` ou `libfuse2` | `fuse-libs` | `libfuse2` | `fuse2` |
+| `vulkan-loader` | Chargeur Vulkan | `libvulkan1` | `vulkan-loader` | `libvulkan1` | `vulkan-icd-loader` |
+
 Le catalogue est **versionné avec le moteur** : une nouvelle entrée ou une URL corrigée arrive avec une nouvelle version
 du moteur. Un test unitaire vérifie que toutes les entrées sont valides.
 
@@ -67,6 +83,7 @@ Les règles sont essayées dans l'ordre ; la première qui trouve le logiciel do
 | `file` | `path` | Présent si le fichier existe ; version = ressource de version de l'exe/dll. |
 | `command` | `command`, `args`, `version_regex` | Lance la commande trouvée via le `PATH` (délai 10 s) et extrait la version (1er groupe). |
 | `uninstall_entry` | `display_name_regex` | Cherche dans les entrées Ajout/Suppression (HKLM puis HKCU, vues 64/32) ; version = `DisplayVersion`. |
+| `package` | `packages` (optionnel) : `{ "apt": "nom" \| ["nom", …], "dnf": …, "zypper": …, "pacman": … }` | Linux : paquet installé selon le gestionnaire du système (`dpkg-query`, `rpm`, `pacman -Q`) ; le premier trouvé compte, `a\|b` donne des alternatives. Version = partie amont (`1:2.43.0-1ubuntu7` → `2.43.0`). Sans `packages` : ceux de la source `system_package`. |
 
 État : `present`, `missing` ou `too_old` (version trouvée < `min_version`). Comparaison numérique segment par segment,
 les segments manquants valant 0 (`14.40.33810` ≥ `14.40`). Une version inconnue (`""`) est considérée suffisante.
@@ -79,6 +96,7 @@ les segments manquants valant 0 (`14.40.33810` ≥ `14.40`). Une version inconnu
 | `url_by_arch` | `urls: { "x64": "...", "arm64": "..." }` | Idem par architecture. |
 | `github_release` | `repo`, `asset_regex`, `tag` (optionnel, sinon latest) | Asset de la release ; fournit le SHA-256 publié par GitHub (`digest`). |
 | `dotnet_release_metadata` | `product` (`runtime`, `windowsdesktop`, `aspnetcore-runtime`), `channel` | Lit `builds.dotnet.microsoft.com/dotnet/release-metadata/<canal>/releases.json` : URL et SHA-512 de la dernière version du canal. |
+| `system_package` | `packages: { "apt": ["…"], "dnf": …, "zypper": …, "pacman": … }` (variables admises : `{channel}`) | Linux : rien à télécharger, le gestionnaire de paquets du système installe (`apt-get install -y`, `dnf install -y`, `zypper --non-interactive install`, `pacman -S --noconfirm --needed`), en root. `"a\|b"` : la première alternative que la distribution propose (`libgtk-3-0t64\|libgtk-3-0`). Pas de `verify` : les dépôts signés de la distribution sont vérifiés par le gestionnaire. apt relit ses listes (`apt-get update`) et réessaie une fois si l'installation échoue. Gestionnaire détecté dans cet ordre : apt, dnf, zypper, pacman. |
 
 Les installeurs vont dans `{cyi_state}\cache\prereqs\<id>\`. Tout hôte HTTPS est accepté (la vérification qui suit est
 obligatoire). Une URL `file:///` n'est acceptée qu'en bac à sable (tests).
@@ -86,6 +104,7 @@ obligatoire). Une URL `file:///` n'est acceptée qu'en bac à sable (tests).
 ### `verify` — vérification avant exécution
 
 Au moins une méthode est **obligatoire** (validation du manifeste) : le moteur n'exécute jamais un installeur non vérifié.
+Seule exception : `system_package`, où le gestionnaire de paquets vérifie lui-même les paquets de dépôts signés.
 Toutes les méthodes déclarées et disponibles doivent réussir.
 
 | Champ | Description |
@@ -157,6 +176,10 @@ L'app est installée **sans droits admin** (scope `user`), mais la plupart des r
 - Le processus élevé **revérifie le SHA-256** de chaque fichier juste avant de l'exécuter, n'exécute rien d'autre, écrit
   le résultat et se termine.
 - UAC refusé : prérequis obligatoires → code `9` (`ELEVATION_DENIED`) ; facultatifs → avertissement et poursuite.
+- **Linux** : la demande passe par `pkexec`. Le plan ne contient que des **noms de paquets** et le gestionnaire du
+  système ; le processus root refuse un gestionnaire qui n'est pas celui du système et tout nom qui pourrait passer pour
+  une option (lettres, chiffres et `. + _ : @ -`, sans `-` au début), puis appelle le gestionnaire, qui vérifie les
+  paquets. Un processus déjà root (setup lancé avec `sudo`, copie élevée) installe directement.
 - Tests : en bac à sable, `CYI_TEST_NO_ELEVATION=1` exécute le même plan **sans** UAC, pour tester ce chemin
   automatiquement. La variable est ignorée hors bac à sable.
 

@@ -66,6 +66,9 @@ struct LaunchConfig {
     std::string          resume_update;     // elevated copy of the update window: install this version at once
     bool                 resume_rollback = false;   // elevated copy of the startup window: go back at once
     fs::path             relocation_dir;
+    // Linux: the files of the .run setup live as long as this process (the setup deletes them when
+    // it ends), so an elevated copy is waited for, this window hidden, instead of left running.
+    bool                 wait_for_elevated = false;
 
     std::string lang;
     fs::path    capture_dir;   // screenshots of every page, automatic navigation (tests)

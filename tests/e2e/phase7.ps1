@@ -212,7 +212,7 @@ $r = Invoke-Cli @('--json', 'install', '--repo', 'MrMybal/Steady', '--version', 
 Check ($r.Code -eq 9 -and -not (Test-Path $machineState)) "--no-elevate: refused without administrator rights (code $($r.Code))"
 $r = Invoke-Cli @('--json', 'install', '--repo', 'MrMybal/Steady', '--version', '1.0.0', '--scope', 'machine')
 Check ($r.Code -eq 0 -and $r.Result.status -eq 'ok' -and (Get-MachineReceipt).scope -eq 'machine') "install --scope machine starts an elevated copy (code $($r.Code))"
-Check ($r.Output -match 'asking Windows for administrator rights' -and $r.Output -match '"type":"step"') "the events of the elevated copy are shown by the first one"
+Check ($r.Output -match 'asking for administrator rights' -and $r.Output -match '"type":"step"') "the events of the elevated copy are shown by the first one"
 Check (@(Get-ChildItem $env:TEMP -Directory -Filter 'cyinstall-elevated-*').Count -eq 0) "no event file left"
 
 # Without rights, checking and downloading only write to the user's profile (never to ProgramData).

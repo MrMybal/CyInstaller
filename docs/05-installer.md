@@ -378,3 +378,22 @@ Pour l'appelant (app, CyHub, script), c'est transparent : il lance `_cyinstall\c
 - Les dossiers `config`, `data`, `cache`, `logs` restent **par utilisateur** par défaut. La désinstallation clean ne nettoie
   que ceux de l'utilisateur qui lance la désinstallation ; les autres profils ne sont pas touchés (limite documentée).
 - Les mises à jour d'une app `machine` demandent l'élévation. À éviter pour les apps qui se mettent à jour souvent.
+
+**Linux** : dossier `/opt/{app.name}`, état dans `/var/lib/cyinstaller` (lisible par tous), entrées de menu dans
+`/usr/local/share/applications`, types MIME dans `/usr/local/share/mime`, liens du PATH dans `/usr/local/bin`,
+démarrage automatique dans `/etc/xdg/autostart`. L'élévation passe par **pkexec** (fenêtre d'authentification de
+polkit, ou question dans le terminal) :
+
+- pkexec vide l'environnement : le moteur transmet l'affichage et la langue (`DISPLAY`, `WAYLAND_DISPLAY`,
+  `XAUTHORITY`, `XDG_RUNTIME_DIR`, `LANG`…), pour que la fenêtre élevée s'ouvre sur l'écran de la personne ;
+- en root **pour quelqu'un** (`PKEXEC_UID`, ou `SUDO_UID` avec sudo), les dossiers « de l'utilisateur » restent ceux
+  de cette personne (`{documents}`, bureau, état par utilisateur des apps `machine`) et ce que le moteur y crée lui est
+  rendu (propriétaire changé) : raccourci sur le bureau, dossier d'une option `create`, dossiers CyInstaller ;
+- en root, les fichiers sont créés lisibles par tous (`umask 022`) ;
+- une installation `user` lancée avec sudo ou pkexec est refusée (elle laisserait à la personne des fichiers de root) ;
+- le setup `.run` garde ses fichiers extraits tant que la copie élevée travaille : sa fenêtre se masque et attend la
+  copie élevée, puis rend son code (un refus redonne la fenêtre avec le message) ;
+- l'application relancée après une opération l'est avec les droits de la personne (`runuser`), jamais en root.
+
+Test réel (pas de bac à sable) : `tests/e2e_linux/machine.py`, enregistré avec `-DCYI_TEST_MACHINE=ON`, dans une machine
+jetable où l'utilisateur peut utiliser pkexec sans mot de passe (règle polkit dans l'en-tête du script).

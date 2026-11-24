@@ -405,6 +405,7 @@ void create_option_folders(const Manifest& m, const json& options, Receipt& r, T
         std::error_code ec;
         if (fs::exists(dir, ec)) continue;
         fs::create_directories(dir);
+        give_back_to_user(dir);   // Linux, as root: the folder belongs to the person who installed
         r.created_dirs.push_back(dir);
         tx.undo_remove_dir_if_empty(dir);
     }

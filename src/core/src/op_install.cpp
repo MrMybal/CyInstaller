@@ -98,6 +98,9 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
                     m.app.name + " cannot be installed with scope \"" + std::string(to_string(r.scope)) + "\"");
     if (r.scope == Scope::Machine && !has_admin_rights_for_machine())
         throw ElevationRequired("a machine-wide installation needs administrator rights: run from an elevated prompt");
+    // Linux: root installing in someone's home would leave them files they cannot change or remove.
+    if (r.scope == Scope::User && invoking_user())
+        throw Error(ExitCode::InvalidArgs, "an installation for one user runs without sudo or pkexec (or use --scope machine)");
 
     // Options: defaults (base variables only), then the provided values, then the questions.
     Variables  vars     = detail::base_variables(m, r.scope, r.version, r.arch);

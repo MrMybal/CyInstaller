@@ -117,6 +117,81 @@
       "source": { "type": "url", "url": "https://download.microsoft.com/download/1/7/1/1718CCC4-6315-4D8E-9543-8E28A4E18C4C/dxwebsetup.exe" },
       "verify": { "authenticode_publisher": "Microsoft Corporation" },
       "install": { "args_silent": ["/Q"], "requires_admin": true, "timeout_s": 900 }
+    },
+    {
+      "id": "git",
+      "name": "Git",
+      "homepage": "https://git-scm.com",
+      "platforms": ["linux-x64", "linux-arm64"],
+      "detect": [
+        { "type": "command", "command": "git", "args": ["--version"], "version_regex": "git version (\\d+\\.\\d+\\.\\d+)" },
+        { "type": "package" }
+      ],
+      "source": { "type": "system_package", "packages": { "apt": "git", "dnf": "git", "zypper": "git", "pacman": "git" } }
+    },
+    {
+      "id": "python",
+      "name": "Python 3",
+      "homepage": "https://www.python.org",
+      "platforms": ["linux-x64", "linux-arm64"],
+      "detect": [
+        { "type": "command", "command": "python3", "args": ["--version"], "version_regex": "Python (\\d+\\.\\d+\\.\\d+)" }
+      ],
+      "source": { "type": "system_package", "packages": { "apt": "python3", "dnf": "python3", "zypper": "python3", "pacman": "python" } }
+    },
+    {
+      "id": "dotnet-runtime",
+      "name": ".NET Runtime {channel}",
+      "homepage": "https://learn.microsoft.com/dotnet/core/install/linux",
+      "platforms": ["linux-x64", "linux-arm64"],
+      "detect": [ { "type": "package" } ],
+      "source": { "type": "system_package",
+                  "packages": { "apt": "dotnet-runtime-{channel}", "dnf": "dotnet-runtime-{channel}", "pacman": "dotnet-runtime" } }
+    },
+    {
+      "id": "aspnetcore-runtime",
+      "name": "ASP.NET Core Runtime {channel}",
+      "homepage": "https://learn.microsoft.com/dotnet/core/install/linux",
+      "platforms": ["linux-x64", "linux-arm64"],
+      "detect": [ { "type": "package" } ],
+      "source": { "type": "system_package",
+                  "packages": { "apt": "aspnetcore-runtime-{channel}", "dnf": "aspnetcore-runtime-{channel}", "pacman": "aspnet-runtime" } }
+    },
+    {
+      "id": "gtk3",
+      "name": "GTK 3",
+      "homepage": "https://www.gtk.org",
+      "platforms": ["linux-x64", "linux-arm64"],
+      "detect": [ { "type": "package" } ],
+      "source": { "type": "system_package",
+                  "packages": { "apt": "libgtk-3-0t64|libgtk-3-0", "dnf": "gtk3", "zypper": "libgtk-3-0", "pacman": "gtk3" } }
+    },
+    {
+      "id": "webkit2gtk-4.1",
+      "name": "WebKitGTK 4.1",
+      "homepage": "https://webkitgtk.org",
+      "platforms": ["linux-x64", "linux-arm64"],
+      "detect": [ { "type": "package" } ],
+      "source": { "type": "system_package",
+                  "packages": { "apt": "libwebkit2gtk-4.1-0", "dnf": "webkit2gtk4.1", "zypper": "libwebkit2gtk-4_1-0", "pacman": "webkit2gtk-4.1" } }
+    },
+    {
+      "id": "fuse2",
+      "name": "FUSE 2 (AppImage)",
+      "homepage": "https://github.com/libfuse/libfuse",
+      "platforms": ["linux-x64", "linux-arm64"],
+      "detect": [ { "type": "package" } ],
+      "source": { "type": "system_package",
+                  "packages": { "apt": "libfuse2t64|libfuse2", "dnf": "fuse-libs", "zypper": "libfuse2", "pacman": "fuse2" } }
+    },
+    {
+      "id": "vulkan-loader",
+      "name": "Vulkan loader",
+      "homepage": "https://www.vulkan.org",
+      "platforms": ["linux-x64", "linux-arm64"],
+      "detect": [ { "type": "package" } ],
+      "source": { "type": "system_package",
+                  "packages": { "apt": "libvulkan1", "dnf": "vulkan-loader", "zypper": "libvulkan1", "pacman": "vulkan-icd-loader" } }
     }
   ]
 }

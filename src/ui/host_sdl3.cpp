@@ -135,6 +135,14 @@ void Host::end_frame()
 
 void Host::set_title(const std::wstring& title) { SDL_SetWindowTitle(window_of(window_), narrow(title).c_str()); }
 
+void Host::hide()
+{
+    SDL_HideWindow(window_of(window_));
+    SDL_PumpEvents();
+}
+
+void Host::show() { SDL_ShowWindow(window_of(window_)); }
+
 bool Host::capture_png(const fs::path& file)
 {
     std::error_code ec;

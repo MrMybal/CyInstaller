@@ -199,6 +199,7 @@ bool sandbox_flag(const char* name) { return sandbox_root() && env_var(name).val
 
 fs::path home_dir()
 {
+    if (const auto u = invoking_user()) return u->home;   // root for someone: their home folder
     if (auto h = env_var("HOME"); h && !h->empty()) return fs::path(*h);
     if (const passwd* pw = ::getpwuid(::getuid())) return fs::path(pw->pw_dir);
     return fs::path("/tmp");
@@ -289,6 +290,54 @@ ProtectedFolders protected_folders(Scope scope)
 
 bool is_elevated() { return ::geteuid() == 0; }
 
+std::optional<InvokingUser> invoking_user()
+{
+    if (::geteuid() != 0 || sandbox_root()) return std::nullopt;
+    std::optional<std::string> uid = env_var("PKEXEC_UID");
+    if (!uid || uid->empty()) uid = env_var("SUDO_UID");
+    if (!uid || uid->empty() || uid->find_first_not_of("0123456789") != std::string::npos || uid->size() > 9) return std::nullopt;
+    const passwd* pw = ::getpwuid(static_cast<uid_t>(std::stoul(*uid)));
+    if (!pw || pw->pw_uid == 0 || !pw->pw_dir || !*pw->pw_dir) return std::nullopt;
+    return InvokingUser{static_cast<uint32_t>(pw->pw_uid), static_cast<uint32_t>(pw->pw_gid), pw->pw_name, fs::path(pw->pw_dir)};
+}
+
+void give_back_to_user(const fs::path& path)
+{
+    const auto user = invoking_user();
+    if (!user || path.empty()) return;
+    const fs::path home = normalize_path(user->home);
+    const fs::path p    = normalize_path(fs::absolute(path));
+    if (p == home || !path_is_within(p, home)) return;
+    const auto give = [&](const fs::path& f) {
+        struct stat st {};
+        if (::lstat(f.c_str(), &st) == 0 && st.st_uid == 0 && ::lchown(f.c_str(), user->uid, user->gid) != 0) {
+            // left to root: the person can still read it
+        }
+    };
+    std::error_code ec;
+    if (fs::is_directory(fs::symlink_status(p, ec))) {
+        for (auto it = fs::recursive_directory_iterator(p, fs::directory_options::skip_permission_denied, ec);
+             !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+            give(it->path());   // links are changed themselves (lchown), never followed
+    }
+    for (fs::path f = p; f != home && path_is_within(f, home); f = f.parent_path()) give(f);
+}
+
+void give_back_user_folders()
+{
+    if (!invoking_user()) return;
+    const KnownFolders k = known_folders(Scope::User);
+    for (const fs::path& dir : {k.cyi_state, k.cache_home / "cyinstaller", k.state_home / "cyinstaller"}) {
+        std::error_code ec;
+        if (fs::exists(dir, ec)) give_back_to_user(dir);
+    }
+}
+
+void prepare_process()
+{
+    if (::geteuid() == 0) ::umask(022);   // installed files readable by every user
+}
+
 fs::path current_executable()
 {
     std::error_code ec;
@@ -351,6 +400,7 @@ void create_shortcut(const ShortcutSpec& spec)
     d << "Terminal=false\n";
     write_text_atomic(spec.link, d.str());
     ::chmod(spec.link.c_str(), 0755);   // a launcher on the desktop must be executable to be trusted
+    give_back_to_user(spec.link);
 }
 
 // --- freedesktop.org integrations ---------------------------------------------------------------------
@@ -861,6 +911,7 @@ void notify_associations_changed()
 {
     for (Scope s : {Scope::User, Scope::Machine}) {
         if (s == Scope::Machine && !is_elevated() && !sandbox_root()) continue;
+        if (s == Scope::User && invoking_user()) continue;   // root for someone: their caches stay theirs
         const DesktopDirs d = desktop_dirs(s);
         std::error_code   ec;
         RunOptions        o;
@@ -1029,7 +1080,17 @@ int run_pkexec(const fs::path& exe, const std::wstring& args, const fs::path& wo
     // pkexec starts in the home folder of root and clears the environment: the working folder is given
     // through a shell.
     std::wstring line = quote_argument(exe.wstring()) + (args.empty() ? L"" : L" " + args);
-    std::string  cmd  = "cd " + shell_quote(working_dir.empty() ? "/" : working_dir.string()) + " && exec";
+    std::string  cmd  = "cd " + shell_quote(working_dir.empty() ? "/" : working_dir.string()) + " && exec /usr/bin/env";
+    // pkexec clears the environment: the screen and the language go along, so that an elevated
+    // interface opens its window where the person is, in their language.
+    for (const char* name : {"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "LANG",
+                             "LANGUAGE", "LC_ALL", "LC_MESSAGES"})
+        if (auto v = env_var(name); v && !v->empty()) cmd += " " + shell_quote(std::string(name) + "=" + *v);
+    if (!env_var("XAUTHORITY") && env_var("DISPLAY")) {   // X11 reads ~/.Xauthority by default: root would not find it
+        const fs::path xauth = home_dir() / ".Xauthority";
+        std::error_code ec;
+        if (fs::exists(xauth, ec)) cmd += " " + shell_quote("XAUTHORITY=" + xauth.string());
+    }
     for (const auto& a : split_arguments(line)) cmd += " " + shell_quote(a);
     const std::wstring pk_args = L"/bin/sh -c " + quote_argument(widen(cmd));
     if (!wait) {

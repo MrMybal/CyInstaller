@@ -43,10 +43,12 @@ bool App::machine_needs_rights() const { return receipt_ && receipt_->scope == S
 
 void App::relaunch_elevated(const std::wstring& extra_args)
 {
+    const bool wait = cfg_.wait_for_elevated;
     try {
-        start_elevated(current_executable(), current_arguments() + extra_args, current_executable().parent_path(), false, false);
-        finish(0);
+        if (wait) host_.hide();
+        finish(start_elevated(current_executable(), current_arguments() + extra_args, current_executable().parent_path(), wait, false));
     } catch (const std::exception& e) {
+        if (wait) host_.show();
         update_message_ = localize_message(e.what(), cfg_.lang);
     }
 }

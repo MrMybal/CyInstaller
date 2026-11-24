@@ -56,6 +56,8 @@ struct LaunchConfig {
     Action               preselect        = Action::None;
     nlohmann::json       startup;   // result of `startup` (code 103) for the startup check window
     fs::path             resume_install;   // answers of the window that asked for administrator rights
+    std::string          resume_update;     // elevated copy of the update window: install this version at once
+    bool                 resume_rollback = false;   // elevated copy of the startup window: go back at once
     fs::path             relocation_dir;
 
     std::string lang;
@@ -134,6 +136,8 @@ private:
     void page_update_check();
     void page_update_offer();
     json run_update_task(OperationContext& ctx);
+    bool machine_needs_rights() const;
+    void relaunch_elevated(const std::wstring& extra_args);
 
     // --- startup check after an update that never confirmed (page_update.cpp)
     void init_startup();

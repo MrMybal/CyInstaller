@@ -331,7 +331,7 @@ void relaunch_app(const Manifest& m, const Receipt& r, const std::string& from_v
     std::wstring   args = L"--cy-updated-from " + quote_argument(widen(from_version));
     if (!extra_args.empty()) args += L" " + widen(extra_args);
     try {
-        launch_detached(exe, args, r.install_dir);
+        launch_as_desktop_user(exe, args, r.install_dir);   // never as administrator
         ev.log(LogLevel::Info, "restarted " + narrow(exe.filename().wstring()));
     } catch (const std::exception& e) {
         ev.log(LogLevel::Warn, std::string("cannot restart the application: ") + e.what());

@@ -254,6 +254,18 @@ while (-not (Test-Path (Join-Path $machineState 'receipt.json')) -and (Get-Date)
 Wait-Gui
 Check ($p.ExitCode -eq 0 -and (Get-MachineReceipt).scope -eq 'machine' -and (Test-Path (Join-Path $machineDir 'ClientApp.exe'))) "the setup for all users continues elevated with the answers given (code $($p.ExitCode))"
 Check (@(Get-ChildItem $env:TEMP -Directory -Filter 'cyinstall-answers-*').Count -eq 0) "the answers file is deleted"
+
+# The update window checks without rights, and asks for them only to install.
+$p = Start-Process -FilePath $engineUi.Replace($installDir, $machineDir) -ArgumentList @('update', 'ui', '--lang', 'fr', '--capture-dir', (Join-Path $shots 'machine-update')) -PassThru -Wait
+Wait-Gui
+Check ((Test-Path (Join-Path $userState 'cache\update.json')) -and (Get-MachineReceipt).version -eq '1.3.0') "update window: checked without rights, installed elevated after the click"
+Check (@(Get-ChildItem (Join-Path $shots 'machine-update') -Filter '*.png').Count -ge 2) "both windows were drawn"
+# The startup window: going back asks for rights on the click.
+foreach ($i in 1..3) { $r = Invoke-Cli @('--json', 'startup', '--app', $appId) }
+Check ($r.Code -eq 103) "the updated all-users installation never confirmed: rollback suggested (code $($r.Code))"
+$p = Start-Process -FilePath $engineUi.Replace($installDir, $machineDir) -ArgumentList @('startup', '--app', $appId, '--capture-dir', (Join-Path $shots 'machine-startup')) -PassThru -Wait
+Wait-Gui
+Check ((Get-MachineReceipt).version -eq '1.0.0' -and -not (Test-Path (Join-Path $userState 'startup.json'))) "startup window: back to 1.0.0, elevated after the click"
 $p = Start-Process -FilePath (Join-Path $v100 'Steady-1.0.0-win-x64-setup.exe') -ArgumentList @('--silent') -PassThru -Wait
 Check ($p.ExitCode -eq 18) "a silent setup sees the all-users installation (code $($p.ExitCode))"
 $r = Invoke-Cli @('--json', 'uninstall', '--app', $appId, '--yes', '--clean')

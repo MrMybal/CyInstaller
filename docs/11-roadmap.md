@@ -32,8 +32,8 @@
 - Élévation : la vraie fenêtre UAC n'est pas testée automatiquement (simulée en bac à sable). Les questions ne
   peuvent pas être posées par la copie élevée de la console (passer `--yes`).
 - Installations `machine` : la protection de `%ProgramData%\CyInstaller` (droits NTFS) n'est appliquée que hors bac à
-  sable, donc pas couverte par les tests automatiques. La fenêtre de mise à jour demande l'élévation dès son ouverture
-  (la vérification seule n'en a pourtant pas besoin).
+  sable, donc pas couverte par les tests automatiques. La relance de l'application avec les droits de l'utilisateur du
+  bureau (depuis une copie élevée) n'est pas couverte non plus : les tests ne tournent jamais réellement élevés.
 - Rotation de clé : une clé perdue ne peut pas être remplacée (réinstallation), et un setup hors ligne signé par une
   nouvelle clé ne met pas à jour une installation de l'ancienne clé (la mise à jour par `update` le fait).
 - Reçu reconstruit : les dossiers créés par les options et les intégrations d'avant la perte ne sont plus suivis

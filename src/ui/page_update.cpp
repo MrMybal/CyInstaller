@@ -3,6 +3,7 @@
 #include "app.hpp"
 
 #include <cyi/error.hpp>
+#include <cyi/messages.hpp>
 #include <cyi/operations.hpp>
 #include <cyi/platform.hpp>
 #include <cyi/text.hpp>
@@ -25,10 +26,29 @@ void App::init_update()
     host_.set_title(widen(std::string(T("Update")) + " - " + manifest_->app.name));
     flow_ = {Page::UpdateCheck, Page::UpdateOffer, Page::Progress, Page::Finish};
 
+    if (!cfg_.resume_update.empty()) {   // elevated copy: the user already chose "Update now"
+        check_ = {{"latest_version", cfg_.resume_update}, {"downloaded", true}};
+        start(Action::Update);
+        return;
+    }
     CheckRequest req;
     req.app_id = receipt_->app_id;
     req.scope  = receipt_->scope;
     runner_.start([req](OperationContext& c) { return run_check(req, c); }, cfg_.lang);
+}
+
+// A machine-wide installation without rights: checking, reading the notes and keeping a version
+// need none; installing or going back does. One UAC prompt, at that moment (docs/05 §12).
+bool App::machine_needs_rights() const { return receipt_ && receipt_->scope == Scope::Machine && !has_admin_rights_for_machine(); }
+
+void App::relaunch_elevated(const std::wstring& extra_args)
+{
+    try {
+        start_elevated(current_executable(), current_arguments() + extra_args, current_executable().parent_path(), false, false);
+        finish(0);
+    } catch (const std::exception& e) {
+        update_message_ = localize_message(e.what(), cfg_.lang);
+    }
 }
 
 void App::page_update_check()
@@ -88,7 +108,9 @@ void App::page_update_offer()
         cyui::badge(T("required"), cyui::Tone::error);
     }
     cyui::space(8);
-    const float notes_h = ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.2f;
+    // Room below the notes: the information line, plus each message shown under it.
+    const int   callouts = (mandatory && cfg_.mandatory_blocks ? 1 : 0) + (machine_needs_rights() ? 1 : 0) + (update_message_.empty() ? 0 : 1);
+    const float notes_h  = ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.2f - callouts * cyui::dp(58);
     {
         cyui::ScopedColor bg(ImGuiCol_ChildBg, cyui::palette().bg0);
         ImGui::BeginChild("##notes", ImVec2(0, notes_h), ImGuiChildFlags_Borders);
@@ -117,6 +139,14 @@ void App::page_update_offer()
     if (mandatory && cfg_.mandatory_blocks) {
         cyui::space(4);
         cyui::callout(cyui::Tone::warning, T("This update is required to keep using the application."));
+    }
+    if (machine_needs_rights()) {
+        cyui::space(4);
+        cyui::callout(cyui::Tone::info, T("This application is installed for all users: Windows will ask for administrator rights to update it."));
+    }
+    if (!update_message_.empty()) {
+        cyui::space(4);
+        cyui::callout(cyui::Tone::error, update_message_.c_str());
     }
 }
 
@@ -154,6 +184,7 @@ void App::init_startup()
     if (!manifest_) throw Error(ExitCode::InvalidManifest, "the manifest copy of the installation is missing");
     host_.set_title(widen(std::string(T("Startup check")) + " - " + manifest_->app.name));
     flow_ = {Page::StartupCheck, Page::Progress, Page::Finish};
+    if (cfg_.resume_rollback) start(Action::Rollback);   // elevated copy: the user already chose "Go back"
 }
 
 void App::page_startup_check()
@@ -176,6 +207,14 @@ void App::page_startup_check()
     std::snprintf(text, sizeof(text), T("Keep it: version %s stays installed and this question will not be asked again for it."),
                   current.c_str());
     cyui::callout(cyui::Tone::info, text);
+    if (machine_needs_rights()) {
+        cyui::space(4);
+        cyui::callout(cyui::Tone::info, T("This application is installed for all users: Windows will ask for administrator rights to go back."));
+    }
+    if (!update_message_.empty()) {
+        cyui::space(4);
+        cyui::callout(cyui::Tone::error, update_message_.c_str());
+    }
 }
 
 void App::relaunch_installed_app()
@@ -186,7 +225,7 @@ void App::relaunch_installed_app()
         const auto m = r ? detail::load_installed_manifest(*r) : std::nullopt;
         if (!m) return;
         const fs::path exe = r->install_dir / path_from_utf8(m->windows.main_executable);
-        launch_detached(exe, widen(cfg_.relaunch_args), r->install_dir);
+        launch_as_desktop_user(exe, widen(cfg_.relaunch_args), r->install_dir);   // never as administrator
     } catch (const std::exception&) {
     }
 }

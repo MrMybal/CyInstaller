@@ -154,6 +154,33 @@ void launch_detached(const fs::path& exe, const std::wstring& args, const fs::pa
     CloseHandle(pi.hProcess);
 }
 
+void launch_as_desktop_user(const fs::path& exe, const std::wstring& args, const fs::path& working_dir)
+{
+    if (!is_elevated()) return launch_detached(exe, args, working_dir);
+    // The token of the desktop shell (explorer.exe): the user's normal, non-elevated rights.
+    DWORD      shell_pid = 0;
+    const HWND shell     = GetShellWindow();
+    if (shell) GetWindowThreadProcessId(shell, &shell_pid);
+    win::Handle shell_process(shell_pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, shell_pid) : nullptr);
+    HANDLE      shell_token = nullptr, user_token = nullptr;
+    if (!shell_process || !OpenProcessToken(shell_process.get(), TOKEN_DUPLICATE, &shell_token))
+        throw Error(ExitCode::Error, "cannot start " + path_to_utf8(exe) + " for the desktop user (no desktop shell)");
+    win::Handle shell_token_h(shell_token);
+    if (!DuplicateTokenEx(shell_token, TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_ADJUST_DEFAULT |
+                                           TOKEN_ADJUST_SESSIONID,
+                          nullptr, SecurityImpersonation, TokenPrimary, &user_token))
+        win::throw_error("cannot start " + path_to_utf8(exe) + " for the desktop user");
+    win::Handle  user_token_h(user_token);
+    std::wstring command_line = quote_argument(exe.wstring()) + (args.empty() ? L"" : L" " + args);
+    STARTUPINFOW si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessWithTokenW(user_token, 0, exe.c_str(), command_line.data(), CREATE_UNICODE_ENVIRONMENT, nullptr,
+                                 working_dir.empty() ? nullptr : working_dir.c_str(), &si, &pi))
+        win::throw_error("cannot start " + path_to_utf8(exe) + " for the desktop user");
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
+
 std::wstring current_arguments()
 {
     int          argc = 0;

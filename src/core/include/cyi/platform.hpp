@@ -194,6 +194,11 @@ int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path
 // Starts a program without waiting for it (the relaunched application after an update).
 void launch_detached(const fs::path& exe, const std::wstring& args, const fs::path& working_dir);
 
+// Starts the application for the person at the desktop: from an elevated process (an update of a
+// machine-wide installation), it runs with the rights of the desktop shell, never as administrator.
+// Otherwise the same as launch_detached.
+void launch_as_desktop_user(const fs::path& exe, const std::wstring& args, const fs::path& working_dir);
+
 // The arguments of the current process (without the program), quoted again.
 std::wstring current_arguments();
 

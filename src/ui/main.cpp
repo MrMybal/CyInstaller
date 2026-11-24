@@ -121,6 +121,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     app.add_flag("--install-optional-prereqs", install_optional);
     std::string resume_install;
     app.add_option("--resume-install", resume_install);   // internal: answers of the window that asked for rights
+    std::string resume_update;
+    bool        resume_rollback = false;
+    app.add_option("--resume-update", resume_update);     // internal: the update window, elevated, installs this version
+    app.add_flag("--resume-rollback", resume_rollback);   // internal: the startup window, elevated, goes back
 
     auto* install = app.add_subcommand("install");
     install->add_option("--manifest", cfg.manifest_file);
@@ -166,7 +170,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     cfg.relocation_dir = relocated.empty() ? fs::path() : path_from_utf8(relocated);
     cfg.payload_sha256 = sha;
     cfg.engine_dir     = current_executable().parent_path();
-    cfg.resume_install = resume_install.empty() ? fs::path() : path_from_utf8(resume_install);
+    cfg.resume_install  = resume_install.empty() ? fs::path() : path_from_utf8(resume_install);
+    cfg.resume_update   = resume_update;
+    cfg.resume_rollback = resume_rollback;
 
     fs::path setup_dir;   // extracted setup files, deleted at the end
     int      code = 0;
@@ -186,18 +192,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                 return message(L"install --repo needs --manifest (the window shows the application before downloading)", MB_ICONERROR);
             cfg.manifest_file = fs::absolute(cfg.manifest_file);
         } else if (*startup) {
+            bool inferred = false;
             if (cfg.app_id.empty()) {
                 const auto id = app_id_of_engine(current_executable());
                 if (!id) return message(L"--app <id> is required", MB_ICONERROR);
                 cfg.app_id = *id;
+                inferred   = true;
             }
             cfg.startup = run_startup(cfg.app_id, cfg.scope, false);   // the application counted its launch
             const int c = cfg.startup.value("code", 0);
             if (c != static_cast<int>(ExitCode::RollbackSuggested)) return c;   // nothing to show
             cfg.mode     = Mode::Startup;
             const auto r = find_installed(cfg.app_id, cfg.scope);
-            if (elevate_for(r)) return 0;
-            if (r && relocated.empty() && relocate_if_inside(r->install_dir, L" --app " + quote_argument(widen(cfg.app_id))))
+            if (r && relocated.empty() && relocate_if_inside(r->install_dir, inferred ? L" --app " + quote_argument(widen(cfg.app_id)) : L""))
                 return 0;   // the relocated copy takes over (the rollback replaces this folder)
         } else if (*maintenance || *uninstall || *update) {
             cfg.mode      = *update ? Mode::Update : Mode::Maintenance;
@@ -210,7 +217,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                 inferred   = true;
             }
             const auto r = find_installed(cfg.app_id, cfg.scope);
-            if (elevate_for(r)) return 0;
+            if (!*update && elevate_for(r)) return 0;
             if (r && relocated.empty() && relocate_if_inside(r->install_dir, inferred ? L" --app " + quote_argument(widen(cfg.app_id)) : L""))
                 return 0;   // the relocated copy takes over
         } else if (auto info = embedded_setup_info()) {

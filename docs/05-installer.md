@@ -365,9 +365,14 @@ Pour l'appelant (app, CyHub, script), c'est transparent : il lance `_cyinstall\c
     élevée : passer `--yes` si une confirmation est nécessaire ;
   - **interface** : l'assistant d'installation garde les réponses de l'utilisateur ; au clic sur *Installer*, il se
     relance élevé avec `--resume-install <réponses.json>` et la nouvelle fenêtre passe directement à la progression.
-    La maintenance, la fenêtre de mise à jour et la fenêtre de démarrage se relancent élevées dès l'ouverture ;
+    La maintenance se relance élevée dès l'ouverture (toutes ses actions en ont besoin). La fenêtre de mise à jour et
+    la fenêtre de démarrage s'ouvrent **sans** droits (vérification, notes de version, « Plus tard », « Ignorer cette
+    version », « Garder ») et ne se relancent élevées qu'au clic sur *Mettre à jour* (`--resume-update <version>`) ou
+    *Revenir* (`--resume-rollback`) ; un message l'annonce avant la fenêtre UAC ;
   - **setup silencieux** `--silent --scope machine` : relancé élevé (fenêtre UAC), il rend le code de la copie élevée.
   Un refus de l'UAC donne le code `9` (`ELEVATION_DENIED`).
+- Une copie élevée qui relance l'application (après une installation, une mise à jour ou un retour arrière) la démarre
+  avec les droits de l'utilisateur du bureau (jeton de l'explorateur Windows), **jamais en administrateur**.
 - En bac à sable (tests), aucune élévation n'est nécessaire ; `CYI_TEST_REQUIRE_ELEVATION=1` simule le besoin et
   `CYI_TEST_NO_ELEVATION=1` remplace la fenêtre UAC par un lancement normal.
 - Les dossiers `config`, `data`, `cache`, `logs` restent **par utilisateur** par défaut. La désinstallation clean ne nettoie

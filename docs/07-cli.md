@@ -203,6 +203,7 @@ Utilisées par le moteur lui-même ; documentées pour le diagnostic, non destin
 | `--delegated` | Ajoutée quand un moteur trop ancien délègue `update` au moteur de la release ([08 §4](08-updater.md#4-mises-à-jour-du-moteur-lui-même)). |
 | `--elevated-child --event-file <f>` | Copie élevée d'une commande sur une installation « pour tous les utilisateurs » : ses événements JSON sont écrits dans `<f>` et réaffichés par la copie non élevée ([05 §12](05-installer.md#12-scope-machine)). |
 | `--resume-install <f>` | (UI) L'assistant relancé avec les droits d'administrateur reprend les réponses de `<f>` et installe directement. |
+| `--resume-update <x.y.z>`, `--resume-rollback` | (UI) La fenêtre de mise à jour ou de démarrage relancée avec les droits d'administrateur installe cette version, ou revient à la précédente, sans reposer la question. |
 
 ## 4. Codes de retour
 

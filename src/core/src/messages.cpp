@@ -298,6 +298,7 @@ const Template kFrench[] = {
     {"signing.publisher_key changed since the previous release: installed copies would refuse the update. Use --rotate-from <previous secret key>",
      "signing.publisher_key a changé depuis la version précédente : les installations existantes refuseraient la mise à jour. Utilisez --rotate-from <ancienne clé secrète>"},
     {"the elevated copy ended without a result (exit code {})", "la copie élevée s'est arrêtée sans résultat (code {})"},
+    {"cannot start {} for the desktop user (no desktop shell)", "impossible de lancer {} pour l'utilisateur du bureau (pas de bureau Windows)"},
 
     // --- questions --------------------------------------------------------------------------------
     {"A previous installation was found. Clean it up?", "Une installation précédente a été trouvée. La nettoyer ?"},

@@ -86,11 +86,15 @@ void App::next()
     case Page::Upgrade:
         start(Action::Upgrade);
         return;
-    case Page::UpdateOffer:
-        start(Action::Update);
+    case Page::UpdateOffer:   // machine-wide: the same window again, elevated, installs this version
+        if (machine_needs_rights())
+            relaunch_elevated(L" --resume-update " + quote_argument(widen(check_.value("latest_version", ""))));
+        else
+            start(Action::Update);
         return;
     case Page::StartupCheck:
-        start(Action::Rollback);
+        if (machine_needs_rights()) relaunch_elevated(L" --resume-rollback");
+        else start(Action::Rollback);
         return;
     case Page::Finish: {
         const int code = result_.value("code", 1);
@@ -98,7 +102,7 @@ void App::next()
             result_.contains("main_executable")) {
             try {
                 const fs::path exe = path_from_utf8(result_["main_executable"].get<std::string>());
-                launch_detached(exe, L"", exe.parent_path());
+                launch_as_desktop_user(exe, L"", exe.parent_path());   // never as administrator
             } catch (const std::exception&) {
             }
         }

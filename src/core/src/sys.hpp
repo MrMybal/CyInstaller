@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -41,6 +42,9 @@ bool create_new_directory(const fs::path& dir);
 
 // Free space for the current user on the volume of `path` (its first existing parent).
 uint64_t free_space(const fs::path& path);
+
+// Opens a file with a C stdio mode ("rb", "wb", "ab"): nullptr on failure.
+std::FILE* open_file(const fs::path& file, const char* mode);
 
 // Cryptographically secure random bytes. Throws Error on failure.
 void random_bytes(uint8_t* out, size_t size);

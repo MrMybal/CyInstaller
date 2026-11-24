@@ -20,7 +20,7 @@ WINDOWS = re.compile(
     r'|\b(HANDLE|DWORD|BOOL|HWND|HKEY|LPWSTR|MAX_PATH|GetLastError|CreateFileW|MoveFileExW|DeleteFileW|RemoveDirectoryW|'
     r'CreateDirectoryW|GetFileAttributesW|SetFileAttributesW|FindFirstFileExW|CloseHandle|LocalFree|_wdupenv_s|'
     r'SetEnvironmentVariableW|GetCurrentProcessId|GetSystemDirectoryW|GetModuleFileNameW|CreateProcessW|ShellExecuteExW|'
-    r'Reg\w+W|BCrypt\w+|WinHttp\w+|MultiByteToWideChar|WideCharToMultiByte|CompareStringOrdinal|gmtime_s|win::)\b')
+    r'_wfopen(_s)?|_wcs\w+|Reg\w+W|BCrypt\w+|WinHttp\w+|MultiByteToWideChar|WideCharToMultiByte|CompareStringOrdinal|gmtime_s|win::)\b')
 
 
 def strip_ifdef_win32(text):

@@ -47,7 +47,14 @@ if(WIN32)
     )
     set(CYI_CORE_SYSTEM_LIBS wintrust crypt32 version winhttp ole32 shell32 shlwapi uuid advapi32 user32 rstrtmgr bcrypt)
 else()
-    message(FATAL_ERROR "CyInstaller: only Windows is implemented yet (Linux: docs/11-roadmap.md, phase 7)")
+    # Linux (phase 7): the system layer is not written yet. The portable sources are compiled alone,
+    # so that they stay portable.
+    add_library(cyinstall_portable OBJECT ${CYI_CORE_PORTABLE})
+    target_include_directories(cyinstall_portable PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(cyinstall_portable PRIVATE CYI_ENGINE_VERSION="${PROJECT_VERSION}" CYI_PROTOCOL=${CYI_PROTOCOL_VERSION})
+    target_link_libraries(cyinstall_portable PRIVATE nlohmann_json::nlohmann_json cyi_miniz cyi_monocypher)
+    cyi_apply_compile_options(cyinstall_portable)
+    return()
 endif()
 
 add_library(cyinstall_core STATIC

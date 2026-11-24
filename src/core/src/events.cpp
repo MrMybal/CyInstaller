@@ -4,6 +4,7 @@
 #include "cyi/messages.hpp"
 #include "cyi/text.hpp"
 #include "cyi/version.hpp"
+#include "sys.hpp"
 
 #include "cyi/platform.hpp"
 
@@ -206,7 +207,7 @@ void JsonEventSink::result(const json& r)
 
 // --- FileEventSink ----------------------------------------------------------------------------
 
-FileEventSink::FileEventSink(const std::wstring& path) { _wfopen_s(&file_, path.c_str(), L"ab"); }
+FileEventSink::FileEventSink(const std::wstring& path) { file_ = sys::open_file(std::filesystem::path(path), "ab"); }
 
 FileEventSink::~FileEventSink()
 {

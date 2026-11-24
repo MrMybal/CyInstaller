@@ -303,11 +303,6 @@ public:
     }
 };
 
-bool non_empty(const json* j)
-{
-    return j && !j->is_null() && !(j->is_array() && j->empty()) && !(j->is_object() && j->empty());
-}
-
 void parse_condition(Reader& r, const json& cond, const std::string& ptr)
 {
     if (!cond.is_object()) {

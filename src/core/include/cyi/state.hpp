@@ -91,7 +91,7 @@ std::vector<Receipt>   list_receipts(Scope scope);
 // The installation of `app_id` in `scope`, or in either scope (user first) if `scope` is empty.
 std::optional<Receipt> find_installed(std::string_view app_id, std::optional<Scope> scope = std::nullopt);
 
-// The application an engine copy belongs to, when `exe` runs from <install_dir>\_cyinstall\
+// The application an engine copy belongs to, when `exe` runs from the _cyinstall folder of an installation
 // (read from app-install.json next to it). Lets an application call its updater without --app.
 std::optional<std::string> app_id_of_engine(const fs::path& exe);
 

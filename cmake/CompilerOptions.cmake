@@ -8,5 +8,7 @@ function(cyi_apply_compile_options target)
             UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS
             WIN32_LEAN_AND_MEAN NOMINMAX
             _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wno-unused-parameter)
     endif()
 endfunction()

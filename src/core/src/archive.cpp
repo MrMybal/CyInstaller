@@ -3,6 +3,7 @@
 #include "cyi/error.hpp"
 #include "cyi/sha256.hpp"
 #include "cyi/text.hpp"
+#include "sys.hpp"
 
 #include <miniz.h>
 
@@ -37,7 +38,7 @@ class ZipReader {
 public:
     explicit ZipReader(const fs::path& file)
     {
-        if (_wfopen_s(&file_, file.c_str(), L"rb") != 0 || !file_)
+        if (!(file_ = sys::open_file(file, "rb")))
             throw Error(ExitCode::Error, "cannot open archive " + path_to_utf8(file));
         if (!mz_zip_reader_init_cfile(&zip_, file_, 0, 0)) {
             std::fclose(file_);
@@ -123,7 +124,7 @@ void create_archive(const fs::path& zip, const std::vector<std::pair<std::string
 {
     fs::create_directories(fs::absolute(zip).parent_path());
     FILE* out = nullptr;
-    if (_wfopen_s(&out, zip.c_str(), L"wb") != 0 || !out) throw Error(ExitCode::Error, "cannot create " + path_to_utf8(zip));
+    if (!(out = sys::open_file(zip, "wb"))) throw Error(ExitCode::Error, "cannot create " + path_to_utf8(zip));
     mz_zip_archive w{};
     if (!mz_zip_writer_init_cfile(&w, out, 0)) {
         std::fclose(out);
@@ -136,7 +137,7 @@ void create_archive(const fs::path& zip, const std::vector<std::pair<std::string
             break;
         }
         FILE* in = nullptr;
-        if (_wfopen_s(&in, src.c_str(), L"rb") != 0 || !in) {
+        if (!(in = sys::open_file(src, "rb"))) {
             failure = "cannot read " + path_to_utf8(src);
             break;
         }

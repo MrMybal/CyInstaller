@@ -1,0 +1,63 @@
+{
+  "$schema": "https://raw.githubusercontent.com/MrMybal/CyInstaller/main/schema/cyinstaller.schema.json",
+  "schema_version": 1,
+
+  "app": {
+    "id": "mrmybal.monapp",
+    "name": "MonApp",
+    "publisher": "CyberAlien",
+    "description": { "en": "My application", "fr": "Mon application" },
+    "icon": "assets/icon.ico",
+    "license": "assets/LICENSE.txt"
+  },
+
+  "source": { "github": "MrMybal/MonApp" },
+
+  "platforms": {
+    "windows": { "archs": ["x64"], "main_executable": "MonApp.exe" }
+  },
+
+  "install": {
+    "scopes": ["user", "machine"],
+    "default_scope": "user"
+  },
+
+  "files": {
+    "mutable": []
+  },
+
+  "options": [
+    {
+      "id": "start_with_windows",
+      "type": "bool",
+      "label": { "en": "Start with Windows", "fr": "Lancer au démarrage de Windows" },
+      "default": false
+    }
+  ],
+
+  "prerequisites": [
+    { "id": "vcredist-2015-2022", "arch": "x64", "min_version": "14.40" }
+  ],
+
+  "integration": {
+    "shortcuts": [
+      { "location": "start_menu", "name": "{app.name}", "target": "{install_dir}/MonApp.exe" },
+      { "location": "desktop", "name": "{app.name}", "target": "{install_dir}/MonApp.exe", "option": "desktop_shortcut" },
+      { "location": "startup", "name": "{app.name}", "target": "{install_dir}/MonApp.exe", "args": "--minimized",
+        "option": "start_with_windows" }
+    ]
+  },
+
+  "hooks": {
+    "post_install": { "run": "{install_dir}/_hooks/post-install.ps1", "timeout_s": 60, "on_failure": "warn" }
+  },
+
+  "update": {
+    "channels": ["stable", "beta"],
+    "check_interval_hours": 24
+  },
+
+  "signing": {
+    "publisher_key": "ed25519:REPLACE_WITH_THE_PUBLIC_KEY_OF_CYINSTALL_KEYGEN_A="
+  }
+}

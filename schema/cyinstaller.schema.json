@@ -1,0 +1,471 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MrMybal/CyInstaller/main/schema/cyinstaller.schema.json",
+  "title": "CyInstaller manifest (cyinstaller.json)",
+  "description": "Describes an application for the CyInstaller engine. Reference: docs/03-manifest.md. The engine stays the authority: `cyinstall manifest validate` also checks what a schema cannot (regular expressions, references between options, catalog entries).",
+  "type": "object",
+  "required": ["schema_version", "app", "source", "platforms", "signing"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema_version": { "const": 1, "description": "Version of this format. Always 1 for now." },
+
+    "app": {
+      "type": "object",
+      "required": ["id", "name", "publisher"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Immutable identifier \"<publisher>.<name>\". Never change it after the first release.",
+          "pattern": "^[a-z0-9][a-z0-9.-]{1,62}[a-z0-9]$",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "name": { "$ref": "#/$defs/fileNameSafe", "description": "Displayed name." },
+        "file_name": { "$ref": "#/$defs/fileNameSafe", "description": "Prefix of the release files (default: name without spaces)." },
+        "publisher": { "$ref": "#/$defs/fileNameSafe", "description": "Publisher (displayed and used in the paths)." },
+        "description": { "$ref": "#/$defs/text" },
+        "homepage": { "type": "string", "description": "Default: the GitHub repository page." },
+        "icon": { "type": "string", "description": ".ico file, relative to .cyinstaller/." },
+        "banner": { "type": "string", "description": "Banner of the wizard, relative to .cyinstaller/." },
+        "license": { "type": "string", "description": "License to accept, relative to .cyinstaller/." }
+      }
+    },
+
+    "source": {
+      "type": "object",
+      "required": ["github"],
+      "properties": {
+        "github": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "description": "owner/repo of the public repository holding the releases." }
+      }
+    },
+
+    "platforms": {
+      "type": "object",
+      "required": ["windows"],
+      "properties": {
+        "windows": {
+          "type": "object",
+          "required": ["main_executable"],
+          "additionalProperties": false,
+          "properties": {
+            "archs": { "type": "array", "items": { "enum": ["x64", "arm64", "x86"] }, "uniqueItems": true, "default": ["x64"] },
+            "min_os": { "type": "string", "pattern": "^\\d+(\\.\\d+){0,3}$", "examples": ["10.0.17763"] },
+            "main_executable": { "type": "string", "description": "Path of the main executable in the package, e.g. MyApp.exe." }
+          }
+        }
+      }
+    },
+
+    "install": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scopes": { "type": "array", "items": { "$ref": "#/$defs/scope" }, "minItems": 1, "uniqueItems": true, "default": ["user"] },
+        "default_scope": { "$ref": "#/$defs/scope" },
+        "default_dir": {
+          "oneOf": [
+            { "type": "string" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "user": { "type": "string" }, "machine": { "type": "string" } }
+            }
+          ],
+          "default": { "user": "{programs}/{app.name}", "machine": "{programfiles}/{app.name}" }
+        },
+        "allow_custom_dir": { "type": "boolean", "default": true },
+        "launch_after_install": { "type": "boolean", "default": true }
+      }
+    },
+
+    "paths": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "config": { "type": "string", "default": "{appdata}/{app.publisher}/{app.name}" },
+        "data": { "type": "string", "default": "{localappdata}/{app.publisher}/{app.name}/data" },
+        "cache": { "type": "string", "default": "{localappdata}/{app.publisher}/{app.name}/cache" },
+        "logs": { "type": "string", "default": "{localappdata}/{app.publisher}/{app.name}/logs" },
+        "extra": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "category"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string" },
+              "category": { "enum": ["config", "data", "cache", "logs", "user_files"] }
+            }
+          }
+        }
+      }
+    },
+
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mutable": { "$ref": "#/$defs/globs", "description": "Files the application changes: ignored by verify, kept by repair and update." },
+        "exclude": { "$ref": "#/$defs/globs", "description": "Files of the package not to install." }
+      }
+    },
+
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "files"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "label": { "$ref": "#/$defs/text" },
+          "description": { "$ref": "#/$defs/text" },
+          "required": { "type": "boolean", "default": false },
+          "default": { "type": "boolean", "default": true },
+          "files": { "$ref": "#/$defs/globs", "minItems": 1 }
+        }
+      }
+    },
+
+    "options": { "type": "array", "items": { "$ref": "#/$defs/option" } },
+
+    "option_pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "$ref": "#/$defs/text" },
+          "description": { "$ref": "#/$defs/text" },
+          "collapsed": { "type": "boolean", "default": false }
+        }
+      }
+    },
+
+    "prerequisites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Catalog entry, or the id of an inline definition.",
+            "examples": ["vcredist-2015-2022", "dotnet-desktop-runtime", "dotnet-runtime", "aspnetcore-runtime", "git", "webview2", "python"]
+          },
+          "min_version": { "type": "string", "pattern": "^\\d+(\\.\\d+){0,3}$" },
+          "arch": { "enum": ["x64", "x86", "arm64"] },
+          "required": { "type": "boolean", "default": true },
+          "reason": { "$ref": "#/$defs/text" },
+          "when": { "$ref": "#/$defs/condition" },
+          "option": { "type": "string" },
+          "definition": {
+            "type": "object",
+            "description": "Full definition when the id is not in the catalog (docs/06-prerequisites.md): name, detect, source, verify, install.",
+            "properties": {
+              "name": { "$ref": "#/$defs/text" },
+              "detect": { "type": "array", "items": { "type": "object", "required": ["type"] } },
+              "source": { "type": "object", "required": ["type"] },
+              "verify": { "type": "object" },
+              "install": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+
+    "integration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shortcuts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["location", "name", "target"],
+            "additionalProperties": false,
+            "properties": {
+              "location": { "enum": ["start_menu", "desktop", "startup"] },
+              "name": { "type": "string" },
+              "target": { "type": "string" },
+              "args": { "type": "string" },
+              "icon": { "type": "string" },
+              "working_dir": { "type": "string" },
+              "description": { "type": "string" },
+              "option": { "type": "string" },
+              "when": { "$ref": "#/$defs/condition" }
+            }
+          }
+        },
+        "file_associations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["extension", "prog_id", "command"],
+            "additionalProperties": false,
+            "properties": {
+              "extension": { "type": "string", "pattern": "^\\.[A-Za-z0-9_\\-]{1,32}$" },
+              "prog_id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.]{0,38}$" },
+              "description": { "type": "string" },
+              "icon": { "type": "string" },
+              "command": { "type": "string", "description": "Command line, with \"%1\" for the file." },
+              "option": { "type": "string", "default": "associate_files" },
+              "when": { "$ref": "#/$defs/condition" }
+            }
+          }
+        },
+        "url_protocols": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["scheme", "command"],
+            "additionalProperties": false,
+            "properties": {
+              "scheme": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9+.\\-]{1,31}$",
+                "not": { "enum": ["http", "https", "file", "ftp", "mailto", "ms-settings"] }
+              },
+              "command": { "type": "string" },
+              "description": { "type": "string" },
+              "option": { "type": "string" },
+              "when": { "$ref": "#/$defs/condition" }
+            }
+          }
+        },
+        "path_env": {
+          "oneOf": [
+            { "$ref": "#/$defs/pathEnv" },
+            { "type": "array", "items": { "$ref": "#/$defs/pathEnv" } }
+          ]
+        },
+        "registry": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key"],
+            "additionalProperties": false,
+            "properties": {
+              "key": { "type": "string", "pattern": "^[Ss][Oo][Ff][Tt][Ww][Aa][Rr][Ee]/[^\\\\]*$", "description": "Below Software/, forward slashes (HKCU or HKLM by scope)." },
+              "values": { "type": "object", "additionalProperties": { "type": ["string", "integer"] } },
+              "option": { "type": "string" },
+              "when": { "$ref": "#/$defs/condition" }
+            }
+          }
+        }
+      }
+    },
+
+    "processes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "close_strategy": { "enum": ["ask", "graceful", "force"], "default": "ask" },
+        "graceful_timeout_s": { "type": "integer", "minimum": 0, "default": 10 },
+        "extra_names": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+
+    "hooks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pre_install": { "$ref": "#/$defs/hook" },
+        "post_install": { "$ref": "#/$defs/hook" },
+        "pre_update": { "$ref": "#/$defs/hook" },
+        "post_update": { "$ref": "#/$defs/hook" },
+        "post_repair": { "$ref": "#/$defs/hook" },
+        "post_modify": { "$ref": "#/$defs/hook" },
+        "pre_uninstall": { "$ref": "#/$defs/hook" },
+        "post_uninstall": { "$ref": "#/$defs/hook" }
+      }
+    },
+
+    "legacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "detect": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "enum": ["registry_key", "registry_value", "path"] },
+              "key": { "type": "string" },
+              "name": { "type": "string" },
+              "equals": {},
+              "path": { "type": "string" }
+            },
+            "allOf": [
+              { "if": { "properties": { "type": { "enum": ["registry_key", "registry_value"] } } }, "then": { "required": ["key"] } },
+              { "if": { "properties": { "type": { "const": "registry_value" } } }, "then": { "required": ["name"] } },
+              { "if": { "properties": { "type": { "const": "path" } } }, "then": { "required": ["path"] } }
+            ]
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "enum": ["run_uninstaller", "migrate", "delete_path", "delete_registry", "delete_shortcut", "hook"] },
+              "from_registry": { "type": "string" },
+              "path": { "type": "string" },
+              "args": { "type": "array", "items": { "type": "string" } },
+              "timeout_s": { "type": "integer", "minimum": 1, "default": 120 },
+              "from": { "type": "string" },
+              "to": { "type": "string" },
+              "mode": { "enum": ["move_if_target_empty", "merge_keep_target", "merge_overwrite"], "default": "move_if_target_empty" },
+              "key": { "type": "string" },
+              "run": { "type": "string" },
+              "elevated": { "type": "boolean", "default": false },
+              "on_failure": { "enum": ["warn", "abort"], "default": "warn" }
+            },
+            "allOf": [
+              { "if": { "properties": { "type": { "const": "run_uninstaller" } } }, "then": { "anyOf": [ { "required": ["from_registry"] }, { "required": ["path"] } ] } },
+              { "if": { "properties": { "type": { "const": "migrate" } } }, "then": { "required": ["from", "to"] } },
+              { "if": { "properties": { "type": { "enum": ["delete_path", "delete_shortcut"] } } }, "then": { "required": ["path"] } },
+              { "if": { "properties": { "type": { "const": "delete_registry" } } }, "then": { "required": ["key"] } },
+              { "if": { "properties": { "type": { "const": "hook" } } }, "then": { "required": ["run"] } }
+            ]
+          }
+        }
+      }
+    },
+
+    "update": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "channels": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }, "minItems": 1, "default": ["stable"] },
+        "default_channel": { "type": "string", "default": "stable" },
+        "check_interval_hours": { "type": "integer", "minimum": 0, "default": 24 },
+        "auto_download": { "type": "boolean", "default": true }
+      }
+    },
+
+    "signing": {
+      "type": "object",
+      "required": ["publisher_key"],
+      "additionalProperties": false,
+      "properties": {
+        "publisher_key": {
+          "type": "string",
+          "pattern": "^ed25519:[A-Za-z0-9+/]{43}=$",
+          "description": "Public key printed by `cyinstall keygen`. Every update.json must be signed with the matching secret key."
+        },
+        "authenticode_publisher": { "type": "string", "description": "(planned) Expected Authenticode signer of the executables." }
+      }
+    }
+  },
+
+  "$defs": {
+    "fileNameSafe": { "type": "string", "minLength": 1, "pattern": "^[^\\\\/:*?\"<>|]+$" },
+    "scope": { "enum": ["user", "machine"] },
+    "text": {
+      "description": "A string, or one string per language: { \"en\": \"...\", \"fr\": \"...\" }.",
+      "oneOf": [
+        { "type": "string" },
+        { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string" } }
+      ]
+    },
+    "globs": {
+      "type": "array",
+      "description": "Relative patterns with /, case-insensitive: * (not /), ** (anything), ?.",
+      "items": { "type": "string", "pattern": "^[^/\\\\:<>\"|][^\\\\:<>\"|]*$" }
+    },
+    "condition": {
+      "type": "object",
+      "description": "{ option, equals } | { option, in } | { all: [...] } | { any: [...] } | { not: {...} }",
+      "oneOf": [
+        { "required": ["option"], "anyOf": [ { "required": ["equals"] }, { "required": ["in"] } ],
+          "properties": { "option": { "type": "string" }, "equals": {}, "in": { "type": "array" } } },
+        { "required": ["all"], "properties": { "all": { "type": "array", "items": { "$ref": "#/$defs/condition" } } } },
+        { "required": ["any"], "properties": { "any": { "type": "array", "items": { "$ref": "#/$defs/condition" } } } },
+        { "required": ["not"], "properties": { "not": { "$ref": "#/$defs/condition" } } }
+      ]
+    },
+    "pathEnv": {
+      "type": "object",
+      "required": ["dirs"],
+      "additionalProperties": false,
+      "properties": {
+        "dirs": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "option": { "type": "string", "default": "add_to_path" },
+        "when": { "$ref": "#/$defs/condition" }
+      }
+    },
+    "hook": {
+      "type": "object",
+      "required": ["run"],
+      "additionalProperties": false,
+      "properties": {
+        "run": { "type": "string", "description": ".exe, .cmd/.bat or .ps1. Hooks shipped in .cyinstaller/hooks/ are installed in {install_dir}/_hooks/." },
+        "args": { "type": "array", "items": { "type": "string" } },
+        "timeout_s": { "type": "integer", "minimum": 1, "default": 60 },
+        "on_failure": { "enum": ["rollback", "warn", "ignore", "abort"], "default": "rollback" },
+        "elevated": { "type": "boolean", "default": false },
+        "hidden": { "type": "boolean", "default": true }
+      }
+    },
+    "choice": {
+      "oneOf": [
+        { "type": "string" },
+        {
+          "type": "object",
+          "required": ["value"],
+          "additionalProperties": false,
+          "properties": { "value": { "type": "string" }, "label": { "$ref": "#/$defs/text" } }
+        }
+      ]
+    },
+    "option": {
+      "type": "object",
+      "required": ["id", "type", "default"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9_]{1,64}$" },
+        "type": { "enum": ["bool", "string", "int", "number", "choice", "multi_choice", "path", "text"] },
+        "label": { "$ref": "#/$defs/text" },
+        "description": { "$ref": "#/$defs/text" },
+        "default": { "description": "Required: the silent installation uses it. Accepts variables." },
+        "page": { "type": "string", "default": "general" },
+        "required": { "type": "boolean", "default": false },
+        "modifiable": { "type": "boolean", "default": true },
+        "when": { "$ref": "#/$defs/condition" },
+        "option": { "type": "string" },
+        "pattern": { "type": "string", "format": "regex" },
+        "min_length": { "type": "integer", "minimum": 0 },
+        "max_length": { "type": "integer", "minimum": 0 },
+        "placeholder": { "type": "string" },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "step": { "type": "number" },
+        "choices": { "type": "array", "items": { "$ref": "#/$defs/choice" }, "minItems": 1 },
+        "display": { "enum": ["radio", "dropdown"] },
+        "min_selected": { "type": "integer", "minimum": 0 },
+        "max_selected": { "type": "integer", "minimum": 0 },
+        "path_kind": { "enum": ["directory", "file"], "default": "directory" },
+        "must_exist": { "type": "boolean" },
+        "create": { "type": "boolean", "default": false }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "bool" } } }, "then": { "properties": { "default": { "type": "boolean" } } } },
+        { "if": { "properties": { "type": { "const": "int" } } }, "then": { "properties": { "default": { "type": "integer" } } } },
+        { "if": { "properties": { "type": { "const": "number" } } }, "then": { "properties": { "default": { "type": "number" } } } },
+        { "if": { "properties": { "type": { "enum": ["string", "choice", "path", "text"] } } }, "then": { "properties": { "default": { "type": "string" } } } },
+        { "if": { "properties": { "type": { "const": "multi_choice" } } }, "then": { "properties": { "default": { "type": "array", "items": { "type": "string" } } } } },
+        { "if": { "properties": { "type": { "enum": ["choice", "multi_choice"] } } }, "then": { "required": ["choices"] } }
+      ]
+    }
+  }
+}

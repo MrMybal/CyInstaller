@@ -1,0 +1,203 @@
+# Reusable workflow: turns the built files of an application into a complete, signed GitHub release
+# (docs/10-ci-pipeline.md). Called from the application's repository on a tag vX.Y.Z:
+#
+#   package:
+#     needs: build
+#     permissions:
+#       contents: write
+#     uses: MrMybal/CyInstaller/.github/workflows/package.yml@v1
+#     with:
+#       artifact: app-win-x64
+#       cyinstaller_version: "0.1.0"
+#     secrets:
+#       CYINSTALLER_SIGNING_KEY: ${{ secrets.CYINSTALLER_SIGNING_KEY }}
+#
+# Everything is checked by `cyinstall release` before anything is published: manifest, SemVer tag,
+# CHANGELOG section, key matching signing.publisher_key, version greater than the last release,
+# unchanged app.id, main executable present, no reserved _cyinstall/ or _hooks/ folder.
+name: Package
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: Name of the artifact holding the files of the application, ready to install.
+        type: string
+        required: true
+      cyinstaller_version:
+        description: Version of the CyInstaller engine to ship (pinned, for reproducible releases).
+        type: string
+        required: true
+      platform:
+        type: string
+        default: win-x64
+      manifest:
+        type: string
+        default: .cyinstaller/cyinstaller.json
+      changelog:
+        type: string
+        default: CHANGELOG.md
+      hooks:
+        description: Hooks folder copied to _hooks/ (default .cyinstaller/hooks next to the manifest).
+        type: string
+        default: ""
+      websetup:
+        description: Also build the small online setup.
+        type: boolean
+        default: false
+      sign_app_binaries:
+        description: Also sign the .exe and .dll files of the application (when a certificate is given).
+        type: boolean
+        default: false
+      draft:
+        description: Create the release as a draft, to review it before publishing.
+        type: boolean
+        default: false
+      changelog_history:
+        type: number
+        default: 20
+      cyinstaller_repository:
+        description: Repository the engine is downloaded from.
+        type: string
+        default: MrMybal/CyInstaller
+    secrets:
+      CYINSTALLER_SIGNING_KEY:
+        description: Ed25519 secret key (cyinstall keygen) that signs update.json.
+        required: true
+      WINDOWS_SIGNING_CERT:
+        description: Authenticode certificate, PFX in base64. Absent = executables not signed.
+        required: false
+      WINDOWS_SIGNING_CERT_PASSWORD:
+        required: false
+    outputs:
+      tag:
+        description: Tag of the published release.
+        value: ${{ jobs.package.outputs.tag }}
+      version:
+        value: ${{ jobs.package.outputs.version }}
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WORK: ${{ github.workspace }}/.cyinstaller-work
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version from the tag
+        id: version
+        shell: pwsh
+        run: |
+          $ref = '${{ github.ref_name }}'
+          if ('${{ github.ref_type }}' -ne 'tag') { throw "run this workflow on a tag vX.Y.Z (got the $('${{ github.ref_type }}') $ref)" }
+          if ($ref -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?)$') { throw "tag $ref is not a SemVer vX.Y.Z" }
+          "tag=$ref" >> $env:GITHUB_OUTPUT
+          "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
+          New-Item -ItemType Directory -Force "$env:WORK/engine", "$env:WORK/app", "$env:WORK/previous" | Out-Null
+
+      - name: Download the application
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: .cyinstaller-work/app
+
+      - name: Download the CyInstaller engine ${{ inputs.cyinstaller_version }}
+        shell: pwsh
+        run: |
+          $tag = 'v${{ inputs.cyinstaller_version }}' -replace '^vv', 'v'
+          gh release download $tag --repo '${{ inputs.cyinstaller_repository }}' --dir "$env:WORK/engine-dl" `
+            --pattern 'cyinstall-win-x64.zip' --pattern 'SHA256SUMS.txt'
+          $expected = (Get-Content "$env:WORK/engine-dl/SHA256SUMS.txt" | Where-Object { $_ -match '  cyinstall-win-x64\.zip$' }) -split '  ' | Select-Object -First 1
+          $actual = (Get-FileHash "$env:WORK/engine-dl/cyinstall-win-x64.zip" -Algorithm SHA256).Hash.ToLower()
+          if (-not $expected -or $expected -ne $actual) { throw "checksum mismatch for the engine ($actual, expected $expected)" }
+          Expand-Archive "$env:WORK/engine-dl/cyinstall-win-x64.zip" "$env:WORK/engine"
+          & "$env:WORK/engine/cyinstall.exe" --version
+
+      - name: Validate the manifest
+        shell: pwsh
+        run: |
+          & "$env:WORK/engine/cyinstall.exe" manifest validate '${{ inputs.manifest }}'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: update.json of the previous release
+        shell: pwsh
+        run: |
+          $tag = gh release list --repo '${{ github.repository }}' --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName'
+          if ($tag -and $tag -ne '${{ steps.version.outputs.tag }}') {
+            gh release download $tag --repo '${{ github.repository }}' --dir "$env:WORK/previous" --pattern 'update.json'
+            if ($LASTEXITCODE -ne 0) { Write-Host "::warning::the release $tag has no update.json" }
+            else { Write-Host "previous release: $tag" }
+          } else { Write-Host 'first release' }
+          exit 0
+
+      - name: Code signing certificate
+        id: cert
+        shell: pwsh
+        env:
+          CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
+        run: |
+          if (-not $env:CERT) { Write-Host 'no WINDOWS_SIGNING_CERT: executables are not signed'; "command=" >> $env:GITHUB_OUTPUT; exit 0 }
+          $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          # The password stays in the environment: cmd.exe expands it when the command runs.
+          $command = "`"$($signtool.FullName)`" sign /fd SHA256 /f `"$pfx`" /p %CYI_CERT_PASSWORD% /tr http://timestamp.digicert.com /td SHA256 {file}"
+          "command=$command" >> $env:GITHUB_OUTPUT
+
+      - name: Sign the application's binaries
+        if: inputs.sign_app_binaries && steps.cert.outputs.command != ''
+        shell: pwsh
+        env:
+          CYI_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+          SIGN_COMMAND: ${{ steps.cert.outputs.command }}
+        run: |
+          Get-ChildItem "$env:WORK/app" -Recurse -Include *.exe, *.dll | ForEach-Object {
+            cmd /d /s /c ($env:SIGN_COMMAND -replace '\{file\}', "`"$($_.FullName)`"")
+            if ($LASTEXITCODE -ne 0) { throw "signing failed for $($_.Name)" }
+          }
+
+      - name: Build the release (cyinstall release)
+        shell: pwsh
+        env:
+          CYINSTALLER_SIGNING_KEY: ${{ secrets.CYINSTALLER_SIGNING_KEY }}
+          CYI_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+          SIGN_COMMAND: ${{ steps.cert.outputs.command }}
+        run: |
+          $cliArgs = @('release', '--manifest', '${{ inputs.manifest }}', '--changelog', '${{ inputs.changelog }}',
+                       '--app-dir', "$env:WORK/app", '--version', '${{ steps.version.outputs.version }}',
+                       '--platform', '${{ inputs.platform }}', '--out', "$env:WORK/release",
+                       '--notes-file', "$env:WORK/notes.md", '--history', '${{ inputs.changelog_history }}')
+          if ('${{ inputs.hooks }}') { $cliArgs += @('--hooks', '${{ inputs.hooks }}') }
+          if ('${{ inputs.websetup }}' -ne 'true') { $cliArgs += '--no-websetup' }
+          if (Test-Path "$env:WORK/previous/update.json") { $cliArgs += @('--previous', "$env:WORK/previous/update.json") }
+          if ($env:SIGN_COMMAND) { $cliArgs += @('--sign-command', $env:SIGN_COMMAND) }
+          & "$env:WORK/engine/cyinstall.exe" @cliArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content "$env:WORK/release/SHA256SUMS.txt"
+
+      - name: Publish the GitHub release
+        shell: pwsh
+        run: |
+          $m = Get-Content '${{ inputs.manifest }}' -Raw | ConvertFrom-Json
+          $version = '${{ steps.version.outputs.version }}'
+          $flags = @()
+          if ($version -match '-') { $flags += '--prerelease' }
+          if ('${{ inputs.draft }}' -eq 'true') { $flags += '--draft' }
+          $files = (Get-ChildItem "$env:WORK/release" -File).FullName
+          gh release create '${{ steps.version.outputs.tag }}' @files --repo '${{ github.repository }}' `
+            --title "$($m.app.name) $version" --notes-file "$env:WORK/notes.md" --verify-tag @flags
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Remove the certificate
+        if: always()
+        shell: pwsh
+        run: Remove-Item (Join-Path $env:RUNNER_TEMP 'signing.pfx') -Force -ErrorAction SilentlyContinue

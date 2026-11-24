@@ -1,0 +1,62 @@
+# Publishes the engine on a tag vX.Y.Z: cyinstall-win-x64.zip (cyinstall.exe + cyinstall-ui.exe),
+# the JSON schema of the manifest, the C++ client header and SHA256SUMS.txt.
+# The applications' package.yml downloads the engine from these releases (version pinned).
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]   # not the moving major tag v1 of package.yml
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag against the project version
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$') { throw "tag $tag is not vX.Y.Z" }
+          $version = $Matches[1]
+          $cmake = Get-Content CMakeLists.txt -Raw
+          if ($cmake -notmatch 'VERSION\s+(\d+\.\d+\.\d+)') { throw 'no VERSION in CMakeLists.txt' }
+          if ($Matches[1] -ne ($version -replace '-.*$', '')) { throw "CMakeLists.txt is $($Matches[1]), tag is $tag" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Configure and build
+        shell: pwsh
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release --parallel
+
+      - name: Tests
+        shell: pwsh
+        run: ctest --test-dir build -C Release --output-on-failure -E "^ui$"
+
+      - name: Assemble the release
+        shell: pwsh
+        run: |
+          $out = New-Item -ItemType Directory -Force dist
+          $stage = New-Item -ItemType Directory -Force build/engine-stage
+          Copy-Item build/bin/Release/cyinstall.exe, build/bin/Release/cyinstall-ui.exe $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "$out/cyinstall-win-x64.zip"
+          Copy-Item schema/cyinstaller.schema.json, client/cyinstall_client.hpp $out
+          $sums = Get-ChildItem $out -File | Sort-Object Name -CaseSensitive | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          [IO.File]::WriteAllText("$out/SHA256SUMS.txt", ($sums -join "`n") + "`n")
+          Get-Content "$out/SHA256SUMS.txt"
+
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pre = if ($env:VERSION -match '-') { '--prerelease' } else { $null }
+          $notes = "CyInstaller $env:VERSION`n`nEngine for Windows x64. Applications pin it with ``cyinstaller_version: `"$env:VERSION`"`` in package.yml."
+          gh release create '${{ github.ref_name }}' (Get-ChildItem dist -File).FullName --title "CyInstaller $env:VERSION" --notes $notes --verify-tag $pre

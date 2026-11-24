@@ -1,0 +1,256 @@
+#include "cyi/operations.hpp"
+
+#include "cyi/archive.hpp"
+#include "cyi/error.hpp"
+#include "cyi/fs_safety.hpp"
+#include "cyi/fs_util.hpp"
+#include "cyi/integration.hpp"
+#include "cyi/options.hpp"
+#include "cyi/prereq.hpp"
+#include "cyi/sha256.hpp"
+#include "cyi/state.hpp"
+#include "cyi/transaction.hpp"
+#include "cyi/version.hpp"
+#include "op_common.hpp"
+
+#include <windows.h>
+
+#include <algorithm>
+
+namespace cyi {
+
+using json = nlohmann::json;
+
+namespace {
+
+std::string pick_arch(const Manifest& m)
+{
+    const std::string native = windows_arch();
+    const auto&       archs  = m.windows.archs;
+    if (std::find(archs.begin(), archs.end(), native) != archs.end()) return native;
+    if (native == "arm64" && std::find(archs.begin(), archs.end(), "x64") != archs.end()) return "x64";   // emulation
+    throw Error(ExitCode::InvalidArgs, m.app.name + " is not available for this architecture (" + native + ")");
+}
+
+void check_install_dir(const Manifest& m, Scope scope, const fs::path& dir)
+{
+    const AppIdentity    id{m.app.id, m.app.name, m.app.file_name};
+    const DeleteDecision d = check_deletable(dir, protected_folders(scope), id);
+    if (!d.allowed) throw Error(ExitCode::InvalidArgs, "cannot install into " + path_to_utf8(dir) + ": " + d.reason);
+
+    std::error_code ec;
+    if (fs::exists(dir, ec)) {
+        if (!fs::is_directory(dir, ec)) throw Error(ExitCode::InvalidArgs, path_to_utf8(dir) + " exists and is not a folder");
+        if (!is_directory_empty(dir)) throw Error(ExitCode::InvalidArgs, "the folder " + path_to_utf8(dir) + " is not empty");
+    }
+}
+
+// Total size of the selected files; checks the reserved folder and the main executable.
+uint64_t check_archive(const fs::path& payload, const Manifest& m, const std::vector<std::string>& components)
+{
+    uint64_t          total    = 0;
+    bool              has_main = false;
+    const std::string reserved = narrow(kEngineFolder);
+    for (const auto& e : list_archive(payload)) {
+        const std::string first = e.path.substr(0, e.path.find('/'));
+        if (iequals(first, reserved))
+            throw Error(ExitCode::IntegrityFailed, "the package must not contain the reserved folder " + reserved + "/");
+        if (e.is_dir || !detail::file_selected(m, e.path, components)) continue;
+        if (iequals(e.path, m.windows.main_executable)) has_main = true;
+        total += e.size;
+    }
+    if (!has_main) throw Error(ExitCode::IntegrityFailed, "the package does not contain " + m.windows.main_executable);
+    return total;
+}
+
+} // namespace
+
+json run_install_from_release(const InstallRequest& req, OperationContext& ctx);   // op_update.cpp
+
+json run_install(const InstallRequest& req, OperationContext& ctx)
+{
+    if (!req.repo.empty()) return run_install_from_release(req, ctx);
+
+    // --- Manifest and request -----------------------------------------------------------------
+    const ManifestLoadResult loaded = load_manifest_file(req.manifest_file);
+    if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest:\n" + loaded.error_summary());
+    const Manifest& m = *loaded.manifest;
+
+    const auto version = SemVer::parse(req.version);
+    if (!version) throw Error(ExitCode::InvalidArgs, "invalid version \"" + req.version + "\" (expected x.y.z)");
+
+    if (auto existing = find_installed(m.app.id))
+        throw Error(ExitCode::AlreadyInstalled, m.app.name + " " + existing->version + " is already installed in " +
+                                                    narrow(existing->install_dir.wstring()));
+
+    Receipt r;
+    r.app_id    = m.app.id;
+    r.name      = m.app.name;
+    r.file_name = m.app.file_name;
+    r.publisher = m.app.publisher;
+    r.version   = version->to_string();
+    r.arch      = pick_arch(m);
+    r.scope     = req.scope.value_or(m.install.default_scope);
+    r.channel   = req.channel.empty() ? m.update.default_channel : req.channel;
+    r.github    = m.github;
+    if (std::find(m.install.scopes.begin(), m.install.scopes.end(), r.scope) == m.install.scopes.end())
+        throw Error(ExitCode::InvalidArgs,
+                    m.app.name + " cannot be installed with scope \"" + std::string(to_string(r.scope)) + "\"");
+    if (r.scope == Scope::Machine && !is_elevated() && !sandbox_root())
+        throw Error(ExitCode::ElevationDenied,
+                    "a machine-wide installation needs administrator rights: run from an elevated prompt");
+
+    // Options: defaults (base variables only), then the provided values, then the questions.
+    Variables  vars     = detail::base_variables(m, r.scope, r.version, r.arch);
+    const json defaults = default_option_values(m, vars);
+    r.options           = detail::validated_options(m, defaults, req.options);
+    if (req.ask && ctx.prompt.interactive())
+        r.options = detail::validated_options(m, defaults, ctx.prompt.ask_options(m, r.options, req.ask_all, ctx.lang));
+    add_option_variables(vars, r.options);
+
+    r.components = detail::select_components(m, req.components, nullptr);
+    if (req.ask && ctx.prompt.interactive() && !m.components.empty())
+        r.components = detail::select_components(m, ctx.prompt.ask_components(m, r.components, ctx.lang), nullptr);
+
+    // Folders.
+    if (req.install_dir) {
+        if (!m.install.allow_custom_dir) throw Error(ExitCode::InvalidArgs, m.app.name + " does not allow a custom folder");
+        r.install_dir = normalize_path(fs::absolute(*req.install_dir));
+    } else {
+        r.install_dir = vars.resolve_path(m.install.default_dir.at(r.scope));
+    }
+    vars.set_path("install_dir", r.install_dir);
+    r.paths.config = vars.resolve_path(m.paths.config);
+    r.paths.data   = vars.resolve_path(m.paths.data);
+    r.paths.cache  = vars.resolve_path(m.paths.cache);
+    r.paths.logs   = vars.resolve_path(m.paths.logs);
+    vars.set_path("paths.config", r.paths.config);
+    vars.set_path("paths.data", r.paths.data);
+    vars.set_path("paths.cache", r.paths.cache);
+    vars.set_path("paths.logs", r.paths.logs);
+    for (const auto& e : m.paths.extra) r.paths.extra.emplace_back(vars.resolve_path(e.path), e.category);
+    check_install_dir(m, r.scope, r.install_dir);
+
+    // --- Operation ----------------------------------------------------------------------------
+    OperationLock        lock(r.scope, m.app.id, "install");
+    detail::OperationLog oplog(ctx.events, detail::operation_log_path(r.scope, m.app.id, "install"));
+    EventSink&           ev = oplog.events();
+    ev.start("install", m.app.id);
+    Transaction::recover(r.scope, m.app.id, ev);
+    for (const auto& d : loaded.diagnostics)
+        if (d.severity == Diagnostic::Severity::Warning) ev.log(LogLevel::Warn, "manifest " + d.pointer + ": " + d.message);
+    ev.log(LogLevel::Info, m.app.name + " " + r.version + " (" + std::string(to_string(r.scope)) + ", " + r.arch + ") -> " +
+                               narrow(r.install_dir.wstring()));
+
+    // Prerequisites are installed for good: they are not part of the transaction (docs/05 §5).
+    const PrereqOutcome prereqs =
+        ensure_prerequisites(m, r.options, r.arch, {req.install_prereqs, req.install_optional_prereqs, req.prereqs_decided}, ctx, ev);
+    r.prerequisites = prereqs.records;
+    if (prereqs.reboot_before_continue)
+        return {{"code", static_cast<int>(ExitCode::SuccessRebootRequired)},
+                {"status", "reboot_required"},
+                {"app_id", m.app.id},
+                {"installed", false},
+                {"message", "prerequisites installed: restart Windows, then run the installation of " + m.app.name + " again"}};
+
+    detail::HookContext hc = detail::hook_context(r, "install", ctx);
+    Transaction         tx(r.scope, m.app.id, "install");
+    try {
+        // Package.
+        const fs::path payload =
+            detail::obtain_payload({req.payload, req.payload_sha256}, m, r.scope, r.version, r.arch, ctx, ev);
+        r.payload = {narrow(payload.filename().wstring()), sha256_file(payload), fs::file_size(payload)};
+        const uint64_t total  = check_archive(payload, m, r.components);
+        const uint64_t needed = total + total / 10 + (10ull << 20);
+        if (free_disk_space(r.install_dir) < needed)
+            throw Error(ExitCode::DiskSpace, "not enough disk space (" + std::to_string(needed >> 20) + " MB needed)");
+        ctx.cancel.throw_if_cancelled();
+
+        // A previous installation made by another installer.
+        detail::run_legacy(m, vars, hc, ctx, ev);
+
+        // Extract next to the destination, then move into place.
+        fs::path staging = r.install_dir;
+        staging += L".cy-staging";
+        std::vector<std::string> errors;
+        remove_tree(staging, errors);
+        tx.undo_remove_tree(staging);
+
+        ev.step("extract", StepStatus::Start, "Extracting files");
+        const auto files = extract_archive(
+            payload, staging,
+            [&](uint64_t cur, uint64_t tot) {
+                ev.progress("extract", cur, tot);
+                return !ctx.cancel.cancelled();
+            },
+            [&](const std::string& path) { return detail::file_selected(m, path, r.components); });
+        ev.step("extract", StepStatus::Done);
+        for (const auto& f : files) r.files.push_back({f.path, f.sha256, f.size, detail::component_of(m, f.path)});
+        ctx.cancel.throw_if_cancelled();
+
+        detail::run_hook("pre_install", m, vars, hc, staging, ev);
+
+        ev.step("apply", StepStatus::Start, "Installing files");
+        fs::create_directories(r.install_dir.parent_path());
+        std::error_code ec;
+        if (fs::exists(r.install_dir, ec)) fs::remove(r.install_dir);   // empty (checked above)
+        move_path(staging, r.install_dir);
+        tx.undo_remove_tree(r.install_dir);
+
+        detail::copy_engine(req.engine_dir.empty() ? current_executable().parent_path() : req.engine_dir,
+                            req.manifest_file, r.install_dir / kEngineFolder, tx);
+        detail::create_option_folders(m, r.options, r, tx);
+        ev.step("apply", StepStatus::Done);
+
+        // Integration.
+        ev.step("integrate", StepStatus::Start, "Creating shortcuts and registering the application");
+        apply_integrations({m, vars, r.options, r.scope, ctx.lang}, r.integrations, tx, ev);
+        r.integrations.push_back(detail::register_uninstall_entry(m, r, tx));
+        ev.step("integrate", StepStatus::Done);
+
+        // State.
+        ev.step("finalize", StepStatus::Start, "Saving installation state");
+        r.installed_at = r.updated_at = utc_now_iso8601();
+        r.engine_version              = std::string(kEngineVersion);
+        r.engine_protocol             = kProtocol;
+        r.manifest_sha256             = sha256_file(req.manifest_file);
+        r.publisher_key               = m.signing.publisher_key;
+        detail::write_app_install_json(r, tx);
+
+        hc = detail::hook_context(r, "install", ctx);
+        detail::run_hook("post_install", m, vars, hc, r.install_dir, ev);
+
+        save_receipt(r);
+        tx.undo_delete_file(receipt_path(r.scope, r.app_id));
+        tx.commit();
+        ev.step("finalize", StepStatus::Done);
+
+        const std::string message = m.app.name + " " + r.version + " installed in " + narrow(r.install_dir.wstring()) +
+                                    (prereqs.reboot_required ? " (restart Windows to finish installing the prerequisites)" : "");
+        return {{"code", prereqs.reboot_required ? static_cast<int>(ExitCode::SuccessRebootRequired) : 0},
+                {"reboot_required", prereqs.reboot_required},
+                {"prerequisites", r.prerequisites},
+                {"status", "ok"},
+                {"app_id", m.app.id},
+                {"version", r.version},
+                {"scope", to_string(r.scope)},
+                {"install_dir", path_to_utf8(r.install_dir)},
+                {"components", r.components},
+                {"main_executable", path_to_utf8(r.install_dir / path_from_utf8(m.windows.main_executable))},
+                {"log", path_to_utf8(oplog.path())},
+                {"message", message}};
+    } catch (const Error& e) {
+        ev.log(LogLevel::Error, e.what());
+        ev.log(LogLevel::Info, "rolling back changes");
+        if (!tx.rollback(ev))
+            throw Error(ExitCode::RollbackFailed,
+                        std::string(e.what()) + " (rollback incomplete, see " + path_to_utf8(oplog.path()) + ")");
+        throw;
+    } catch (const std::exception& e) {
+        ev.log(LogLevel::Error, e.what());
+        tx.rollback(ev);
+        throw Error(ExitCode::Error, e.what());
+    }
+}
+
+} // namespace cyi

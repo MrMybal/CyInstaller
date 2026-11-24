@@ -1,0 +1,221 @@
+# 08 — Updater et intégration dans les apps
+
+Les apps sont écrites dans des langages différents. Elles ne lient **aucune bibliothèque** : elles appellent
+`<dossier de l'exe>\_cyinstall\cyinstall.exe` (ou `cyinstall-ui.exe`) et lisent sa sortie JSON.
+CyHub utilise exactement le même contrat.
+
+## 1. Deux façons d'intégrer
+
+| Mode | L'app fait | CyInstaller fait |
+|------|-----------|------------------|
+| **Clé en main** | Lance `cyinstall-ui.exe update ui --app <id> --wait-pid <pid> --relaunch` puis se ferme (ou attend que l'utilisateur ait choisi) | Fenêtre CyUI : versions, importance, changelog Markdown, boutons ; téléchargement, application, relance. |
+| **Intégré** | Appelle `cyinstall.exe check --json`, affiche l'info dans **sa propre** interface, puis demande le téléchargement et l'application | Tout le travail, sans aucune fenêtre. |
+
+Les deux modes sont combinables : badge discret dans l'app (mode intégré), puis fenêtre CyInstaller quand
+l'utilisateur clique (mode clé en main).
+
+## 2. Flux recommandé (mode intégré)
+
+```
+Démarrage de l'app
+  │
+  ├─ (thread en arrière-plan)  cyinstall check --auto --json
+  │       code 0   → rien
+  │       code 100 → mise à jour disponible
+  │                    ├─ mandatory      → fenêtre bloquante dans l'app
+  │                    ├─ recommended    → notification « Mise à jour disponible »
+  │                    └─ optional       → badge discret
+  │
+  ├─ si auto_download : cyinstall update --download-only --json      → code 102 (prête)
+  │
+Utilisateur clique « Mettre à jour » (ou ferme l'app avec une mise à jour prête)
+  │
+  └─ lancer, détaché :  cyinstall update --apply --wait-pid <pid> --relaunch
+     puis quitter l'app proprement
+          │
+          ▼
+     le moteur attend la fin du processus <pid>
+     → applique la mise à jour (transaction, rollback si échec)
+     → relance l'app avec --cy-updated-from <ancienne version>
+```
+
+`check --auto` respecte `check_interval_hours` et `auto_check` : l'app peut l'appeler à chaque démarrage sans
+surcharger GitHub.
+
+### Appliquer à la fermeture
+
+Une app peut proposer « Installer à la fermeture » : quand l'utilisateur quitte, elle lance
+`cyinstall update --apply --wait-pid <pid>` **sans** `--relaunch`. La mise à jour s'applique en silence ; l'app
+démarrera directement en nouvelle version la fois suivante.
+
+## 3. Déroulé de `update --apply`
+
+```
+ 1. Prendre le verrou de l'app
+ 2. Se relocaliser dans {temp} (05 §11)
+ 3. Attendre --wait-pid (délai max 60 s, puis traitement normal des processus)
+ 4. Lire update.json vérifié (cache) → payload en cache vérifié, sinon téléchargement
+ 5. Si engine.min_protocol > protocole local → télécharger le moteur de la release, vérifier, lui déléguer la commande
+    (avec --delegated : un moteur délégué encore trop ancien s'arrête avec PROTOCOL_TOO_OLD)
+ 6. Télécharger le cyinstaller.json de la version, vérifié avec le SHA-256 de update.json
+ 7. Évaluer les prérequis du nouveau manifeste (06 §6, phase 4)
+ 8. Legacy (si le nouveau manifeste en déclare)
+ 9. Fermer les processus restants
+10. Hook pre_update (ancienne version)
+11. Extraire dans <install_dir>.cy-staging\
+12. Basculer fichier par fichier (transaction) :
+      fichiers de l'ancienne version (reçu) et _cyinstall\  → <install_dir>.cy-previous\  (+ _receipt.json)
+      fichiers de la nouvelle version                        → <install_dir>
+    Les fichiers files.mutable et les fichiers ajoutés par l'utilisateur (absents du reçu) restent en place.
+    Le déplacement fonctionne même sur l'exe du moteur en cours d'exécution, contrairement à une suppression.
+13. Copier le moteur de la release (asset "engine") dans _cyinstall\, ou le moteur courant s'il n'y en a pas
+14. Mettre à jour intégrations, entrée Ajout/Suppression, app-install.json, reçu
+15. Hook post_update (nouvelle version) — échec + on_failure=rollback → retour à l'ancienne version
+16. Relancer l'app si --relaunch : <exe> --cy-updated-from <ancienne version> [--relaunch-args]
+```
+
+Les **options et composants** de l'installation sont conservés. Une option nouvelle dans le manifeste prend sa valeur
+par défaut (et l'utilisateur peut la changer ensuite via *modify*). Une option disparue est retirée du reçu. Un
+composant nouveau, coché par défaut, est ajouté.
+
+### Retour arrière
+
+- Pendant l'opération : tout échec avant la fin de l'étape 15 restaure l'ancienne version ; le code de retour indique
+  la cause (`15` pour un hook, `4` pour un fichier corrompu…).
+- Après coup : `cyinstall rollback --app <id>` restaure la version de `<install_dir>.cy-previous\`. Une seule version
+  précédente est conservée ; après un rollback, il n'y en a plus (un second rollback est refusé).
+- **Démarrage confirmé** (optionnel) : relancée avec `--cy-updated-from`, l'app peut appeler
+  `cyinstall confirm --app <id>` une fois démarrée correctement. Si l'app ne confirme pas et qu'elle est relancée
+  trois fois sans confirmer, CyInstaller proposera le retour arrière. *(Prévu pour une version ultérieure.)*
+
+## 4. Mises à jour du moteur lui-même
+
+Le moteur fait partie de chaque release de l'app (`_cyinstall\` est recopié à chaque mise à jour) :
+**mettre à jour l'app met à jour son moteur**. Il n'y a pas d'auto-mise à jour séparée.
+
+Si une release exige un protocole plus récent que la copie locale (`engine.min_protocol`), la copie locale télécharge
+`cyinstall-<os>-<arch>.zip` de cette release, le vérifie, et lui délègue l'opération (étape 5).
+
+## 5. Exemples d'appel
+
+### Python
+
+```python
+import json, os, subprocess, sys
+
+UPDATER = os.path.join(os.path.dirname(sys.executable), "_cyinstall", "cyinstall.exe")
+
+def check_update():
+    p = subprocess.run([UPDATER, "check", "--auto", "--json"],
+                       capture_output=True, text=True, encoding="utf-8",
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    lines = [json.loads(l) for l in p.stdout.splitlines() if l.strip()]
+    result = next(l for l in reversed(lines) if l["type"] == "result")
+    return result if p.returncode in (100, 102) else None
+
+def apply_update_and_quit():
+    subprocess.Popen([UPDATER, "update", "--apply", "--wait-pid", str(os.getpid()), "--relaunch"],
+                     creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)
+    sys.exit(0)
+```
+
+### C#
+
+```csharp
+var updater = Path.Combine(AppContext.BaseDirectory, "_cyinstall", "cyinstall.exe");
+
+var psi = new ProcessStartInfo(updater, "check --auto --json") {
+    RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true,
+    StandardOutputEncoding = Encoding.UTF8
+};
+using var p = Process.Start(psi)!;
+string? last = null;
+while (p.StandardOutput.ReadLine() is { } line) last = line;   // la dernière ligne est le résultat
+p.WaitForExit();
+if (p.ExitCode is 100 or 102) {
+    using var doc = JsonDocument.Parse(last!);
+    var latest = doc.RootElement.GetProperty("latest_version").GetString();
+    var mandatory = doc.RootElement.GetProperty("mandatory").GetBoolean();
+    // afficher dans l'interface de l'app…
+}
+
+// Appliquer :
+Process.Start(new ProcessStartInfo(updater,
+    $"update --apply --wait-pid {Environment.ProcessId} --relaunch") { UseShellExecute = false, CreateNoWindow = true });
+Application.Exit();
+```
+
+### C++
+
+`client/cyinstall_client.hpp` (publié aussi avec chaque release de CyInstaller) : un seul en-tête, C++17, sans
+dépendance. Il ne contient aucune logique d'installation : il lance `_cyinstall\cyinstall.exe --json …`, lit les
+lignes JSON et rend le code de retour. L'`app.id` n'est pas nécessaire : le moteur le déduit de son dossier.
+
+```cpp
+#include "cyinstall_client.hpp"
+
+// Au démarrage, dans un thread (respecte check_interval_hours, ne coûte presque rien) :
+cyinstall::Result r = cyinstall::check();          // check --auto ; check(false) force la vérification
+if (r.update_available()) {
+    std::string v   = cyinstall::json_string(r.json, "latest_version");
+    bool mandatory  = cyinstall::json_bool(r.json, "mandatory");
+
+    // Soit la fenêtre de CyInstaller fait tout (notes, Mettre à jour / Plus tard / Ignorer) :
+    cyinstall::show_update_window();               // update ui --wait-pid <pid> --relaunch
+
+    // Soit l'app a sa propre interface :
+    cyinstall::download([](const std::string& line) { /* progression (JSON) */ });   // code 102 = prête
+    cyinstall::apply_on_exit();                    // update --apply --wait-pid <pid> --relaunch, puis quitter
+}
+
+// Après une relance par l'updater :
+if (auto from = cyinstall::updated_from()) { /* afficher les nouveautés depuis *from */ }
+```
+
+| Fonction | Rôle |
+|----------|------|
+| `installed()` | `false` si l'exe ne vient pas d'une installation CyInstaller (build de développement) : tout le reste ne fait alors rien. |
+| `run(args, on_event)` | Lance `cyinstall.exe --json <args>` et attend ; `Result{exit_code, json, events}`. |
+| `check(automatic)`, `download(on_event)` | `check [--auto]`, `update --download-only`. |
+| `apply_on_exit(relaunch, relaunch_args)` | Lance l'updater détaché, qui attend la fin du processus courant. |
+| `show_update_window(relaunch, mandatory_blocks)` | Lance `cyinstall-ui.exe update ui` détaché. |
+| `updated_from()` | Valeur de `--cy-updated-from`, si présente. |
+| `json_string`, `json_bool`, `json_number` | Lecture des clés de premier niveau du résultat, sans bibliothèque JSON. |
+
+Testé de bout en bout par `e2e_phase6` (`tests/client_app`) : vérification, téléchargement, application à la
+fermeture et relance avec `--cy-updated-from`.
+
+### Mode clé en main (tous langages)
+
+```text
+"<dossier de l'exe>\_cyinstall\cyinstall-ui.exe" update ui --wait-pid <pid> --relaunch
+```
+
+La fenêtre s'affiche ; si l'utilisateur choisit « Plus tard », le moteur se termine avec le code `6` et l'app
+continue normalement. S'il choisit « Mettre à jour », le moteur demande à l'app de se fermer
+(`WM_CLOSE` sur ses fenêtres), attend `--wait-pid`, applique, relance.
+
+## 6. Fenêtre de mise à jour (CyUI)
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ [icône]  MonApp — mise à jour disponible                 │
+│          1.3.0  →  1.4.0          [ CRITIQUE ] [SÉCURITÉ]│
+├──────────────────────────────────────────────────────────┤
+│ Nouveautés                                               │
+│ ┌──────────────────────────────────────────────────────┐ │
+│ │ 1.4.0 — 24/11/2026                                   │ │
+│ │  Ajouté                                              │ │
+│ │   • Export PDF                                       │ │
+│ │ 1.3.2 — 02/11/2026                  [SÉCURITÉ]       │ │
+│ │   • Correction d'une faille…                         │ │
+│ └──────────────────────────────────────────────────────┘ │
+│ Taille : 46 Mo · Canal : stable · Voir sur GitHub        │
+├──────────────────────────────────────────────────────────┤
+│ [ Ignorer cette version ]  [ Plus tard ]  [ Mettre à jour ]
+└──────────────────────────────────────────────────────────┘
+```
+
+- Le changelog est rendu en Markdown (module de documents de CyUI).
+- « Ignorer cette version » est masqué si `mandatory` ; « Plus tard » aussi si l'app a passé `--mandatory-blocks`.
+- Pendant l'application : barre de progression par étape, puis relance.

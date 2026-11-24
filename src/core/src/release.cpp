@@ -1,0 +1,183 @@
+#include "cyi/release.hpp"
+
+#include "cyi/archive.hpp"
+#include "cyi/error.hpp"
+#include "cyi/fs_util.hpp"
+#include "cyi/manifest.hpp"
+#include "cyi/platform.hpp"
+#include "cyi/setup_package.hpp"
+#include "cyi/sha256.hpp"
+#include "cyi/signing.hpp"
+#include "cyi/text.hpp"
+#include "cyi/update.hpp"
+#include "cyi/version.hpp"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <fstream>
+
+namespace cyi {
+
+using json = nlohmann::json;
+
+namespace {
+
+// Runs the Authenticode command on an executable ("{file}" is replaced by its quoted path).
+void sign_exe(const std::string& command, const fs::path& exe, EventSink& ev)
+{
+    if (command.empty()) return;
+    std::string cmd = command;
+    const std::string quoted = "\"" + narrow(exe.wstring()) + "\"";
+    for (size_t pos; (pos = cmd.find("{file}")) != std::string::npos;) cmd.replace(pos, 6, quoted);
+    wchar_t sys[MAX_PATH];
+    GetSystemDirectoryW(sys, MAX_PATH);
+    RunOptions opts;
+    opts.timeout   = std::chrono::seconds(300);
+    opts.on_output = [&](const std::string& l) { ev.log(LogLevel::Debug, "  [sign] " + l); };
+    const RunResult r = run_captured(fs::path(sys) / L"cmd.exe", L"/d /s /c \"" + widen(cmd) + L"\"", opts);
+    if (r.timed_out || r.exit_code != 0)
+        throw Error(ExitCode::Error, "the signing command failed for " + path_to_utf8(exe.filename()) + " (exit code " +
+                                         std::to_string(r.exit_code) + ")");
+    ev.log(LogLevel::Info, "signed " + path_to_utf8(exe.filename()));
+}
+
+} // namespace
+
+json build_release(const ReleaseRequest& req, EventSink& ev)
+{
+    // --- Checks first: nothing is written if the release would be wrong --------------------------
+    const auto loaded = load_manifest_file(req.manifest_file);
+    if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest:\n" + loaded.error_summary());
+    const Manifest& m = *loaded.manifest;
+
+    const auto version = SemVer::parse(req.version);
+    if (!version) throw Error(ExitCode::InvalidArgs, "invalid version \"" + req.version + "\" (expected x.y.z)");
+    const std::string v = version->to_string();
+    if (req.platform.rfind("win-", 0) != 0 ||
+        std::find(m.windows.archs.begin(), m.windows.archs.end(), req.platform.substr(4)) == m.windows.archs.end())
+        throw Error(ExitCode::InvalidArgs, "platform " + req.platform + " is not declared in platforms.windows.archs");
+
+    if (req.secret_key.empty()) throw Error(ExitCode::InvalidArgs, "no signing key (CYINSTALLER_SIGNING_KEY)");
+    if (public_key_of(req.secret_key) != m.signing.publisher_key)
+        throw Error(ExitCode::IntegrityFailed, "the signing key does not match signing.publisher_key of the manifest");
+
+    std::error_code ec;
+    if (!fs::is_directory(req.app_dir, ec)) throw Error(ExitCode::InvalidArgs, "application folder not found: " + path_to_utf8(req.app_dir));
+    if (!fs::is_regular_file(req.app_dir / path_from_utf8(m.windows.main_executable), ec))
+        throw Error(ExitCode::InvalidArgs, m.windows.main_executable + " is not in " + path_to_utf8(req.app_dir));
+    for (const char* reserved : {"_cyinstall", "_hooks"})
+        if (fs::exists(req.app_dir / reserved, ec))
+            throw Error(ExitCode::InvalidArgs, "the application folder must not contain " + std::string(reserved) + "/ (reserved)");
+    for (const wchar_t* name : {L"cyinstall.exe", L"cyinstall-ui.exe"})
+        if (!fs::is_regular_file(req.engine_dir / name, ec))
+            throw Error(ExitCode::InvalidArgs, "engine not found: " + path_to_utf8(req.engine_dir / name));
+
+    if (!req.previous_update.empty() && fs::exists(req.previous_update, ec)) {
+        const UpdateManifest prev = UpdateManifest::parse(read_json_file(req.previous_update));
+        if (prev.app_id != m.app.id)
+            throw Error(ExitCode::InvalidManifest, "app.id changed (" + prev.app_id + " -> " + m.app.id + "): it must never change");
+        if (!(*version > prev.version))
+            throw Error(ExitCode::InvalidArgs, "version " + v + " is not greater than the published " + prev.version.to_string());
+    }
+
+    // The CHANGELOG must describe this version (checked again by update.json).
+    std::string notes;
+    {
+        std::ifstream cl(req.changelog_file, std::ios::binary);
+        if (!cl) throw Error(ExitCode::InvalidArgs, "cannot read " + path_to_utf8(req.changelog_file));
+        const auto entries = parse_changelog({std::istreambuf_iterator<char>(cl), std::istreambuf_iterator<char>()});
+        const auto it = std::find_if(entries.begin(), entries.end(), [&](const ChangelogEntry& e) { return e.version == v; });
+        if (it == entries.end()) throw Error(ExitCode::InvalidManifest, "CHANGELOG has no section for version " + v);
+        notes = it->notes;
+    }
+
+    if (fs::exists(req.out_dir, ec) && !is_directory_empty(req.out_dir))
+        throw Error(ExitCode::InvalidArgs, "the output folder is not empty: " + path_to_utf8(req.out_dir));
+    fs::create_directories(req.out_dir);
+    const fs::path work = req.out_dir.parent_path() / (req.out_dir.filename().wstring() + L".work");
+    std::vector<std::string> errors;
+    remove_tree(work, errors);
+    fs::create_directories(work / L"engine");
+
+    try {
+        // --- Engine: the copies shipped in this release (signed if a certificate is available) -----
+        ev.step("engine", StepStatus::Start, "Preparing the engine");
+        for (const wchar_t* name : {L"cyinstall.exe", L"cyinstall-ui.exe"}) {
+            fs::copy_file(req.engine_dir / name, work / L"engine" / name, fs::copy_options::overwrite_existing);
+            sign_exe(req.sign_command, work / L"engine" / name, ev);
+        }
+        const fs::path engine_zip = req.out_dir / widen("cyinstall-" + req.platform + ".zip");
+        create_archive(engine_zip, directory_entries(work / L"engine"));
+        ev.step("engine", StepStatus::Done);
+
+        // --- Payload ----------------------------------------------------------------------------
+        ev.step("payload", StepStatus::Start, "Building the package");
+        auto entries = directory_entries(req.app_dir);
+        const fs::path hooks = req.hooks_dir.empty() ? req.manifest_file.parent_path() / L"hooks" : req.hooks_dir;
+        if (fs::is_directory(hooks, ec))
+            for (auto& [name, src] : directory_entries(hooks)) entries.emplace_back("_hooks/" + name, src);
+        const fs::path payload = req.out_dir / widen(m.app.file_name + "-" + v + "-" + req.platform + ".zip");
+        create_archive(payload, entries);
+        ev.step("payload", StepStatus::Done);
+
+        fs::copy_file(req.manifest_file, req.out_dir / L"cyinstaller.json", fs::copy_options::overwrite_existing);
+
+        // --- Setups -----------------------------------------------------------------------------
+        ev.step("setup", StepStatus::Start, "Building the setups");
+        PackRequest pack;
+        pack.manifest_file = req.manifest_file;
+        pack.payload_file  = payload;
+        pack.version       = v;
+        pack.ui_exe        = work / L"engine" / L"cyinstall-ui.exe";
+        pack.cli_exe       = work / L"engine" / L"cyinstall.exe";
+        pack.out_file      = req.out_dir / widen(m.app.file_name + "-" + v + "-" + req.platform + "-setup.exe");
+        pack_setup(pack);
+        sign_exe(req.sign_command, pack.out_file, ev);
+        if (req.websetup) {
+            pack.online       = true;
+            pack.payload_file = fs::path();
+            pack.out_file     = req.out_dir / widen(m.app.file_name + "-" + req.platform + "-websetup.exe");
+            pack_setup(pack);
+            sign_exe(req.sign_command, pack.out_file, ev);
+        }
+        ev.step("setup", StepStatus::Done);
+
+        // --- update.json, its signature, the sums ----------------------------------------------
+        ev.step("update_json", StepStatus::Start, "Writing and signing update.json");
+        ReleaseManifestInput in;
+        in.manifest_file  = req.manifest_file;
+        in.changelog_file = req.changelog_file;
+        in.assets_dir     = req.out_dir;
+        in.version        = v;
+        in.history        = req.history;
+        write_json_atomic(req.out_dir / L"update.json", build_update_json(in));
+        const auto bytes = read_file_bytes(req.out_dir / L"update.json");
+        write_text_atomic(req.out_dir / L"update.json.sig", sign_data(bytes, req.secret_key) + "\n");
+        ev.step("update_json", StepStatus::Done);
+    } catch (...) {
+        remove_tree(work, errors);
+        throw;
+    }
+    remove_tree(work, errors);
+
+    std::string sums;
+    json        files = json::array();
+    for (const auto& [name, file] : directory_entries(req.out_dir)) {
+        const std::string sha = sha256_file(file);
+        sums += sha + "  " + name + "\n";
+        files.push_back({{"file", name}, {"size", fs::file_size(file)}, {"sha256", sha}});
+    }
+    write_text_atomic(req.out_dir / L"SHA256SUMS.txt", sums);
+    if (!req.notes_file.empty()) write_text_atomic(req.notes_file, notes + "\n");
+
+    return {{"app_id", m.app.id},
+            {"version", v},
+            {"tag", "v" + v},
+            {"prerelease", version->is_prerelease()},
+            {"out_dir", path_to_utf8(req.out_dir)},
+            {"files", files},
+            {"signed_executables", !req.sign_command.empty()}};
+}
+
+} // namespace cyi

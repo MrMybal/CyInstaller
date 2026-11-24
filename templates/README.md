@@ -1,0 +1,93 @@
+# Passer une app à CyInstaller
+
+Ces fichiers se copient à la racine du repo de l'app. Après migration, chaque tag `vX.Y.Z` produit
+automatiquement une release GitHub complète : setup, setup en ligne, paquet, `update.json` signé.
+
+```
+templates/
+├─ .cyinstaller/
+│  ├─ cyinstaller.json        manifeste à adapter            (docs/03-manifest.md)
+│  └─ hooks/post-install.ps1  exemple de hook (facultatif)
+├─ .github/workflows/
+│  └─ release.yml             build de l'app + appel de package.yml (docs/10-ci-pipeline.md)
+└─ CHANGELOG.md               une section par version, obligatoire (docs/02 §5)
+```
+
+## 1. Copier et adapter
+
+1. Copier `.cyinstaller/`, `.github/workflows/release.yml` et `CHANGELOG.md` dans le repo de l'app.
+2. Dans `cyinstaller.json`, renseigner :
+   - `app.id` : `<publisher>.<nom>` en minuscules. **Il ne changera plus jamais** ;
+   - `app.name`, `app.publisher`, `source.github` (`owner/repo`) ;
+   - `platforms.windows.main_executable` : l'exe principal, tel qu'il est dans le dossier construit.
+
+   Supprimer ensuite ce qui ne sert pas (options, hooks, prérequis). Le `$schema` donne la complétion
+   et les erreurs dans VS Code.
+3. Mettre l'icône dans `.cyinstaller/assets/icon.ico`, et la licence dans `assets/LICENSE.txt`
+   (ou retirer `license` du manifeste).
+4. Dans `release.yml`, remplacer l'étape « Build » par la vraie commande de build.
+   Elle doit produire **le dossier tel qu'il sera installé** dans `dist/win-x64`, sans dossier
+   `_cyinstall/` ni `_hooks/`, qui sont réservés.
+5. Si l'app avait un ancien installeur (Inno Setup, NSIS, MSI…), décrire son nettoyage dans `legacy`
+   (docs/03 §12) : le désinstaller, migrer la config, supprimer les anciens raccourcis.
+
+## 2. Clé de signature des mises à jour (une fois par app)
+
+```powershell
+cyinstall keygen --out "$HOME\cyinstaller-keys\monapp"
+```
+
+- Recopier la clé publique affichée (`ed25519:…`) dans `signing.publisher_key`.
+- Copier le contenu de `publisher.key` dans un secret du repo nommé `CYINSTALLER_SIGNING_KEY` :
+  *Settings → Secrets and variables → Actions → New repository secret*.
+- Garder `publisher.key` hors du repo, en lieu sûr. Si la clé est perdue, les installations existantes
+  ne pourront plus accepter de mise à jour (la rotation de clé n'existe pas encore).
+
+## 3. Vérifier en local
+
+```powershell
+cyinstall manifest validate .cyinstaller/cyinstaller.json
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0 --key "$HOME\cyinstaller-keys\monapp\publisher.key"
+```
+
+`out/v1.0.0/` contient alors exactement ce que la CI publiera. Le setup
+`MonApp-1.0.0-win-x64-setup.exe` peut s'essayer sur la machine.
+
+## 4. Publier
+
+1. Ajouter la section `## [1.0.0] - AAAA-MM-JJ` dans `CHANGELOG.md`.
+2. Committer, puis créer et pousser le tag :
+
+   ```powershell
+   git tag v1.0.0
+   ```
+
+   ```powershell
+   git push origin v1.0.0
+   ```
+
+3. Le workflow construit l'app, puis `package.yml` vérifie tout (manifeste, CHANGELOG, clé, version
+   supérieure à la précédente, `app.id` inchangé) avant de créer la release.
+
+Une version `1.1.0-beta.1` est publiée comme *pre-release* : seuls les utilisateurs du canal `beta` la reçoivent.
+
+## 5. Mises à jour depuis l'app
+
+L'app trouve le moteur dans `<dossier de l'exe>\_cyinstall\`. Elle n'a pas besoin de connaître son `app.id`.
+
+- **C++** : inclure `cyinstall_client.hpp` (publié avec chaque release de CyInstaller) :
+
+  ```cpp
+  #include "cyinstall_client.hpp"
+
+  auto r = cyinstall::check();                 // dans un thread, au démarrage
+  if (r.update_available())
+      cyinstall::show_update_window();         // fenêtre CyInstaller : notes, Mettre à jour / Plus tard
+  ```
+
+- **Autres langages** : lancer `_cyinstall\cyinstall.exe --json check --auto` et lire le code de retour
+  (0 à jour, 100 disponible, 102 prête), puis `_cyinstall\cyinstall-ui.exe update ui --wait-pid <pid> --relaunch`.
+  Détails : docs/08-updater.md.
+
+Après une mise à jour, l'app est relancée avec `--cy-updated-from <ancienne version>` : c'est le moment
+d'afficher les nouveautés.

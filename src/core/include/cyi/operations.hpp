@@ -1,0 +1,165 @@
+#pragma once
+
+#include "cyi/context.hpp"
+#include "cyi/manifest.hpp"
+
+#include <filesystem>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+namespace cyi {
+
+namespace fs = std::filesystem;
+
+// The folder inside an installation that holds the engine copy.
+inline constexpr std::wstring_view kEngineFolder = L"_cyinstall";
+
+struct InstallRequest {
+    std::string                             repo;             // "owner/repo": everything comes from its releases
+    fs::path                                manifest_file;    // cyinstaller.json
+    std::string                             payload;          // local .zip path or https:// URL
+    std::string                             payload_sha256;   // optional for a local file, required for a URL
+    std::string                             version;          // version being installed (SemVer)
+    std::optional<Scope>                    scope;
+    std::optional<fs::path>                 install_dir;
+    std::string                             channel;          // default: manifest update.default_channel
+    nlohmann::json                          options;          // provided option values (object) or null
+    std::optional<std::vector<std::string>> components;       // empty = defaults
+    bool                                    ask       = false;   // ask options/components through ctx.prompt
+    bool                                    ask_all   = false;   // include collapsed option pages
+    fs::path                                engine_dir;       // folder containing cyinstall.exe to copy
+    bool                                    install_prereqs          = false;   // --install-prereqs
+    bool                                    install_optional_prereqs = false;
+    bool prereqs_decided = false;   // interface: the prerequisite choice was made on a page, never ask   // --install-optional-prereqs
+};
+
+struct UninstallRequest {
+    std::string            app_id;
+    std::optional<Scope>   scope;
+    bool                   clean = false;
+    std::set<PathCategory> keep;             // with clean: categories to keep (config, data)
+    std::set<PathCategory> include;          // categories deleted in addition (user_files)
+    fs::path               relocation_dir;   // temporary copy of the engine to delete at the end
+};
+
+struct VerifyRequest {
+    std::string          app_id;
+    std::optional<Scope> scope;
+};
+
+struct RepairRequest {
+    std::string          app_id;
+    std::optional<Scope> scope;
+    std::string          payload;          // local .zip or URL; empty = GitHub release of the installed version
+    std::string          payload_sha256;
+    bool                 full          = false;   // reinstall every file
+    bool                 reset_options = false;
+    bool                 reset_config  = false;
+    bool                 ask           = false;
+    fs::path             engine_dir;
+    fs::path             relocation_dir;
+    bool                 install_prereqs          = false;
+    bool                 install_optional_prereqs = false;
+    bool prereqs_decided = false;   // interface: the prerequisite choice was made on a page, never ask
+};
+
+struct ModifyRequest {
+    std::string                             app_id;
+    std::optional<Scope>                    scope;
+    nlohmann::json                          options;      // values to change (object) or null
+    std::optional<std::vector<std::string>> components;   // new selection, or keep the current one
+    std::string                             payload;      // needed only when components are added
+    std::string                             payload_sha256;
+    bool                                    ask     = false;
+    bool                                    ask_all = false;
+    bool                                    install_prereqs          = false;
+    bool                                    install_optional_prereqs = false;
+    bool prereqs_decided = false;   // interface: the prerequisite choice was made on a page, never ask
+};
+
+struct CheckRequest {
+    std::string          app_id;
+    std::optional<Scope> scope;
+    std::string          channel;      // empty = settings / installation channel
+    bool                 auto_mode = false;   // --auto: respects auto_check and check_interval_hours
+};
+
+struct UpdateRequest {
+    std::string          app_id;
+    std::optional<Scope> scope;
+    std::string          version;               // empty = newest of the channel
+    std::string          channel;
+    bool                 download_only = false;
+    bool                 apply_only    = false;   // --apply: use what --download-only prepared when possible
+    uint32_t             wait_pid      = 0;
+    bool                 relaunch      = false;
+    std::string          relaunch_args;
+    fs::path             engine_dir;              // engine to install when the release has none
+    bool                 delegated = false;       // internal: already running a newer engine
+    bool                 install_prereqs          = false;
+    bool                 install_optional_prereqs = false;
+    bool prereqs_decided = false;   // interface: the prerequisite choice was made on a page, never ask
+};
+
+struct RollbackRequest {
+    std::string          app_id;
+    std::optional<Scope> scope;
+};
+
+// Each returns the "result" payload or throws cyi::Error. `run_verify` reports problems with
+// code 13 (VERIFY_FAILED) in the returned object instead of throwing.
+nlohmann::json run_install(const InstallRequest& request, OperationContext& ctx);
+nlohmann::json run_uninstall(const UninstallRequest& request, OperationContext& ctx);
+nlohmann::json run_verify(const VerifyRequest& request, OperationContext& ctx);
+nlohmann::json run_repair(const RepairRequest& request, OperationContext& ctx);
+nlohmann::json run_modify(const ModifyRequest& request, OperationContext& ctx);
+
+// Updates (docs/08-updater.md). `run_check` returns code 0, 100 (update available) or 102 (ready).
+// `run_update` may return {"delegated_exit_code": n} when a newer engine ran the operation itself.
+nlohmann::json run_check(const CheckRequest& request, OperationContext& ctx);
+nlohmann::json run_update(const UpdateRequest& request, OperationContext& ctx);
+nlohmann::json run_rollback(const RollbackRequest& request, OperationContext& ctx);
+nlohmann::json run_skip(const std::string& app_id, std::optional<Scope> scope, const std::string& version);
+nlohmann::json run_config(const std::string& app_id, std::optional<Scope> scope, const std::string& key,
+                          const std::optional<std::string>& value);
+
+// Prerequisites of an installed application or of a manifest (docs/06-prerequisites.md).
+struct PrereqRequest {
+    std::string          app_id;          // or
+    fs::path             manifest_file;
+    std::optional<Scope> scope;
+    nlohmann::json       options;         // for a manifest: option values (defaults otherwise)
+    bool                 install          = false;   // false = check only
+    bool                 download_only    = false;   // download and verify the missing ones, do not run them
+    bool                 include_optional = false;
+};
+nlohmann::json run_prereq(const PrereqRequest& request, OperationContext& ctx);
+nlohmann::json run_prereq_elevated(const fs::path& plan_file, const fs::path& result_file, OperationContext& ctx);
+
+// Update from a local package (an offline setup newer than the installed version): same as `update`,
+// without network. The manifest must declare the publisher key recorded at installation.
+struct PackageUpdateRequest {
+    std::string          app_id;
+    std::optional<Scope> scope;
+    fs::path             manifest_file;
+    fs::path             payload_file;
+    std::string          version;
+    fs::path             engine_dir;
+    bool                 install_prereqs          = false;
+    bool                 install_optional_prereqs = false;
+    bool                 prereqs_decided          = false;
+};
+nlohmann::json run_update_from_package(const PackageUpdateRequest& request, OperationContext& ctx);
+
+// The folder next to an installation that keeps the previous version after an update.
+fs::path previous_version_dir(const fs::path& install_dir);
+
+// Option tools for `cyinstall options` (docs/07-cli.md).
+nlohmann::json option_defaults_document(const Manifest& manifest, Scope scope);   // answer file with defaults
+nlohmann::json option_schema_document(const Manifest& manifest, const std::string& lang);
+
+} // namespace cyi

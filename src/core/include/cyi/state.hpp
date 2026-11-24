@@ -1,0 +1,102 @@
+#pragma once
+
+#include "cyi/manifest.hpp"
+#include "cyi/platform.hpp"
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace cyi {
+
+namespace fs = std::filesystem;
+
+inline constexpr int kReceiptSchemaVersion = 1;
+
+struct ResolvedPaths {
+    fs::path                                  config;
+    fs::path                                  data;
+    fs::path                                  cache;
+    fs::path                                  logs;
+    std::vector<std::pair<fs::path, PathCategory>> extra;
+};
+
+struct ReceiptFile {
+    std::string path;   // relative to install_dir, forward slashes
+    std::string sha256;
+    uint64_t    size = 0;
+    std::string component;
+};
+
+// What the engine actually installed (docs/05-installer.md §2).
+struct Receipt {
+    int                      schema_version = kReceiptSchemaVersion;
+    std::string              app_id;
+    std::string              name;
+    std::string              file_name;
+    std::string              publisher;
+    std::string              version;
+    std::string              channel = "stable";
+    Scope                    scope   = Scope::User;
+    std::string              arch    = "x64";
+    fs::path                 install_dir;
+    std::string              github;
+    std::string              installed_at;
+    std::string              updated_at;
+    std::string              engine_version;
+    int                      engine_protocol = 0;
+    std::string              manifest_sha256;
+    std::string              publisher_key;
+    nlohmann::json           options = nlohmann::json::object();
+    std::vector<std::string> components;
+    ResolvedPaths            paths;
+    std::vector<ReceiptFile> files;
+    std::vector<nlohmann::json> integrations;   // { "type": "shortcut" | "registry_key", ... }
+    std::vector<fs::path>    created_dirs;
+    std::vector<nlohmann::json> prerequisites;   // { id, found_version, state, installed_by_cyinstaller }
+    std::string              previous_version;
+    struct Payload {
+        std::string file;     // file name of the package
+        std::string sha256;
+        uint64_t    size = 0;
+    } payload;               // the package this version was installed from (used by repair / modify)
+
+    nlohmann::json to_json() const;
+    static Receipt from_json(const nlohmann::json& j);   // throws cyi::Error(InvalidManifest)
+
+    AppIdentity identity() const;
+};
+
+fs::path state_root(Scope scope);
+fs::path app_state_dir(Scope scope, std::string_view app_id);
+fs::path receipt_path(Scope scope, std::string_view app_id);
+
+std::optional<Receipt> load_receipt(Scope scope, std::string_view app_id);
+void                   save_receipt(const Receipt& receipt);
+std::vector<Receipt>   list_receipts(Scope scope);
+
+// The installation of `app_id` in `scope`, or in either scope (user first) if `scope` is empty.
+std::optional<Receipt> find_installed(std::string_view app_id, std::optional<Scope> scope = std::nullopt);
+
+// The application an engine copy belongs to, when `exe` runs from <install_dir>\_cyinstall\
+// (read from app-install.json next to it). Lets an application call its updater without --app.
+std::optional<std::string> app_id_of_engine(const fs::path& exe);
+
+// Exclusive per-application operation lock ({cyi_state}/apps/<id>/lock).
+// The lock file is deleted when the handle is closed, including when the process dies.
+class OperationLock {
+public:
+    OperationLock(Scope scope, std::string_view app_id, std::string_view operation);   // throws Error(Locked)
+    ~OperationLock();
+    OperationLock(const OperationLock&)            = delete;
+    OperationLock& operator=(const OperationLock&) = delete;
+
+    void release() noexcept;
+
+private:
+    void* handle_ = nullptr;
+};
+
+} // namespace cyi

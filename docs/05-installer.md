@@ -1,0 +1,346 @@
+# 05 — Installeur
+
+Ce document décrit le déroulé de chaque opération du moteur et l'état qu'il conserve sur la machine.
+Les commandes correspondantes sont dans [07](07-cli.md).
+
+## 1. Opérations
+
+| Opération | Rôle |
+|-----------|------|
+| `install` | Première installation, ou passage d'une ancienne installation (legacy) à CyInstaller. |
+| `update` | Passage à une version plus récente ([08](08-updater.md)). |
+| `verify` | Compare le disque au reçu, sans rien modifier. |
+| `repair` | Restaure fichiers, intégrations et prérequis à partir du reçu. |
+| `modify` | Change les options et composants d'une installation existante. |
+| `uninstall` | Désinstallation standard ou *clean*. |
+| `rollback` | Revient à la version précédente conservée après une mise à jour. |
+
+Lancé sur une app **déjà installée**, le setup (ou `cyinstall-ui`) ouvre l'**écran de maintenance** :
+
+```
+┌────────────────────────────────────────────┐
+│  MonApp 1.4.0 est déjà installé            │
+│                                            │
+│  ( ) Modifier les réglages                 │
+│  ( ) Réparer l'installation                │
+│  ( ) Désinstaller                          │
+│                                            │
+│  Version du setup : 1.4.0 (identique)      │
+└────────────────────────────────────────────┘
+```
+
+Si le setup contient une version plus récente, il propose de mettre à jour ; plus ancienne, il avertit et
+exige une confirmation (rétrogradation).
+
+## 2. État local
+
+```
+{cyi_state}\                              %LOCALAPPDATA%\CyInstaller  (scope user)
+│                                         %ProgramData%\CyInstaller   (scope machine)
+├─ apps\
+│  └─ mrmybal.monapp\
+│     ├─ receipt.json          reçu d'installation (source de vérité)
+│     ├─ settings.json         réglages de mise à jour (canal, versions ignorées…)
+│     ├─ cache\                update.json, payloads téléchargés
+│     ├─ logs\                 un journal par opération : 2026-11-24T10-00-00_update.log
+│     ├─ transaction.json      journal de l'opération en cours (présent seulement pendant une opération)
+│     └─ lock                  verrou d'opération
+└─ engine\                     (réservé) moteurs téléchargés pour remise à niveau
+```
+
+À côté du dossier d'installation (même volume, pour que les déplacements soient instantanés) :
+
+```
+<install_dir>.cy-previous\     version précédente après une mise à jour (rollback), avec _receipt.json
+<install_dir>.cy-staging\      extraction en cours (temporaire)
+<install_dir>.cy-backup\       fichiers remplacés pendant une transaction (temporaire)
+<install_dir>.cy-rollback\     version écartée pendant un rollback (temporaire)
+```
+
+**Lister les apps installées = lister `{cyi_state}\apps\*\receipt.json`.** C'est ce que fait
+`cyinstall list`, et ce que CyHub peut lire.
+
+### Reçu `receipt.json`
+
+```json
+{
+  "schema_version": 1,
+  "app_id": "mrmybal.monapp",
+  "name": "MonApp",
+  "version": "1.4.0",
+  "channel": "stable",
+  "scope": "user",
+  "arch": "x64",
+  "install_dir": "C:/Users/me/AppData/Local/Programs/MonApp",
+  "source": { "github": "MrMybal/MonApp" },
+  "installed_at": "2026-10-01T09:12:00Z",
+  "updated_at": "2026-11-24T10:00:00Z",
+  "engine": { "version": "1.0.0", "protocol": 1 },
+  "manifest_sha256": "9f2c…",
+  "publisher_key": "ed25519:…",
+  "options": { "start_with_windows": true, "projects_dir": "D:/Projets/MonApp" },
+  "components": ["core", "examples"],
+  "paths": {
+    "config": "C:/Users/me/AppData/Roaming/CyberAlien/MonApp",
+    "data":   "C:/Users/me/AppData/Local/CyberAlien/MonApp/data",
+    "cache":  "C:/Users/me/AppData/Local/CyberAlien/MonApp/cache",
+    "logs":   "C:/Users/me/AppData/Local/CyberAlien/MonApp/logs",
+    "extra":  [ { "path": "D:/Projets/MonApp", "category": "user_files" } ]
+  },
+  "files": [
+    { "path": "MonApp.exe", "sha256": "…", "size": 1203344, "component": "core" }
+  ],
+  "integrations": [
+    { "type": "shortcut",       "path": "C:/Users/me/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/MonApp.lnk" },
+    { "type": "registry_key",   "hive": "HKCU", "key": "Software/Microsoft/Windows/CurrentVersion/Uninstall/mrmybal.monapp" },
+    { "type": "file_assoc",     "extension": ".monapp", "prog_id": "MrMybal.MonApp.Project" },
+    { "type": "path_env",       "dir": "C:/Users/me/AppData/Local/Programs/MonApp/bin" }
+  ],
+  "created_dirs": ["D:/Projets/MonApp"],
+  "prerequisites": [
+    { "id": "vcredist-2015-2022", "found_version": "14.42", "installed_by_cyinstaller": false }
+  ],
+  "previous_version": "1.3.2"
+}
+```
+
+- Le reçu ne contient que ce que **le moteur a réellement fait**. La désinstallation défait exactement cette liste,
+  même si le manifeste a changé entre-temps.
+- `publisher_key` est fixée à la première installation (confiance au premier usage) : les mises à jour doivent être
+  signées par cette clé ([09](09-security.md)).
+
+### Verrou
+
+Toute opération qui modifie une app prend `{cyi_state}\apps\<id>\lock` (fichier ouvert en exclusif, contenant pid,
+opération et heure). Une seconde opération échoue immédiatement avec le code `10` (`LOCKED`).
+Un verrou dont le processus n'existe plus est repris automatiquement.
+
+## 3. Installation
+
+```
+ 1. Charger le manifeste        (embarqué dans le setup, ou téléchargé) → valider le schéma
+ 2. Vérifier                    update.json signé, hash du manifeste et du payload
+ 3. Détecter l'existant         reçu présent ? → maintenance / update / rétrogradation
+ 4. Choisir                     scope, dossier, composants, options   (pages UI / console / fichier)
+ 5. Vérifier l'espace disque    installed_size + marge
+ 6. Prérequis                   détection → proposition → installation (élévation si besoin)   → 06
+ 7. Legacy                      si detect → afficher les actions → exécuter
+ 8. Télécharger le payload      (si setup en ligne) → cache → vérifier SHA-256
+ 9. Extraire                    vers <install_dir>.cy-staging\ (même volume) → filtrer composants
+10. Hook pre_install
+11. Basculer                    staging → install_dir (renommage atomique)
+12. Copier le moteur            → <install_dir>\_cyinstall\
+13. Intégrations                raccourcis, registre, associations, PATH, entrée Ajout/Suppression
+14. Écrire                      app-install.json, receipt.json
+15. Hook post_install
+16. Terminer                    proposer de lancer l'app (launch_after_install)
+```
+
+### Transaction et retour arrière
+
+Chaque étape qui modifie le système inscrit son **inverse** dans un journal de transaction en mémoire
+(et sur disque, `{cyi_state}\apps\<id>\transaction.json`, pour reprendre après un plantage).
+Si une étape échoue ou si l'utilisateur annule, les inverses sont exécutés dans l'ordre inverse.
+Au lancement suivant, un `transaction.json` orphelin déclenche ce retour arrière avant toute autre opération.
+
+### Dossier d'installation
+
+- Il doit être vide ou inexistant pour une nouvelle installation, sauf s'il contient une installation de la même app.
+- Interdit : racine d'un disque, `C:\Windows`, `{programfiles}` lui-même, dossier profil, et tout dossier protégé
+  par les règles de [09 §5](09-security.md#5-règles-de-suppression-sûres).
+- En scope `user`, un dossier choisi sous `C:\Program Files` impose le scope `machine`.
+
+## 4. Fermeture des processus
+
+Avant de remplacer ou supprimer des fichiers :
+
+1. Lister les processus dont l'exécutable est dans `install_dir`, plus `processes.extra_names`,
+   plus ceux que le **Restart Manager** signale comme bloquant un fichier concerné.
+2. Selon `close_strategy` :
+   - `ask` : afficher la liste ; l'utilisateur ferme lui-même ou clique « Fermer pour moi » ;
+   - `graceful` : envoyer `WM_CLOSE` aux fenêtres, attendre `graceful_timeout_s` ;
+   - `force` : comme `graceful`, puis terminer les processus restants.
+3. En mode silencieux, `ask` se comporte comme `graceful`. Échec → code `7` (`APP_RUNNING`).
+
+Pour une mise à jour lancée par l'app elle-même, l'app passe `--wait-pid <pid>` et se ferme : le moteur attend
+sa sortie avant l'étape 1 ([08](08-updater.md)).
+
+## 5. Désinstallation
+
+### Ce qui est supprimé selon le mode
+
+| Catégorie | Standard | Clean | Clean + garder préférences | Clean + garder préférences et données |
+|-----------|----------|-------|----------------------------|---------------------------------------|
+| `install` (binaires, `_cyinstall`) | supprimé | supprimé | supprimé | supprimé |
+| intégrations (raccourcis, registre, associations, PATH, Ajout/Suppression) | supprimé | supprimé | supprimé | supprimé |
+| `cache` | supprimé | supprimé | supprimé | supprimé |
+| `logs` | supprimé | supprimé | supprimé | supprimé |
+| `config` | **conservé** | supprimé | **conservé** | **conservé** |
+| `data` | **conservé** | supprimé | supprimé | **conservé** |
+| `user_files` | **conservé** | **conservé**, sauf case cochée explicitement | **conservé** | **conservé** |
+| restes legacy (`legacy.actions` de type `delete_*`) | **conservé** | supprimé | supprimé | supprimé |
+| état local `{cyi_state}\apps\<id>\` | supprimé, sauf `settings.json` | supprimé | supprimé, sauf `settings.json` | supprimé, sauf `settings.json` |
+
+`settings.json` conservé permet de retrouver le canal et les préférences de mise à jour en cas de réinstallation.
+
+Ligne de commande :
+
+```powershell
+cyinstall uninstall --app mrmybal.monapp                          # standard
+cyinstall uninstall --app mrmybal.monapp --clean                  # tout
+cyinstall uninstall --app mrmybal.monapp --clean --keep config    # clean, garde les préférences
+cyinstall uninstall --app mrmybal.monapp --clean --keep config,data
+cyinstall uninstall --app mrmybal.monapp --clean --include user_files   # supprime aussi les fichiers utilisateur
+```
+
+Interface : un écran avec trois choix (« Standard », « Nettoyage complet », « Personnalisé » avec une case par catégorie)
+et la **liste des dossiers concernés avec leur taille**, avant confirmation.
+
+### Déroulé
+
+```
+1. Hook pre_uninstall
+2. Fermer les processus
+3. Se relocaliser              copie du moteur dans {temp}\cyinstall-<aléa>\, relance depuis là
+4. Retirer les intégrations    d'après receipt.integrations, dans l'ordre inverse
+5. Supprimer install_dir       d'après receipt.files, puis dossiers vides ; fichiers inconnus → voir ci-dessous
+6. Supprimer les catégories    selon le mode (règles de suppression sûres)
+7. Supprimer l'état local
+8. Hook post_uninstall
+9. Auto-suppression            le moteur relocalisé lance un processus détaché qui supprime son dossier temporaire après sa sortie
+```
+
+**Fichiers inconnus dans `install_dir`** (créés par l'app ou l'utilisateur, absents du reçu) : en mode standard,
+ils sont conservés et le dossier n'est pas supprimé (message d'information) ; en mode clean, ils sont supprimés.
+
+Les **prérequis ne sont jamais désinstallés** : d'autres logiciels peuvent en dépendre.
+
+## 6. Vérification (`verify`)
+
+Compare `install_dir` au reçu, sans rien modifier :
+
+| Constat | Signification |
+|---------|---------------|
+| `missing` | Fichier du reçu absent. |
+| `modified` | Hash différent (hors `files.mutable`). |
+| `extra` | Fichier présent mais absent du reçu (information seulement). |
+| `integration_missing` | Raccourci, clé de registre ou association disparue. |
+| `prerequisite_missing` | Prérequis requis absent ou trop ancien. |
+
+Résultat : `ok`, ou la liste des constats (JSON avec `--json`). Code de retour `0` si tout est bon, `13` (`VERIFY_FAILED`) sinon.
+
+## 7. Réparation (`repair`)
+
+```
+1. verify
+2. Récupérer le payload de la version EXACTE installée   --payload <zip|URL>, sinon releases/download/v<version>/
+                                                         (une URL est vérifiée avec le SHA-256 enregistré dans le reçu)
+3. Fermer les processus
+4. Restaurer les fichiers missing et modified             chaque fichier extrait doit avoir le hash du reçu,
+                                                         sinon refus (INTEGRITY_FAILED) : mauvaise version de paquet
+5. Recréer les intégrations manquantes                    avec les options du reçu (les autres ne sont pas touchées)
+6. Réinstaller les prérequis manquants                    (phase 4)
+7. Recopier _cyinstall\ (si incomplet ou --full) et app-install.json
+8. Hook post_repair
+```
+
+Tout se fait dans une transaction : un fichier remplacé est d'abord déplacé dans `<install_dir>.cy-backup\`, remis en
+place en cas d'échec, supprimé à la fin.
+
+Options :
+- `--reset-options` : remet les valeurs par défaut (avec `--interactive`, repose les questions) ;
+- `--reset-config` : supprime le dossier `config` (l'app repart de sa configuration par défaut) ;
+- `--full` : réinstalle tous les fichiers, pas seulement ceux en défaut.
+
+*(Prévu, non implémenté)* Si le reçu lui-même est perdu mais que `install_dir\_cyinstall\cyinstaller.json` existe,
+`repair` reconstruira un reçu à partir du manifeste et du payload de la version indiquée dans `app-install.json`.
+
+## 8. Modification (`modify`)
+
+Rejoue les pages d'options et de composants avec les valeurs actuelles, puis applique seulement la différence :
+composants ajoutés ou retirés, intégrations dépendant d'options (raccourci bureau, démarrage, PATH…),
+nouveau `app-install.json`, hook `post_modify`. Les options `"modifiable": false` sont affichées en lecture seule
+(et un changement par `--set`/`--options` est refusé).
+
+- Ajouter un composant demande le paquet de la version installée (`--payload`, ou la release GitHub), vérifié avec le
+  SHA-256 du reçu.
+- Les intégrations sont recalculées avec les nouvelles options : celles qui n'ont plus lieu d'être sont retirées.
+- Tout est réversible : un échec (y compris d'un hook `post_modify` en `on_failure: rollback`) remet les fichiers,
+  raccourcis, clés et valeurs de registre et entrées `PATH` dans leur état précédent (instantanés du registre dans le
+  journal de transaction).
+
+## 9. Intégration Windows
+
+### Entrée Ajout/Suppression de programmes
+
+Clé `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<app.id>` (HKLM en scope `machine`) :
+
+| Valeur | Contenu |
+|--------|---------|
+| `DisplayName` | `{app.name}` |
+| `DisplayVersion` | `{version}` |
+| `Publisher` | `{app.publisher}` |
+| `DisplayIcon` | `{install_dir}\{main_executable},0` |
+| `InstallLocation` | `{install_dir}` |
+| `InstallDate` | `AAAAMMJJ` |
+| `EstimatedSize` | Taille installée en Kio |
+| `URLInfoAbout` | `{app.homepage}` |
+| `UninstallString` | `"{install_dir}\_cyinstall\cyinstall-ui.exe" uninstall --app {app.id}` (fenêtre de désinstallation) |
+| `QuietUninstallString` | `"{install_dir}\_cyinstall\cyinstall.exe" uninstall --app {app.id} --yes --quiet` |
+| `ModifyPath` | `"{install_dir}\_cyinstall\cyinstall-ui.exe" maintenance --app {app.id}` (Modifier / Réparer / Désinstaller) |
+
+Sans `cyinstall-ui.exe` dans `_cyinstall\` (installation faite avec le seul `cyinstall.exe`), `UninstallString` et
+`ModifyPath` utilisent `cyinstall.exe uninstall` et `cyinstall.exe modify --interactive`.
+| `NoModify` | `0` |
+| `NoRepair` | `1` — Windows ne propose « Réparer » que pour les paquets MSI ; la réparation passe par *modify*/`cyinstall repair` |
+| `CyInstaller` | `1` — marqueur : cette entrée est gérée par CyInstaller |
+
+### Notifications au shell
+
+Après un changement d'associations de fichiers : `SHChangeNotify(SHCNE_ASSOCCHANGED)`.
+Après un changement de `PATH` : diffusion de `WM_SETTINGCHANGE` (`"Environment"`).
+
+## 10. Fichier destiné à l'app
+
+`<install_dir>\_cyinstall\app-install.json` : ce que l'app a besoin de savoir, à un emplacement qu'elle trouve
+toujours (à côté de son exe), quel que soit son langage.
+
+```json
+{
+  "schema_version": 1,
+  "app_id": "mrmybal.monapp",
+  "version": "1.4.0",
+  "channel": "stable",
+  "scope": "user",
+  "install_dir": "C:/Users/me/AppData/Local/Programs/MonApp",
+  "paths": { "config": "…", "data": "…", "cache": "…", "logs": "…" },
+  "options": { "start_with_windows": true, "projects_dir": "D:/Projets/MonApp", "server_port": 8080, "theme": "dark" },
+  "components": ["core", "examples"],
+  "updater": "C:/Users/me/AppData/Local/Programs/MonApp/_cyinstall/cyinstall.exe"
+}
+```
+
+L'app lit ce fichier en lecture seule. Elle ne doit jamais le modifier : *modify* et *update* le réécrivent.
+Si l'app permet de changer une option dans ses propres réglages, elle stocke cette valeur dans son dossier `config`
+(qui prime alors sur la valeur d'installation).
+
+## 11. Relocalisation du moteur
+
+Le moteur dans `_cyinstall\` est remplacé par une mise à jour et supprimé par une désinstallation : il ne peut pas
+s'exécuter depuis cet endroit pendant ces opérations. Pour `update`, `repair`, `rollback` et `uninstall` :
+
+1. le moteur se copie dans `{temp}\cyinstall-<aléa>\` ;
+2. il se relance depuis cette copie avec les mêmes arguments plus `--relocated <ancien chemin>` ;
+3. le processus d'origine attend la fin de la copie et transmet son code de retour (et sa sortie JSON) à l'appelant ;
+4. la copie temporaire se supprime à la fin (processus détaché).
+
+Pour l'appelant (app, CyHub, script), c'est transparent : il lance `_cyinstall\cyinstall.exe` et lit sa sortie.
+
+## 12. Scope `machine`
+
+- Dossier par défaut `{programfiles}\{app.name}`, clés HKLM, raccourcis communs, état dans `%ProgramData%\CyInstaller`.
+- Le processus entier tourne élevé (manifeste Windows `requireAdministrator` non utilisé : le moteur se relance via
+  `ShellExecute "runas"` quand il détecte qu'il en a besoin).
+- Les dossiers `config`, `data`, `cache`, `logs` restent **par utilisateur** par défaut. La désinstallation clean ne nettoie
+  que ceux de l'utilisateur qui lance la désinstallation ; les autres profils ne sont pas touchés (limite documentée).
+- Les mises à jour d'une app `machine` demandent l'élévation. À éviter pour les apps qui se mettent à jour souvent.

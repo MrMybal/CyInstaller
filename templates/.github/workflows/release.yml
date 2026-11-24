@@ -1,0 +1,53 @@
+# Release of the application: on a tag vX.Y.Z, build the application, then let CyInstaller make
+# the package, the setups, the signed update.json and the GitHub release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # --- Specific to the application: produce the folder to install in dist/win-x64 -----------
+      # C++ / CMake:
+      #   - run: cmake -S . -B build -A x64 && cmake --build build --config Release
+      #   - run: cmake --install build --config Release --prefix dist/win-x64
+      # .NET:
+      #   - uses: actions/setup-dotnet@v4
+      #   - run: dotnet publish src/MonApp -c Release -r win-x64 --self-contained false -o dist/win-x64
+      # Python (PyInstaller):
+      #   - uses: actions/setup-python@v5
+      #   - run: pip install -r requirements.txt pyinstaller && pyinstaller MonApp.spec --distpath dist && mv dist/MonApp dist/win-x64
+      - name: Build
+        shell: pwsh
+        run: ./build.ps1 -Configuration Release -Output dist/win-x64
+      # ---------------------------------------------------------------------------------------------
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-win-x64
+          path: dist/win-x64
+          if-no-files-found: error
+
+  package:
+    needs: build
+    permissions:
+      contents: write
+    uses: MrMybal/CyInstaller/.github/workflows/package.yml@v1
+    with:
+      artifact: app-win-x64
+      cyinstaller_version: "0.1.0"        # engine shipped with the application (pinned)
+      websetup: true
+      # draft: true                       # to review the release before publishing it
+    secrets:
+      CYINSTALLER_SIGNING_KEY: ${{ secrets.CYINSTALLER_SIGNING_KEY }}
+      # Later, with a code signing certificate (PFX in base64):
+      # WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
+      # WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}

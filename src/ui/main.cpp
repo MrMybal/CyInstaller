@@ -1,0 +1,277 @@
+// cyinstall-ui.exe — the graphical interface, and the program inside every setup.
+//
+//   <setup>.exe [--silent [--dir D] [--options F] [--set k=v]... [--install-prereqs] [--log F]]
+//   cyinstall-ui.exe install --manifest M --payload P --version V [--sha256 H] | --repo owner/repo
+//   cyinstall-ui.exe maintenance --app ID          (Modify / Repair / Uninstall)
+//   cyinstall-ui.exe uninstall --app ID
+//   cyinstall-ui.exe update [ui] --app ID [--wait-pid N] [--relaunch] [--relaunch-args A] [--mandatory-blocks]
+//   Common: --lang fr|en, --scope user|machine, --capture-dir D [--choice C] (screenshots for tests)
+
+#include "app.hpp"
+
+#include <cyi/error.hpp>
+#include <cyi/fs_safety.hpp>
+#include <cyi/fs_util.hpp>
+#include <cyi/operations.hpp>
+#include <cyi/platform.hpp>
+#include <cyi/setup_package.hpp>
+#include <cyi/state.hpp>
+#include <cyi/text.hpp>
+#include <cyi/version.hpp>
+
+#include <CLI11.hpp>
+#include "cyui_include.hpp"
+
+#include <objbase.h>
+#include <shellapi.h>
+
+using namespace cyi;
+using namespace cyi::ui;
+using json = nlohmann::json;
+
+namespace {
+
+json collect_options(const std::string& file, const std::vector<std::string>& sets)
+{
+    json values = json::object();
+    if (!file.empty()) {
+        const json doc = read_json_file(path_from_utf8(file));
+        values         = doc.contains("options") ? doc["options"] : doc;
+    }
+    for (const auto& s : sets) {
+        const size_t eq = s.find('=');
+        if (eq == std::string::npos) throw Error(ExitCode::InvalidArgs, "--set expects key=value");
+        const std::string k = s.substr(0, eq), t = s.substr(eq + 1);
+        if (t == "true" || t == "false") values[k] = t == "true";
+        else {
+            try {
+                size_t used = 0;
+                long long n = std::stoll(t, &used);
+                values[k] = used == t.size() ? json(n) : json(t);
+            } catch (...) {
+                values[k] = t;
+            }
+        }
+    }
+    return values.empty() ? json() : values;
+}
+
+// Maintenance and update replace or delete the engine copy this program may run from.
+bool relocate_if_inside(const fs::path& install_dir, const std::wstring& extra_args)
+{
+    const fs::path self = current_executable();
+    if (!path_is_within(self, install_dir)) return false;
+    const fs::path dir = create_unique_directory(fs::temp_directory_path(), L"cyinstall-");
+    for (const wchar_t* name : {L"cyinstall-ui.exe", L"cyinstall.exe"}) {
+        std::error_code ec;
+        if (fs::exists(self.parent_path() / name, ec)) fs::copy_file(self.parent_path() / name, dir / name, ec);
+    }
+    launch_detached(dir / L"cyinstall-ui.exe", current_arguments() + extra_args + L" --relocated " + quote_argument(dir.wstring()), dir);
+    return true;
+}
+
+int message(const std::wstring& text, UINT icon)
+{
+    MessageBoxW(nullptr, text.c_str(), L"CyInstaller", MB_OK | icon);
+    return 2;
+}
+
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
+{
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+
+    int     argc  = 0;
+    LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    std::vector<std::string> args;
+    for (int i = 0; i < argc; ++i) args.push_back(narrow(wargv[i]));
+    LocalFree(wargv);
+    std::vector<const char*> argv;
+    for (const auto& a : args) argv.push_back(a.c_str());
+
+    LaunchConfig cfg;
+    std::string  scope, relocated, capture_dir, log_file, dir, options_file, sha;
+    std::vector<std::string> sets;
+    bool silent = false, install_prereqs = false, install_optional = false;
+
+    CLI::App app{"CyInstaller", "cyinstall-ui"};
+    app.allow_windows_style_options(false);
+    app.fallthrough();
+    app.add_option("--lang", cfg.lang);
+    app.add_option("--scope", scope);
+    app.add_option("--relocated", relocated);
+    app.add_option("--capture-dir", capture_dir);
+    app.add_option("--choice", cfg.choice);
+    app.add_flag("--silent", silent);
+    app.add_option("--log", log_file);
+    app.add_option("--dir", dir);
+    app.add_option("--options", options_file);
+    app.add_option("--set", sets);
+    app.add_flag("--install-prereqs", install_prereqs);
+    app.add_flag("--install-optional-prereqs", install_optional);
+
+    auto* install = app.add_subcommand("install");
+    install->add_option("--manifest", cfg.manifest_file);
+    install->add_option("--payload", cfg.payload);
+    install->add_option("--version", cfg.version);
+    install->add_option("--sha256", sha);
+    install->add_option("--repo", cfg.repo);
+    install->add_option("--channel", cfg.channel);
+    auto* maintenance = app.add_subcommand("maintenance");
+    maintenance->add_option("--app", cfg.app_id);
+    auto* uninstall = app.add_subcommand("uninstall");
+    uninstall->add_option("--app", cfg.app_id);
+    // The elevated prerequisite plan (docs/06 §4) is run by the program that wrote it: in a
+    // setup, that is this one.
+    std::string plan_file, plan_result;
+    auto*       elevated = app.add_subcommand("prereq-elevated");
+    elevated->add_option("--plan", plan_file)->required();
+    elevated->add_option("--result", plan_result)->required();
+    auto* update = app.add_subcommand("update");
+    std::string ui_word;
+    update->add_option("mode", ui_word);   // "update ui": the window (the only mode here)
+    update->add_option("--app", cfg.app_id);
+    update->add_option("--wait-pid", cfg.wait_pid);
+    update->add_flag("--relaunch", cfg.relaunch);
+    update->add_option("--relaunch-args", cfg.relaunch_args);
+    update->add_flag("--mandatory-blocks", cfg.mandatory_blocks);
+
+    try {
+        app.parse(static_cast<int>(argv.size()), argv.data());
+    } catch (const CLI::ParseError& e) {
+        return message(widen(std::string("Invalid arguments: ") + e.what()), MB_ICONERROR);
+    }
+
+    if (!scope.empty()) cfg.scope = scope_from_string(scope);
+    if (cfg.lang.empty()) cfg.lang = ui_language();
+    cfg.capture_dir    = capture_dir.empty() ? fs::path() : fs::absolute(path_from_utf8(capture_dir));
+    cfg.relocation_dir = relocated.empty() ? fs::path() : path_from_utf8(relocated);
+    cfg.payload_sha256 = sha;
+    cfg.engine_dir     = current_executable().parent_path();
+
+    fs::path setup_dir;   // extracted setup files, deleted at the end
+    int      code = 0;
+    try {
+        if (*elevated) {
+            TeeEventSink         none;
+            NonInteractivePrompt prompt(true);
+            CancellationToken    cancel;
+            OperationContext     ctx{none, prompt, cancel, true, cfg.lang};
+            return run_prereq_elevated(path_from_utf8(plan_file), path_from_utf8(plan_result), ctx).value("code", 0);
+        }
+        if (*install) {
+            cfg.mode = Mode::Install;
+            if (cfg.repo.empty() && (cfg.manifest_file.empty() || cfg.payload.empty() || cfg.version.empty()))
+                return message(L"install needs --manifest, --payload and --version, or --repo", MB_ICONERROR);
+            if (!cfg.repo.empty() && cfg.manifest_file.empty())
+                return message(L"install --repo needs --manifest (the window shows the application before downloading)", MB_ICONERROR);
+            cfg.manifest_file = fs::absolute(cfg.manifest_file);
+        } else if (*maintenance || *uninstall || *update) {
+            cfg.mode      = *update ? Mode::Update : Mode::Maintenance;
+            cfg.preselect = *uninstall ? Action::Uninstall : Action::None;
+            bool inferred = false;
+            if (cfg.app_id.empty()) {   // run from an application's _cyinstall folder
+                const auto id = app_id_of_engine(current_executable());
+                if (!id) return message(L"--app <id> is required", MB_ICONERROR);
+                cfg.app_id = *id;
+                inferred   = true;
+            }
+            if (auto r = find_installed(cfg.app_id, cfg.scope);
+                r && relocated.empty() && relocate_if_inside(r->install_dir, inferred ? L" --app " + quote_argument(widen(cfg.app_id)) : L""))
+                return 0;   // the relocated copy takes over
+        } else if (auto info = embedded_setup_info()) {
+            // This program is a setup.
+            setup_dir           = create_unique_directory(fs::temp_directory_path(), L"cyinstall-setup-");
+            EmbeddedSetup setup = extract_embedded_setup(setup_dir);
+            cfg.manifest_file   = setup.manifest;
+            cfg.version         = info->value("version", "");
+            cfg.engine_dir      = setup.engine_dir;
+            cfg.license_text    = setup.license;
+            if (info->value("online", false)) {
+                cfg.repo    = info->value("repo", "");
+                cfg.channel = info->value("channel", "stable");
+            } else {
+                cfg.payload        = path_to_utf8(setup.payload);
+                cfg.payload_sha256 = info->value("payload_sha256", "");
+            }
+            cfg.app_id = info->value("app_id", "");
+            cfg.setup  = std::move(setup);
+            cfg.mode   = find_installed(cfg.app_id, cfg.scope) ? Mode::Maintenance : Mode::Install;
+
+            if (silent) {   // no window at all
+                if (cfg.mode != Mode::Install) {
+                    code = static_cast<int>(ExitCode::AlreadyInstalled);
+                } else {
+                    InstallRequest r;
+                    if (!cfg.repo.empty()) {
+                        r.repo    = cfg.repo;
+                        r.channel = cfg.channel;
+                    } else {
+                        r.manifest_file  = cfg.manifest_file;
+                        r.payload        = cfg.payload;
+                        r.payload_sha256 = cfg.payload_sha256;
+                        r.version        = cfg.version;
+                    }
+                    r.scope                    = cfg.scope;
+                    if (!dir.empty()) r.install_dir = path_from_utf8(dir);
+                    r.options                  = collect_options(options_file, sets);
+                    r.engine_dir               = cfg.engine_dir;
+                    r.install_prereqs          = install_prereqs;
+                    r.install_optional_prereqs = install_optional;
+                    TeeEventSink                   tee;
+                    std::unique_ptr<FileEventSink> file;
+                    if (!log_file.empty()) {
+                        file = std::make_unique<FileEventSink>(path_from_utf8(log_file).wstring());
+                        tee.add(file.get());
+                    }
+                    NonInteractivePrompt prompt(true);
+                    CancellationToken    cancel;
+                    OperationContext     ctx{tee, prompt, cancel, true, cfg.lang};
+                    try {
+                        code = run_install(r, ctx).value("code", 0);
+                    } catch (const Error& e) {
+                        tee.log(LogLevel::Error, e.what());
+                        code = static_cast<int>(e.code());
+                    }
+                }
+                std::vector<std::string> errors;
+                remove_tree(setup_dir, errors);
+                return code;
+            }
+        } else {
+            return message(L"CyInstaller " + widen(kEngineVersion) +
+                               L"\n\nThis is the installation interface. Run a setup, or use cyinstall.exe on the command line.",
+                           MB_ICONINFORMATION);
+        }
+    } catch (const std::exception& e) {
+        return message(widen(e.what()), MB_ICONERROR);
+    }
+
+    register_translations();
+    Host        host;
+    HostOptions ho;
+    ho.title  = L"CyInstaller";
+    ho.hidden = !cfg.capture_dir.empty();
+    if (!host.create(ho)) return message(L"Cannot create the window (DirectX 11).", MB_ICONERROR);
+    cyui::setLocale(cfg.lang.c_str());
+    if (!cfg.capture_dir.empty()) fs::create_directories(cfg.capture_dir);
+
+    {
+        App ui(cfg, host);
+        while (!ui.done() && host.begin_frame()) {
+            ui.frame();
+            host.end_frame();
+        }
+        code = ui.exit_code();
+    }
+    host.destroy();
+
+    if (!setup_dir.empty()) {
+        std::vector<std::string> errors;
+        remove_tree(setup_dir, errors);
+    }
+    if (!cfg.relocation_dir.empty()) schedule_delayed_delete({{cfg.relocation_dir, true}});
+    CoUninitialize();
+    return code;
+}

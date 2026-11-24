@@ -1,0 +1,69 @@
+add_executable(cyinstall_tests
+    main.cpp
+    test_version.cpp
+    test_manifest.cpp
+    test_options.cpp
+    test_archive.cpp
+    test_fs_safety.cpp
+    test_state.cpp
+    test_phase2.cpp
+    test_phase3.cpp
+    test_phase4.cpp
+)
+target_link_libraries(cyinstall_tests PRIVATE cyinstall_core cyi_doctest cyi_miniz)
+# Internal headers of the engine (detail:: helpers).
+target_include_directories(cyinstall_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/core/src")
+target_compile_definitions(cyinstall_tests PRIVATE
+    CYI_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+cyi_apply_compile_options(cyinstall_tests)
+
+add_test(NAME unit COMMAND cyinstall_tests)
+
+# End-to-end test: installs and uninstalls a sample application in a sandbox.
+add_executable(cyi_sample_app sample_app/main.cpp)
+cyi_apply_compile_options(cyi_sample_app)
+
+# An application using the C++ client header, for the phase 6 test.
+add_executable(cyi_client_app client_app/main.cpp)
+target_include_directories(cyi_client_app PRIVATE "${PROJECT_SOURCE_DIR}/client")
+target_link_libraries(cyi_client_app PRIVATE shell32)
+cyi_apply_compile_options(cyi_client_app)
+
+add_test(NAME e2e
+    COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run.ps1"
+            -Cli "$<TARGET_FILE:cyinstall>" -SampleApp "$<TARGET_FILE:cyi_sample_app>"
+            -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/e2e")
+
+add_test(NAME e2e_phase2
+    COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_SOURCE_DIR}/e2e/phase2.ps1"
+            -Cli "$<TARGET_FILE:cyinstall>" -SampleApp "$<TARGET_FILE:cyi_sample_app>"
+            -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/e2e_phase2")
+
+add_test(NAME e2e_phase3
+    COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_SOURCE_DIR}/e2e/phase3.ps1"
+            -Cli "$<TARGET_FILE:cyinstall>" -SampleApp "$<TARGET_FILE:cyi_sample_app>"
+            -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/e2e_phase3")
+
+add_test(NAME e2e_phase4
+    COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_SOURCE_DIR}/e2e/phase4.ps1"
+            -Cli "$<TARGET_FILE:cyinstall>" -SampleApp "$<TARGET_FILE:cyi_sample_app>"
+            -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/e2e_phase4")
+
+set(_cyi_serial_tests e2e e2e_phase2 e2e_phase3 e2e_phase4)
+if(CYI_BUILD_UI)
+    # Publication: `cyinstall release` (needs cyinstall-ui.exe for the setups), then the client header.
+    add_test(NAME e2e_phase6
+        COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_SOURCE_DIR}/e2e/phase6.ps1"
+                -Cli "$<TARGET_FILE:cyinstall>" -ClientApp "$<TARGET_FILE:cyi_client_app>"
+                -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/e2e_phase6")
+    list(APPEND _cyi_serial_tests e2e_phase6)
+    # Interface: builds setups with `cyinstall pack` and goes through every page (screenshots in the work folder).
+    add_test(NAME ui
+        COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_SOURCE_DIR}/ui/capture.ps1"
+                -Cli "$<TARGET_FILE:cyinstall>" -SampleApp "$<TARGET_FILE:cyi_sample_app>"
+                -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/ui")
+    list(APPEND _cyi_serial_tests ui)
+endif()
+
+# The e2e tests share the sandbox registry key: never run them in parallel.
+set_tests_properties(${_cyi_serial_tests} PROPERTIES RUN_SERIAL TRUE)

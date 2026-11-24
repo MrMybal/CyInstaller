@@ -1,0 +1,81 @@
+# 11 — Feuille de route
+
+## 1. Phases
+
+| Phase | Contenu | Résultat vérifiable |
+|-------|---------|---------------------|
+| **0. Spécification** | Ces documents, validés. Schémas JSON. | Spec relue et figée en v1.0. |
+| **1. Moteur de base (CLI)** ✅ | Projet CMake, manifeste (lecture, variables, validation), WinHTTP, SHA-256, zip sécurisé, `install` / `uninstall` (standard et clean) depuis un payload local, reçu, état local, verrou, raccourcis, entrée Ajout/Suppression. | Installer et désinstaller une app de test en ligne de commande, sans aucun reste. **Fait** : test `e2e` (bac à sable `CYI_SANDBOX`). |
+| **2. Maintenance** ✅ | `verify`, `repair`, `modify`, options (`--interactive`, `--options`, `--export-defaults`), composants, hooks, legacy, intégrations complètes (associations, protocoles, PATH, registre), transaction et reprise après plantage. | Casser une installation à la main puis la réparer. **Fait** : test `e2e_phase2`. |
+| **3. Mises à jour** ✅ | Téléchargement depuis GitHub, `update.json`, signature ed25519 (`keygen`, `sign`), `check` / `update` / `rollback`, relocalisation, `--wait-pid`, `--relaunch`, protocole JSON complet. | Une app de test se met à jour seule de 1.0.0 à 1.1.0 puis revient en arrière. **Fait** : test `e2e_phase3` (releases signées dans un dossier local). `release-manifest` a été avancé depuis la phase 6. |
+| **4. Prérequis** ✅ | Catalogue, détection, résolveurs, vérification Authenticode, élévation groupée, redémarrage. | Installer une app qui exige le VC++ Redist et .NET sur une VM vierge. **Fait en partie** : test `e2e_phase4` (prérequis de test, plan élevé sans UAC), détection réelle sur cette machine, téléchargement et vérification réels des 8 entrées du catalogue. **Pas fait** : installation réelle d'un runtime Microsoft sur une VM vierge. |
+| **5. Interface CyUI** ✅ | `cyinstall-ui.exe` : assistant (bienvenue, licence, prérequis, dossier, composants, options, résumé, progression, fin), maintenance, désinstallation, fenêtre de mise à jour. `cyinstall pack` (setup hors ligne et en ligne). | Setup double-cliquable de bout en bout. **Fait** : test `ui` (setups construits par `pack`, chaque page parcourue automatiquement et capturée en PNG ; installation, modification, réparation, fenêtre de mise à jour, mise à jour par un setup plus récent, désinstallation, mode silencieux). |
+| **6. Publication** ✅ (sauf la vraie app) | `cyinstall release` (release complète en une commande), workflows `build.yml`, `release.yml` et `package.yml` (réutilisable), modèles dans `templates/`, `schema/cyinstaller.schema.json`, `client/cyinstall_client.hpp`, `--app` déduit du dossier `_cyinstall`. **Migration d'une première app réelle.** | Un tag sur l'app produit une release conforme ; l'app installée se met à jour. **Fait en local** : test `e2e_phase6` (deux releases construites par `cyinstall release`, setup publié installé en silencieux, app C++ qui se met à jour par l'en-tête client et redémarre), `tools/check_schema.py` (workflows et schéma). **Pas fait** : exécution des workflows sur GitHub et migration d'une vraie app (demandent un repo publié). |
+| **7. Linux** | Plateforme Linux (voir §2), backend UI SDL3/OpenGL, libcurl. | |
+| **8. macOS** | Plateforme macOS (voir §2). | |
+| **9. CyHub** | CyHub s'appuie sur le contrat CLI et les reçus. | |
+
+### Limites connues après la phase 6
+
+- **Les releases d'une app sur le vrai GitHub n'ont pas encore été testées** : les tests lisent les releases dans un
+  dossier local (`CYI_RELEASES_DIR`). Le client HTTP lui-même est validé (téléchargements réels des prérequis depuis
+  GitHub et Microsoft, avec redirections) ; le chemin complet sera validé avec la première vraie release.
+- **Les workflows n'ont jamais tourné sur GitHub** : leur YAML et leur cohérence sont vérifiés par
+  `tools/check_schema.py`, et `cyinstall release` (qui fait tout le travail) est testé en local, mais les étapes
+  propres à GitHub (`gh release download/create`, artefacts, permissions, `signtool`) ne le seront qu'au premier tag.
+- Signature Authenticode : seul le mécanisme (`--sign-command`) est testé, avec une commande factice.
+- `package.yml` prend la release la plus récente comme « précédente » : publier un correctif d'une ancienne branche
+  (1.2.5 après 1.3.0) est refusé. Les schémas `update.schema.json` et `options.schema.json` ne sont pas encore écrits.
+- Prérequis : la demande UAC réelle, l'exécution des vrais installeurs Microsoft (à faire sur une VM vierge), le repli
+  `winget` (absent de cette machine) et la reprise après redémarrage (`RunOnce`, non implémentée) ne sont pas testés.
+- Rotation de clé, `--allow-downgrade` et `confirm` (rollback automatique si la nouvelle version ne démarre pas) :
+  prévus, pas implémentés.
+- Interface : les tests la pilotent en mode capture (fenêtre cachée, navigation automatique). Les clics réels, le
+  sélecteur de dossier Windows, la fenêtre UAC et le setup en ligne (`websetup`) n'ont pas été essayés à la main.
+- Interface : l'installation « pour tous les utilisateurs » demande de lancer le setup en administrateur (pas de
+  relance élevée automatique avec les réponses déjà saisies).
+- Les messages d'erreur venant du moteur restent en anglais (les textes de l'interface sont en français/anglais).
+- Le scope `machine` exige de lancer `cyinstall.exe` depuis une invite administrateur (pas encore d'auto-élévation).
+- `repair` ne reconstruit pas encore un reçu perdu.
+- Les hooks élevés (`"elevated": true`) ne sont pas couverts par les tests automatiques (ils demandent l'UAC).
+
+## 2. Correspondances prévues pour Linux et macOS
+
+Les concepts du manifeste restent les mêmes ; seule leur réalisation change.
+
+| Concept | Windows | Linux (scope user) | macOS (scope user) |
+|---------|---------|--------------------|--------------------|
+| `{programs}` | `%LOCALAPPDATA%\Programs` | `~/.local/opt` | `~/Applications` |
+| `{appdata}` (config) | `%APPDATA%` | `$XDG_CONFIG_HOME` (`~/.config`) | `~/Library/Application Support` |
+| `{localappdata}` (data) | `%LOCALAPPDATA%` | `$XDG_DATA_HOME` (`~/.local/share`) | `~/Library/Application Support` |
+| cache | `%LOCALAPPDATA%\…\cache` | `$XDG_CACHE_HOME` (`~/.cache`) | `~/Library/Caches` |
+| logs | `%LOCALAPPDATA%\…\logs` | `$XDG_STATE_HOME` (`~/.local/state`) | `~/Library/Logs` |
+| `{cyi_state}` | `%LOCALAPPDATA%\CyInstaller` | `~/.local/share/cyinstaller` | `~/Library/Application Support/CyInstaller` |
+| Raccourci menu | `.lnk` menu Démarrer | fichier `.desktop` dans `~/.local/share/applications` | bundle `.app` dans `~/Applications` |
+| Démarrage auto | dossier Démarrage / clé Run | `~/.config/autostart/*.desktop` | LaunchAgent |
+| Ajout/Suppression | clé Uninstall | (aucun équivalent) — `cyinstall list` / CyHub | (aucun équivalent) |
+| Associations | `HKCU\Software\Classes` | MIME + `.desktop` (`xdg-mime`) | `Info.plist` du bundle |
+| PATH | variable `Path` | lien dans `~/.local/bin` | lien dans `~/.local/bin` |
+| Prérequis | catalogue + winget | `apt` / `dnf` / `pacman` / `zypper` (définitions par gestionnaire) | Homebrew |
+| Élévation | UAC | `pkexec` / `sudo` | `osascript` (administrator privileges) |
+| Signature de code | Authenticode (prévu) | (facultatif : GPG) | Developer ID + notarisation (compte Apple payant requis) |
+| Payload | `.zip` | `.tar.gz` (permissions Unix conservées) | `.zip` de bundle `.app` |
+
+Le manifeste accueillera une section `platforms.linux` et `platforms.macos` (exécutable principal, dépendances par
+gestionnaire de paquets, identifiant de bundle…), définie à la phase concernée.
+
+## 3. Questions ouvertes
+
+À trancher avant ou pendant la phase indiquée.
+
+| # | Question | Proposition | Phase |
+|---|----------|-------------|-------|
+| 1 | Nom des exécutables : `cyinstall.exe` / `cyinstall-ui.exe` ? | Garder ces noms. | 0 |
+| 2 | Langue de la documentation et des messages par défaut. | Documentation en français ; messages du moteur en anglais + français dès la v1 (CyUI gère les deux). | 0 |
+| 3 | Mises à jour **delta** (ne télécharger que les fichiers changés). | Hors v1. Le reçu (hash par fichier) le permet : un `files.json` par release suffira à ne télécharger que la différence. | après 6 |
+| 4 | Rollback automatique si la nouvelle version ne démarre pas (`confirm`). | Prévu dans le protocole, implémenté après la phase 6. | après 6 |
+| 5 | Plusieurs installations côte à côte de la même app (ex. stable + beta). | Non en v1 : une installation par `app.id` et par scope. | — |
+| 6 | Options de type secret (mot de passe, jeton). | Non en v1 : à gérer par l'app à son premier lancement. | — |
+| 7 | Taille maximale du setup hors ligne (ressource PE). | À mesurer ; au-delà de ~1 Go, ne proposer que le setup en ligne. | 5 |
+| 8 | Format du catalogue CyHub. | Hors périmètre : un JSON listant des `owner/repo` suffit. | 9 |
+| 9 | Télémétrie (nombre d'installations, échecs). | Aucune en v1. Les compteurs de téléchargement des releases GitHub donnent déjà une idée. | — |

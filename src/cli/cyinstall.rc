@@ -1,0 +1,35 @@
+#include <winver.h>
+
+#define CYI_STR2(x) #x
+#define CYI_STR(x) CYI_STR2(x)
+#define CYI_VERSION_STRING CYI_STR(CYI_VERSION_MAJOR) "." CYI_STR(CYI_VERSION_MINOR) "." CYI_STR(CYI_VERSION_PATCH)
+
+1 24 "cyinstall.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     CYI_VERSION_MAJOR, CYI_VERSION_MINOR, CYI_VERSION_PATCH, 0
+PRODUCTVERSION  CYI_VERSION_MAJOR, CYI_VERSION_MINOR, CYI_VERSION_PATCH, 0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "CyberAlien"
+            VALUE "FileDescription",  "CyInstaller command line"
+            VALUE "FileVersion",      CYI_VERSION_STRING
+            VALUE "InternalName",     "cyinstall"
+            VALUE "OriginalFilename", "cyinstall.exe"
+            VALUE "ProductName",      "CyInstaller"
+            VALUE "ProductVersion",   CYI_VERSION_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

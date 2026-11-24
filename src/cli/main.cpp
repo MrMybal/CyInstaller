@@ -1,0 +1,789 @@
+// cyinstall.exe — CyInstaller command line (docs/07-cli.md).
+
+#include "console_prompt.hpp"
+#include "relocation.hpp"
+
+#include <cyi/context.hpp>
+#include <cyi/error.hpp>
+#include <cyi/events.hpp>
+#include <cyi/fs_util.hpp>
+#include <cyi/manifest.hpp>
+#include <cyi/operations.hpp>
+#include <cyi/platform.hpp>
+#include <cyi/release.hpp>
+#include <cyi/setup_package.hpp>
+#include <cyi/signing.hpp>
+#include <cyi/state.hpp>
+#include <cyi/update.hpp>
+#include <cyi/text.hpp>
+#include <cyi/version.hpp>
+
+#include <CLI11.hpp>
+
+#include <windows.h>
+
+#include <iostream>
+#include <memory>
+
+using namespace cyi;
+using json = nlohmann::json;
+
+namespace {
+
+CancellationToken g_cancel;
+
+BOOL WINAPI on_console_ctrl(DWORD type)
+{
+    if (type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT) {
+        g_cancel.cancel();
+        return TRUE;
+    }
+    return FALSE;
+}
+
+struct GlobalOptions {
+    bool        json_output     = false;
+    bool        quiet           = false;
+    bool        verbose         = false;
+    bool        non_interactive = false;
+    bool        yes             = false;
+    std::string log_file;
+    std::string lang;
+    std::string scope;
+    std::string relocated;   // internal
+    bool        delegated = false;   // internal
+};
+
+std::optional<Scope> parse_scope(const std::string& s)
+{
+    if (s.empty()) return std::nullopt;
+    if (auto sc = scope_from_string(s)) return sc;
+    throw Error(ExitCode::InvalidArgs, "invalid scope \"" + s + "\" (expected user or machine)");
+}
+
+std::set<PathCategory> parse_categories(const std::vector<std::string>& items, const char* option)
+{
+    std::set<PathCategory> out;
+    for (const auto& item : items) {
+        auto c = path_category_from_string(item);
+        if (!c || *c == PathCategory::Install || *c == PathCategory::Cache || *c == PathCategory::Logs)
+            throw Error(ExitCode::InvalidArgs, std::string("invalid value for ") + option + ": " + item +
+                                                   " (expected config, data or user_files)");
+        out.insert(*c);
+    }
+    return out;
+}
+
+// Option values from --options <file> and --set key=value (the latter wins).
+json collect_options(const std::string& file, const std::vector<std::string>& sets)
+{
+    json values = json::object();
+    if (!file.empty()) {
+        const json doc = read_json_file(path_from_utf8(file));
+        values         = doc.contains("options") ? doc["options"] : doc;   // answer file or plain object
+        if (!values.is_object()) throw Error(ExitCode::InvalidArgs, file + ": options must be a JSON object");
+    }
+    for (const auto& s : sets) {
+        const size_t eq = s.find('=');
+        if (eq == std::string::npos || eq == 0) throw Error(ExitCode::InvalidArgs, "--set expects key=value, got \"" + s + "\"");
+        const std::string key = s.substr(0, eq), text = s.substr(eq + 1);
+        json              v;
+        if (text == "true" || text == "false") v = text == "true";
+        else {
+            try {
+                size_t          used = 0;
+                const long long n    = std::stoll(text, &used);
+                v = used == text.size() ? json(n) : json(text);
+            } catch (...) {
+                v = text;
+            }
+        }
+        values[key] = v;
+    }
+    return values.empty() ? json() : values;
+}
+
+std::optional<std::vector<std::string>> component_list(const std::vector<std::string>& items, bool given)
+{
+    if (!given) return std::nullopt;
+    return items;
+}
+
+// Everything a command needs to report its progress and ask questions.
+class Session {
+public:
+    Session(const GlobalOptions& g, bool force_interactive)
+    {
+        if (g.json_output) sink_ = std::make_unique<JsonEventSink>();
+        else sink_ = std::make_unique<TextEventSink>(g.quiet, g.verbose);
+        tee_.add(sink_.get());
+        if (!g.log_file.empty()) {
+            file_ = std::make_unique<FileEventSink>(path_from_utf8(g.log_file).wstring());
+            tee_.add(file_.get());
+        }
+
+        interactive_ = force_interactive ||
+                       (!g.json_output && !g.non_interactive && !g.quiet && cli::stdin_is_console());
+        if (interactive_) prompt_ = std::make_unique<cli::ConsolePrompt>();
+        else prompt_ = std::make_unique<NonInteractivePrompt>(g.yes);
+
+        ctx_ = std::make_unique<OperationContext>(OperationContext{tee_, *prompt_, g_cancel, g.yes,
+                                                                   g.lang.empty() ? ui_language() : g.lang});
+    }
+
+    EventSink&        events() { return tee_; }
+    OperationContext& ctx() { return *ctx_; }
+    bool              interactive() const { return interactive_; }
+
+private:
+    std::unique_ptr<EventSink>        sink_;
+    std::unique_ptr<FileEventSink>    file_;
+    TeeEventSink                      tee_;
+    std::unique_ptr<Prompt>           prompt_;
+    std::unique_ptr<OperationContext> ctx_;
+    bool                              interactive_ = false;
+};
+
+json receipt_summary(const Receipt& r)
+{
+    return {{"app_id", r.app_id},     {"name", r.name},       {"version", r.version},
+            {"scope", to_string(r.scope)}, {"channel", r.channel}, {"install_dir", path_to_utf8(r.install_dir)},
+            {"components", r.components}, {"installed_at", r.installed_at}, {"updated_at", r.updated_at},
+            {"source", {{"github", r.github}}}};
+}
+
+int finish(Session& s, const json& result)
+{
+    s.events().result(result);
+    return result.value("code", 0);
+}
+
+// --- Commands -----------------------------------------------------------------------------------
+
+int cmd_info(Session& s, const GlobalOptions& g, const std::string& app_id)
+{
+    json r = {{"code", 0},
+              {"status", "ok"},
+              {"engine_version", kEngineVersion},
+              {"protocol", kProtocol},
+              {"executable", path_to_utf8(current_executable())},
+              {"elevated", is_elevated()},
+              {"arch", windows_arch()}};
+    if (auto sb = sandbox_root()) r["sandbox"] = path_to_utf8(*sb);
+
+    std::string text = "CyInstaller " + std::string(kEngineVersion) + " (protocol " + std::to_string(kProtocol) + ")";
+    if (r.contains("sandbox")) text += "\nsandbox: " + r["sandbox"].get<std::string>();
+    if (!app_id.empty()) {
+        auto receipt = find_installed(app_id, parse_scope(g.scope));
+        if (!receipt) throw Error(ExitCode::NotInstalled, app_id + " is not installed");
+        r["app"] = receipt_summary(*receipt);
+        text += "\n" + receipt->name + " " + receipt->version + " (" + std::string(to_string(receipt->scope)) +
+                ") in " + narrow(receipt->install_dir.wstring());
+    }
+    r["message"] = text;
+    return finish(s, r);
+}
+
+int cmd_list(Session& s, const GlobalOptions& g)
+{
+    json        apps = json::array();
+    std::string text;
+    for (Scope scope : {Scope::User, Scope::Machine}) {
+        if (auto only = parse_scope(g.scope); only && *only != scope) continue;
+        for (const auto& r : list_receipts(scope)) {
+            apps.push_back(receipt_summary(r));
+            text += r.app_id + "  " + r.version + "  (" + std::string(to_string(r.scope)) + ")  " +
+                    narrow(r.install_dir.wstring()) + "\n";
+        }
+    }
+    if (apps.empty()) text = "No application installed by CyInstaller.";
+    else text.pop_back();
+    return finish(s, {{"code", 0}, {"status", "ok"}, {"apps", apps}, {"message", text}});
+}
+
+int cmd_manifest_validate(Session& s, const std::string& file)
+{
+    const auto result = load_manifest_file(path_from_utf8(file));
+    json       diags  = json::array();
+    for (const auto& d : result.diagnostics) {
+        const bool err = d.severity == Diagnostic::Severity::Error;
+        diags.push_back({{"severity", err ? "error" : "warning"}, {"pointer", d.pointer}, {"message", d.message}});
+        s.events().log(err ? LogLevel::Error : LogLevel::Warn, (d.pointer.empty() ? "/" : d.pointer) + ": " + d.message);
+    }
+    if (!result.ok())
+        return finish(s, {{"code", static_cast<int>(ExitCode::InvalidManifest)},
+                          {"status", "error"},
+                          {"error", exit_code_name(ExitCode::InvalidManifest)},
+                          {"diagnostics", diags},
+                          {"message", "the manifest is invalid"}});
+    return finish(s, {{"code", 0},
+                      {"status", "ok"},
+                      {"app_id", result.manifest->app.id},
+                      {"diagnostics", diags},
+                      {"message", "manifest OK: " + result.manifest->app.id}});
+}
+
+Manifest manifest_for_options(const std::string& manifest_file, const std::string& app_id, const GlobalOptions& g,
+                              Scope& scope)
+{
+    if (!manifest_file.empty()) {
+        auto loaded = load_manifest_file(path_from_utf8(manifest_file));
+        if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest:\n" + loaded.error_summary());
+        scope = parse_scope(g.scope).value_or(loaded.manifest->install.default_scope);
+        return std::move(*loaded.manifest);
+    }
+    auto r = find_installed(app_id, parse_scope(g.scope));
+    if (!r) throw Error(ExitCode::NotInstalled, app_id + " is not installed");
+    scope       = r->scope;
+    auto loaded = load_manifest_file(r->install_dir / kEngineFolder / L"cyinstaller.json");
+    if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "the manifest copy of the installation is invalid");
+    return std::move(*loaded.manifest);
+}
+
+int cmd_options(Session& s, const GlobalOptions& g, const std::string& manifest_file, const std::string& app_id,
+                bool show, bool defaults, bool schema, const std::string& out_file)
+{
+    if (manifest_file.empty() == app_id.empty())
+        throw Error(ExitCode::InvalidArgs, "options needs either --manifest <file> or --app <id>");
+    if (int(show) + int(defaults) + int(schema) != 1)
+        throw Error(ExitCode::InvalidArgs, "choose one of --show, --export-defaults or --schema");
+
+    json document;
+    if (show) {
+        if (app_id.empty()) throw Error(ExitCode::InvalidArgs, "--show needs --app <id>");
+        auto r = find_installed(app_id, parse_scope(g.scope));
+        if (!r) throw Error(ExitCode::NotInstalled, app_id + " is not installed");
+        document = {{"schema_version", 1}, {"app_id", r->app_id}, {"options", r->options}, {"components", r->components}};
+    } else {
+        Scope          scope = Scope::User;
+        const Manifest m     = manifest_for_options(manifest_file, app_id, g, scope);
+        document = defaults ? option_defaults_document(m, scope)
+                            : option_schema_document(m, g.lang.empty() ? ui_language() : g.lang);
+    }
+
+    if (!out_file.empty()) {
+        write_json_atomic(path_from_utf8(out_file), document);
+        return finish(s, {{"code", 0}, {"status", "ok"}, {"file", out_file}, {"message", "written to " + out_file}});
+    }
+    if (g.json_output) {
+        json r       = {{"code", 0}, {"status", "ok"}, {"document", document}};
+        return finish(s, r);
+    }
+    std::cout << document.dump(2) << "\n";
+    return 0;
+}
+
+int report_error(EventSink& events, ExitCode code, const std::string& message)
+{
+    events.result({{"code", static_cast<int>(code)},
+                   {"status", "error"},
+                   {"error", exit_code_name(code)},
+                   {"message", message}});
+    return static_cast<int>(code);
+}
+
+// uninstall and repair replace or delete the engine copy: they run from a temporary copy.
+bool g_app_inferred = false;   // --app was deduced from the _cyinstall folder: give it to the relocated copy
+
+std::optional<int> relocate_if_needed(const GlobalOptions& g, const std::string& app_id, std::optional<Scope> scope)
+{
+    if (!g.relocated.empty()) return std::nullopt;
+    if (auto receipt = find_installed(app_id, scope))
+        return cli::run_relocated_if_needed(receipt->install_dir, g_app_inferred ? L" --app " + quote_argument(widen(app_id)) : L"");
+    return std::nullopt;
+}
+
+} // namespace
+
+int wmain(int argc, wchar_t** wargv)
+{
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCtrlHandler(on_console_ctrl, TRUE);
+
+    std::vector<std::string> args;
+    for (int i = 0; i < argc; ++i) args.push_back(narrow(wargv[i]));
+    std::vector<const char*> argv;
+    for (const auto& a : args) argv.push_back(a.c_str());
+
+    GlobalOptions g;
+    CLI::App      app{"CyInstaller - install, repair and update applications published on GitHub", "cyinstall"};
+    app.set_version_flag("--version,-v", std::string(kEngineVersion));
+    app.require_subcommand(1);
+    app.fallthrough();
+    app.add_flag("--json", g.json_output, "Machine output: one JSON object per line");
+    app.add_flag("--quiet", g.quiet, "No output except errors");
+    app.add_flag("--verbose", g.verbose, "More details");
+    app.add_flag("--non-interactive", g.non_interactive, "Never ask questions");
+    app.add_flag("--yes,-y", g.yes, "Answer yes to confirmations");
+    app.add_option("--log", g.log_file, "Also write a detailed log to this file");
+    app.add_option("--lang", g.lang, "Language for texts (fr, en)");
+    app.add_option("--scope", g.scope, "user or machine");
+    app.add_option("--relocated", g.relocated)->group("");   // internal, docs/05-installer.md §11
+    app.add_flag("--delegated", g.delegated)->group("");      // internal, docs/08-updater.md §4
+
+    // info / list / manifest validate
+    std::string info_app;
+    auto*       info = app.add_subcommand("info", "Engine version, protocol and application state");
+    info->add_option("--app", info_app, "Application id");
+    auto*       list = app.add_subcommand("list", "Applications installed by CyInstaller");
+    std::string manifest_file;
+    auto*       manifest = app.add_subcommand("manifest", "Manifest tools");
+    manifest->require_subcommand(1);
+    auto* validate = manifest->add_subcommand("validate", "Check a cyinstaller.json file");
+    validate->add_option("file", manifest_file, "Path of cyinstaller.json")->required();
+
+    // install
+    InstallRequest           install_req;
+    std::string              install_manifest, install_dir, install_options_file;
+    std::vector<std::string> install_sets, install_components;
+    bool                     install_interactive = false, install_defaults = false;
+    auto* install = app.add_subcommand("install", "Install an application from its GitHub releases or from local files");
+    install->add_option("--repo", install_req.repo, "GitHub repository (owner/repo): install from its releases");
+    install->add_option("--manifest", install_manifest, "cyinstaller.json of the application (with --payload)");
+    install->add_option("--payload", install_req.payload, "Package: local .zip or https:// URL (with --manifest)");
+    install->add_option("--version", install_req.version, "Version to install (x.y.z; with --repo: default latest)");
+    install->add_option("--sha256", install_req.payload_sha256, "Expected SHA-256 of the package");
+    install->add_option("--dir", install_dir, "Installation folder");
+    install->add_option("--channel", install_req.channel, "Update channel (stable, beta)");
+    install->add_option("--options", install_options_file, "JSON file with option values");
+    install->add_option("--set", install_sets, "Option value: key=value (repeatable)");
+    auto* install_comp_opt =
+        install->add_option("--components", install_components, "Components to install (comma separated)")->delimiter(',');
+    install->add_flag("--interactive", install_interactive, "Ask the options in the console");
+    install->add_flag("--all-options", install_req.ask_all, "Also ask the advanced options");
+    install->add_flag("--defaults", install_defaults, "Accept every default value");
+    install->add_flag("--install-prereqs", install_req.install_prereqs, "Install missing required prerequisites");
+    install->add_flag("--install-optional-prereqs", install_req.install_optional_prereqs, "Also install optional prerequisites");
+
+    // uninstall
+    UninstallRequest         uninstall_req;
+    std::vector<std::string> keep, include;
+    auto*                    uninstall = app.add_subcommand("uninstall", "Uninstall an application");
+    uninstall->add_option("--app", uninstall_req.app_id, "Application id (default: the application of this _cyinstall folder)");
+    uninstall->add_flag("--clean", uninstall_req.clean, "Also delete configuration and data");
+    uninstall->add_option("--keep", keep, "With --clean: categories to keep (config, data)")->delimiter(',');
+    uninstall->add_option("--include", include, "Also delete these categories (user_files)")->delimiter(',');
+
+    // verify
+    VerifyRequest verify_req;
+    auto*         verify = app.add_subcommand("verify", "Check an installation without changing anything");
+    verify->add_option("--app", verify_req.app_id, "Application id (default: the application of this _cyinstall folder)");
+
+    // repair
+    RepairRequest repair_req;
+    bool          repair_interactive = false;
+    auto*         repair = app.add_subcommand("repair", "Restore missing or modified files and integrations");
+    repair->add_option("--app", repair_req.app_id, "Application id (default: the application of this _cyinstall folder)");
+    repair->add_option("--payload", repair_req.payload, "Package of the installed version (default: GitHub release)");
+    repair->add_option("--sha256", repair_req.payload_sha256, "Expected SHA-256 of the package");
+    repair->add_flag("--full", repair_req.full, "Reinstall every file");
+    repair->add_flag("--reset-options", repair_req.reset_options, "Go back to the default option values");
+    repair->add_flag("--reset-config", repair_req.reset_config, "Delete the configuration folder");
+    repair->add_flag("--interactive", repair_interactive, "Ask the options in the console");
+    repair->add_flag("--install-prereqs", repair_req.install_prereqs, "Install missing required prerequisites");
+    repair->add_flag("--install-optional-prereqs", repair_req.install_optional_prereqs, "Also install optional prerequisites");
+
+    // modify
+    ModifyRequest            modify_req;
+    std::string              modify_options_file;
+    std::vector<std::string> modify_sets, modify_components;
+    bool                     modify_interactive = false;
+    auto*                    modify = app.add_subcommand("modify", "Change the options or components of an installation");
+    modify->add_option("--app", modify_req.app_id, "Application id (default: the application of this _cyinstall folder)");
+    modify->add_option("--options", modify_options_file, "JSON file with option values");
+    modify->add_option("--set", modify_sets, "Option value: key=value (repeatable)");
+    auto* modify_comp_opt =
+        modify->add_option("--components", modify_components, "New component selection (comma separated)")->delimiter(',');
+    modify->add_option("--payload", modify_req.payload, "Package, needed to add components (default: GitHub release)");
+    modify->add_option("--sha256", modify_req.payload_sha256, "Expected SHA-256 of the package");
+    modify->add_flag("--interactive", modify_interactive, "Ask the options in the console");
+    modify->add_flag("--all-options", modify_req.ask_all, "Also ask the advanced options");
+    modify->add_flag("--install-prereqs", modify_req.install_prereqs, "Install missing required prerequisites");
+    modify->add_flag("--install-optional-prereqs", modify_req.install_optional_prereqs, "Also install optional prerequisites");
+
+    // options
+    std::string options_manifest, options_app, options_out;
+    bool        options_show = false, options_defaults = false, options_schema = false;
+    auto*       options = app.add_subcommand("options", "Option tools: defaults, schema, current values");
+    options->add_option("--manifest", options_manifest, "cyinstaller.json of the application");
+    options->add_option("--app", options_app, "Installed application id");
+    options->add_flag("--show", options_show, "Current values of an installation");
+    options->add_flag("--export-defaults", options_defaults, "Answer file filled with the default values");
+    options->add_flag("--schema", options_schema, "Description of the options (types, choices, conditions)");
+    options->add_option("--out", options_out, "Write to this file instead of the output");
+
+    // check / update / rollback / skip / config
+    CheckRequest check_req;
+    auto*        check = app.add_subcommand("check", "Look for an update (exit code 100: available, 102: ready)");
+    check->add_option("--app", check_req.app_id, "Application id (default: the application of this _cyinstall folder)");
+    check->add_option("--channel", check_req.channel, "stable or beta (default: the configured channel)");
+    check->add_flag("--auto", check_req.auto_mode, "Respect auto_check and the check interval (use the cache otherwise)");
+
+    UpdateRequest update_req;
+    bool          update_apply = false;
+    auto*         update = app.add_subcommand("update", "Download and install an update");
+    update->add_option("--app", update_req.app_id, "Application id (default: the application of this _cyinstall folder)");
+    update->add_option("--version", update_req.version, "Version to install (default: newest of the channel)");
+    update->add_option("--channel", update_req.channel, "stable or beta");
+    update->add_flag("--download-only", update_req.download_only, "Only download and verify (exit code 102)");
+    update->add_flag("--apply", update_apply, "Install what --download-only prepared (downloads it if needed)");
+    update->add_option("--wait-pid", update_req.wait_pid, "Wait for this process (the application) to exit first");
+    update->add_flag("--relaunch", update_req.relaunch, "Start the application again after the update");
+    update->add_option("--relaunch-args", update_req.relaunch_args, "Extra arguments for the restarted application");
+    update->add_flag("--install-prereqs", update_req.install_prereqs, "Install prerequisites the new version needs");
+    update->add_flag("--install-optional-prereqs", update_req.install_optional_prereqs, "Also install optional prerequisites");
+
+    // prerequisites
+    PrereqRequest            prereq_req;
+    std::string              prereq_manifest, prereq_options_file;
+    std::vector<std::string> prereq_sets;
+    auto* prereq = app.add_subcommand("prereq", "Prerequisites: check or install (VC++ runtime, .NET, Git...)");
+    prereq->require_subcommand(1);
+    auto* prereq_check   = prereq->add_subcommand("check", "Show the prerequisites and their state (exit code 8 if one is missing)");
+    auto* prereq_install = prereq->add_subcommand("install", "Install the missing prerequisites");
+    auto* prereq_download = prereq->add_subcommand("download", "Download and verify the installers without running them");
+    prereq_download->add_flag("--all", prereq_req.include_optional, "Also present and optional ones");
+    for (auto* sub : {prereq_check, prereq_install, prereq_download}) {
+        sub->add_option("--app", prereq_req.app_id, "Installed application id");
+        sub->add_option("--manifest", prereq_manifest, "cyinstaller.json (application not installed yet)");
+        sub->add_option("--options", prereq_options_file, "With --manifest: JSON file with option values");
+        sub->add_option("--set", prereq_sets, "With --manifest: option value key=value");
+    }
+    prereq_install->add_flag("--optional", prereq_req.include_optional, "Also install optional prerequisites");
+
+    std::string plan_file, plan_result;
+    auto*       prereq_elevated = app.add_subcommand("prereq-elevated", "(internal) run a verified prerequisite plan");
+    prereq_elevated->group("");
+    prereq_elevated->add_option("--plan", plan_file)->required();
+    prereq_elevated->add_option("--result", plan_result)->required();
+
+    RollbackRequest rollback_req;
+    auto*           rollback = app.add_subcommand("rollback", "Go back to the version kept by the last update");
+    rollback->add_option("--app", rollback_req.app_id, "Application id (default: the application of this _cyinstall folder)");
+
+    std::string skip_app, skip_version;
+    auto*       skip = app.add_subcommand("skip", "Do not offer this version anymore (refused if mandatory)");
+    skip->add_option("--app", skip_app, "Application id (default: the application of this _cyinstall folder)");
+    skip->add_option("--version", skip_version, "Version to skip")->required();
+
+    std::string config_app, config_action, config_key, config_value;
+    auto*       config = app.add_subcommand("config", "Update settings: channel, auto_check, auto_download, skipped_versions");
+    config->add_option("--app", config_app, "Application id (default: the application of this _cyinstall folder)");
+    config->add_option("action", config_action, "get or set")->required()->check(CLI::IsMember({"get", "set"}));
+    config->add_option("key", config_key, "Setting name")->required();
+    config->add_option("value", config_value, "New value (set)");
+
+    // publication tools (CI)
+    std::string keygen_out;
+    auto*       keygen = app.add_subcommand("keygen", "Create an Ed25519 key pair to sign releases");
+    keygen->add_option("--out", keygen_out, "Folder for publisher.key (secret) and publisher.pub")->required();
+
+    std::string sign_file, sign_key;
+    auto*       sign = app.add_subcommand("sign", "Sign a file (writes <file>.sig)");
+    sign->add_option("file", sign_file, "File to sign (update.json)")->required();
+    sign->add_option("--key", sign_key, "Secret key file (default: environment variable CYINSTALLER_SIGNING_KEY)");
+
+    PackRequest pack_req;
+    std::string pack_manifest, pack_payload, pack_out, pack_ui, pack_assets;
+    auto*       pack = app.add_subcommand("pack", "Build a setup executable (offline, or --online)");
+    pack->add_option("--manifest", pack_manifest, "cyinstaller.json")->required();
+    pack->add_option("--payload", pack_payload, "Package to embed (offline setup)");
+    pack->add_option("--version", pack_req.version, "Version of the package")->required();
+    pack->add_option("--out", pack_out, "Setup file to write")->required();
+    pack->add_flag("--online", pack_req.online, "Online setup: downloads the package from the GitHub release");
+    pack->add_option("--channel", pack_req.channel, "Channel of an online setup (default stable)");
+    pack->add_option("--ui", pack_ui, "cyinstall-ui.exe to use (default: next to cyinstall.exe)");
+    pack->add_option("--assets", pack_assets, "Folder of the icon and license (default: the manifest's folder)");
+
+    ReleaseRequest rel_req;
+    std::string    rel_manifest, rel_changelog, rel_app_dir, rel_out, rel_key, rel_hooks, rel_previous, rel_notes;
+    bool           rel_no_websetup = false;
+    auto* release = app.add_subcommand("release", "Build a complete signed release from the built application (CI)");
+    release->add_option("--manifest", rel_manifest, "cyinstaller.json")->required();
+    release->add_option("--changelog", rel_changelog, "CHANGELOG.md")->required();
+    release->add_option("--app-dir", rel_app_dir, "Folder of the built application")->required();
+    release->add_option("--version", rel_req.version, "Version (the tag without its v)")->required();
+    release->add_option("--out", rel_out, "Release folder to create")->required();
+    release->add_option("--platform", rel_req.platform, "Platform (default win-x64)");
+    release->add_option("--key", rel_key, "Secret key file (default: variable CYINSTALLER_SIGNING_KEY)");
+    release->add_option("--hooks", rel_hooks, "Hooks folder (default: hooks next to the manifest)");
+    release->add_flag("--no-websetup", rel_no_websetup, "Do not build the online setup");
+    release->add_option("--sign-command", rel_req.sign_command, "Authenticode command run on every exe, {file} = the exe");
+    release->add_option("--previous", rel_previous, "update.json of the previous release (checks the id and the version)");
+    release->add_option("--notes-file", rel_notes, "Write the release notes (Markdown) to this file");
+    release->add_option("--history", rel_req.history, "Versions kept in the changelog of update.json");
+
+    ReleaseManifestInput rm_in;
+    std::string          rm_manifest, rm_changelog, rm_assets, rm_out;
+    auto* release_manifest = app.add_subcommand("release-manifest", "Generate update.json for a release");
+    release_manifest->add_option("--manifest", rm_manifest, "cyinstaller.json")->required();
+    release_manifest->add_option("--changelog", rm_changelog, "CHANGELOG.md")->required();
+    release_manifest->add_option("--version", rm_in.version, "Version of the release")->required();
+    release_manifest->add_option("--assets", rm_assets, "Folder with the release files")->required();
+    release_manifest->add_option("--out", rm_out, "Output file (default: <assets>/update.json)");
+    release_manifest->add_option("--history", rm_in.history, "Number of versions in the changelog (default 20)");
+
+    try {
+        app.parse(static_cast<int>(argv.size()), argv.data());
+    } catch (const CLI::CallForHelp& e) {
+        return app.exit(e);
+    } catch (const CLI::CallForAllHelp& e) {
+        return app.exit(e);
+    } catch (const CLI::CallForVersion& e) {
+        return app.exit(e);
+    } catch (const CLI::ParseError& e) {
+        app.exit(e);
+        return static_cast<int>(ExitCode::InvalidArgs);
+    }
+
+    const bool force_interactive = install_interactive || repair_interactive || modify_interactive;
+    Session    session(g, force_interactive);
+    try {
+        // Without --app, the application of the _cyinstall folder this engine runs from.
+        const auto default_app = app_id_of_engine(current_executable());
+        for (auto [sub, id] : {std::pair{uninstall, &uninstall_req.app_id}, std::pair{verify, &verify_req.app_id},
+                               std::pair{repair, &repair_req.app_id}, std::pair{modify, &modify_req.app_id},
+                               std::pair{check, &check_req.app_id}, std::pair{update, &update_req.app_id},
+                               std::pair{rollback, &rollback_req.app_id}, std::pair{skip, &skip_app},
+                               std::pair{config, &config_app}}) {
+            if (!sub->parsed() || !id->empty()) continue;
+            if (!default_app) throw Error(ExitCode::InvalidArgs, "--app <id> is required (not running from an installation)");
+            *id            = *default_app;
+            g_app_inferred = true;
+        }
+        if (*info && info_app.empty() && default_app) info_app = *default_app;
+
+        if (*info) return cmd_info(session, g, info_app);
+        if (*list) return cmd_list(session, g);
+        if (*validate) return cmd_manifest_validate(session, manifest_file);
+        if (*options)
+            return cmd_options(session, g, options_manifest, options_app, options_show, options_defaults, options_schema,
+                               options_out);
+
+        if (*install) {
+            if (install_req.repo.empty() == (install_manifest.empty() || install_req.payload.empty()) ||
+                (!install_req.repo.empty() && (!install_manifest.empty() || !install_req.payload.empty())))
+                throw Error(ExitCode::InvalidArgs, "use either --repo <owner/repo>, or --manifest <file> --payload <zip> --version <x.y.z>");
+            if (install_req.repo.empty() && install_req.version.empty())
+                throw Error(ExitCode::InvalidArgs, "--version is required with --manifest and --payload");
+            if (!install_manifest.empty()) install_req.manifest_file = fs::absolute(path_from_utf8(install_manifest));
+            install_req.scope         = parse_scope(g.scope);
+            if (!install_dir.empty()) install_req.install_dir = path_from_utf8(install_dir);
+            install_req.options    = collect_options(install_options_file, install_sets);
+            install_req.components = component_list(install_components, install_comp_opt->count() > 0);
+            // Without --options/--set/--defaults, an interactive console gets the questions.
+            install_req.ask = install_interactive ||
+                              (session.interactive() && !install_defaults && install_req.options.is_null());
+            return finish(session, run_install(install_req, session.ctx()));
+        }
+
+        if (*uninstall) {
+            uninstall_req.scope   = parse_scope(g.scope);
+            uninstall_req.keep    = parse_categories(keep, "--keep");
+            uninstall_req.include = parse_categories(include, "--include");
+            if (!uninstall_req.keep.empty() && !uninstall_req.clean)
+                throw Error(ExitCode::InvalidArgs, "--keep only makes sense with --clean");
+            if (auto code = relocate_if_needed(g, uninstall_req.app_id, uninstall_req.scope)) return *code;
+            if (!g.relocated.empty()) uninstall_req.relocation_dir = path_from_utf8(g.relocated);
+            return finish(session, run_uninstall(uninstall_req, session.ctx()));
+        }
+
+        if (*verify) {
+            verify_req.scope = parse_scope(g.scope);
+            return finish(session, run_verify(verify_req, session.ctx()));
+        }
+
+        if (*repair) {
+            repair_req.scope = parse_scope(g.scope);
+            repair_req.ask   = repair_interactive;
+            if (auto code = relocate_if_needed(g, repair_req.app_id, repair_req.scope)) return *code;
+            int code = 0;
+            try {
+                code = finish(session, run_repair(repair_req, session.ctx()));
+            } catch (...) {
+                if (!g.relocated.empty()) schedule_delayed_delete({{path_from_utf8(g.relocated), true}});
+                throw;
+            }
+            if (!g.relocated.empty()) schedule_delayed_delete({{path_from_utf8(g.relocated), true}});
+            return code;
+        }
+
+        if (*modify) {
+            modify_req.scope      = parse_scope(g.scope);
+            modify_req.options    = collect_options(modify_options_file, modify_sets);
+            modify_req.components = component_list(modify_components, modify_comp_opt->count() > 0);
+            modify_req.ask        = modify_interactive || (session.interactive() && modify_req.options.is_null() &&
+                                                    !modify_req.components);
+            return finish(session, run_modify(modify_req, session.ctx()));
+        }
+
+        if (*check) {
+            check_req.scope = parse_scope(g.scope);
+            return finish(session, run_check(check_req, session.ctx()));
+        }
+
+        if (*update) {
+            update_req.scope      = parse_scope(g.scope);
+            update_req.apply_only = update_apply;
+            update_req.delegated  = g.delegated;
+            if (update_req.download_only && update_apply)
+                throw Error(ExitCode::InvalidArgs, "--download-only and --apply cannot be combined");
+            // Installing replaces the engine copy: run from a temporary copy.
+            if (!update_req.download_only)
+                if (auto code = relocate_if_needed(g, update_req.app_id, update_req.scope)) return *code;
+            json result;
+            try {
+                result = run_update(update_req, session.ctx());
+            } catch (...) {
+                if (!g.relocated.empty()) schedule_delayed_delete({{path_from_utf8(g.relocated), true}});
+                throw;
+            }
+            if (!g.relocated.empty()) schedule_delayed_delete({{path_from_utf8(g.relocated), true}});
+            if (result.contains("delegated_exit_code")) return result["delegated_exit_code"].get<int>();
+            return finish(session, result);
+        }
+
+        if (*rollback) {
+            rollback_req.scope = parse_scope(g.scope);
+            if (auto code = relocate_if_needed(g, rollback_req.app_id, rollback_req.scope)) return *code;
+            int code = 0;
+            try {
+                code = finish(session, run_rollback(rollback_req, session.ctx()));
+            } catch (...) {
+                if (!g.relocated.empty()) schedule_delayed_delete({{path_from_utf8(g.relocated), true}});
+                throw;
+            }
+            if (!g.relocated.empty()) schedule_delayed_delete({{path_from_utf8(g.relocated), true}});
+            return code;
+        }
+
+        if (*skip) return finish(session, run_skip(skip_app, parse_scope(g.scope), skip_version));
+
+        if (*prereq_check || *prereq_install || *prereq_download) {
+            prereq_req.download_only = prereq_download->parsed();
+            if (prereq_req.app_id.empty() == prereq_manifest.empty())
+                throw Error(ExitCode::InvalidArgs, "prereq needs either --app <id> or --manifest <file>");
+            if (!prereq_manifest.empty()) prereq_req.manifest_file = fs::absolute(path_from_utf8(prereq_manifest));
+            prereq_req.scope   = parse_scope(g.scope);
+            prereq_req.options = collect_options(prereq_options_file, prereq_sets);
+            prereq_req.install = prereq_install->parsed();
+            return finish(session, run_prereq(prereq_req, session.ctx()));
+        }
+
+        if (*prereq_elevated)
+            return finish(session, run_prereq_elevated(path_from_utf8(plan_file), path_from_utf8(plan_result), session.ctx()));
+
+        if (*config) {
+            if (config_action == "set" && config->count("value") == 0 && config_key != "skipped_versions")
+                throw Error(ExitCode::InvalidArgs, "config set needs a value");
+            std::optional<std::string> value;
+            if (config_action == "set") value = config_value;
+            return finish(session, run_config(config_app, parse_scope(g.scope), config_key, value));
+        }
+
+        if (*keygen) {
+            const fs::path dir = path_from_utf8(keygen_out);
+            for (const wchar_t* name : {L"publisher.key", L"publisher.pub"})
+                if (fs::exists(dir / name))
+                    throw Error(ExitCode::InvalidArgs, path_to_utf8(dir / name) + " already exists: not overwritten");
+            const KeyPair kp = generate_key_pair();
+            fs::create_directories(dir);
+            write_text_atomic(dir / L"publisher.key", kp.secret_key + "\n");
+            write_text_atomic(dir / L"publisher.pub", kp.public_key + "\n");
+            return finish(session, {{"code", 0},
+                                    {"status", "ok"},
+                                    {"public_key", kp.public_key},
+                                    {"secret_key_file", path_to_utf8(dir / L"publisher.key")},
+                                    {"message", "public key (put it in signing.publisher_key): " + kp.public_key +
+                                                    "\nsecret key written to " + path_to_utf8(dir / L"publisher.key") +
+                                                    " - store it as the CYINSTALLER_SIGNING_KEY secret, never commit it"}});
+        }
+
+        if (*sign) {
+            std::string secret;
+            if (!sign_key.empty()) {
+                const auto bytes = read_file_bytes(path_from_utf8(sign_key));
+                secret           = std::string(bytes.begin(), bytes.end());
+            } else {
+                wchar_t* value = nullptr;
+                size_t   len   = 0;
+                if (_wdupenv_s(&value, &len, L"CYINSTALLER_SIGNING_KEY") == 0 && value) {
+                    secret = narrow(value);
+                    std::free(value);
+                }
+            }
+            if (secret.empty()) throw Error(ExitCode::InvalidArgs, "no secret key: use --key <file> or CYINSTALLER_SIGNING_KEY");
+            const fs::path file = path_from_utf8(sign_file);
+            const auto     data = read_file_bytes(file);
+            fs::path       sig  = file;
+            sig += L".sig";
+            write_text_atomic(sig, sign_data(data, secret) + "\n");
+            return finish(session, {{"code", 0}, {"status", "ok"}, {"signature_file", path_to_utf8(sig)},
+                                    {"public_key", public_key_of(secret)}, {"message", "signed: " + path_to_utf8(sig)}});
+        }
+
+        if (*release) {
+            rel_req.manifest_file  = fs::absolute(path_from_utf8(rel_manifest));
+            rel_req.changelog_file = fs::absolute(path_from_utf8(rel_changelog));
+            rel_req.app_dir        = fs::absolute(path_from_utf8(rel_app_dir));
+            rel_req.out_dir        = fs::absolute(path_from_utf8(rel_out));
+            rel_req.engine_dir     = current_executable().parent_path();
+            rel_req.websetup       = !rel_no_websetup;
+            if (!rel_hooks.empty()) rel_req.hooks_dir = fs::absolute(path_from_utf8(rel_hooks));
+            if (!rel_previous.empty()) rel_req.previous_update = fs::absolute(path_from_utf8(rel_previous));
+            if (!rel_notes.empty()) rel_req.notes_file = fs::absolute(path_from_utf8(rel_notes));
+            if (!rel_key.empty()) {
+                const auto bytes   = read_file_bytes(path_from_utf8(rel_key));
+                rel_req.secret_key = std::string(bytes.begin(), bytes.end());
+            } else {
+                wchar_t* value = nullptr;
+                size_t   len   = 0;
+                if (_wdupenv_s(&value, &len, L"CYINSTALLER_SIGNING_KEY") == 0 && value) {
+                    rel_req.secret_key = narrow(value);
+                    std::free(value);
+                }
+            }
+            while (!rel_req.secret_key.empty() && (rel_req.secret_key.back() == '\n' || rel_req.secret_key.back() == '\r' ||
+                                                   rel_req.secret_key.back() == ' '))
+                rel_req.secret_key.pop_back();
+            json r       = build_release(rel_req, session.events());
+            r["code"]    = 0;
+            r["status"]  = "ok";
+            r["message"] = "release " + r["tag"].get<std::string>() + " written to " + r["out_dir"].get<std::string>();
+            return finish(session, r);
+        }
+
+        if (*pack) {
+            if (pack_req.online == !pack_payload.empty())
+                throw Error(ExitCode::InvalidArgs, "use --payload <zip> for an offline setup, or --online without --payload");
+            pack_req.manifest_file = fs::absolute(path_from_utf8(pack_manifest));
+            if (!pack_payload.empty()) pack_req.payload_file = fs::absolute(path_from_utf8(pack_payload));
+            pack_req.out_file   = fs::absolute(path_from_utf8(pack_out));
+            pack_req.cli_exe    = current_executable();
+            pack_req.ui_exe     = pack_ui.empty() ? current_executable().parent_path() / L"cyinstall-ui.exe"
+                                                  : fs::absolute(path_from_utf8(pack_ui));
+            if (!pack_assets.empty()) pack_req.assets_dir = fs::absolute(path_from_utf8(pack_assets));
+            json r       = pack_setup(pack_req);
+            r["code"]    = 0;
+            r["status"]  = "ok";
+            r["message"] = "setup written: " + r["file"].get<std::string>();
+            return finish(session, r);
+        }
+
+        if (*release_manifest) {
+            rm_in.manifest_file  = path_from_utf8(rm_manifest);
+            rm_in.changelog_file = path_from_utf8(rm_changelog);
+            rm_in.assets_dir     = path_from_utf8(rm_assets);
+            const fs::path out   = rm_out.empty() ? rm_in.assets_dir / L"update.json" : path_from_utf8(rm_out);
+            const json     doc   = build_update_json(rm_in);
+            write_json_atomic(out, doc);
+            return finish(session, {{"code", 0}, {"status", "ok"}, {"file", path_to_utf8(out)}, {"update", doc},
+                                    {"message", "written " + path_to_utf8(out)}});
+        }
+    } catch (const Error& e) {
+        return report_error(session.events(), e.code(), e.what());
+    } catch (const std::exception& e) {
+        return report_error(session.events(), ExitCode::Error, e.what());
+    }
+    return static_cast<int>(ExitCode::InvalidArgs);
+}

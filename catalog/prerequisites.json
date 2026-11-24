@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "prerequisites": [
+    {
+      "id": "vcredist-2015-2022",
+      "name": "Microsoft Visual C++ Redistributable 2015-2022 ({arch})",
+      "homepage": "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist",
+      "platforms": ["win-x64", "win-arm64", "win-x86"],
+      "detect": [
+        { "type": "registry", "key": "HKLM/SOFTWARE/Microsoft/VisualStudio/14.0/VC/Runtimes/{arch}", "value": "Version", "view": "both" }
+      ],
+      "source": { "type": "url", "url": "https://aka.ms/vs/17/release/vc_redist.{arch}.exe" },
+      "verify": { "authenticode_publisher": "Microsoft Corporation" },
+      "install": {
+        "args_silent": ["/install", "/quiet", "/norestart"],
+        "args_interactive": ["/install", "/passive", "/norestart"],
+        "requires_admin": true,
+        "already_installed_codes": [1638],
+        "reboot_codes": [3010, 1641]
+      }
+    },
+    {
+      "id": "dotnet-runtime",
+      "name": ".NET Runtime {channel} ({arch})",
+      "homepage": "https://dotnet.microsoft.com/download/dotnet",
+      "platforms": ["win-x64", "win-arm64", "win-x86"],
+      "detect": [
+        { "type": "registry_names", "key": "HKLM/SOFTWARE/dotnet/Setup/InstalledVersions/{arch}/sharedfx/Microsoft.NETCore.App", "view": "64", "same_major": true }
+      ],
+      "source": { "type": "dotnet_release_metadata", "product": "runtime", "channel": "{channel}" },
+      "verify": { "sha512_from_source": true, "authenticode_publisher": [".NET", "Microsoft Corporation"] },
+      "install": { "args_silent": ["/install", "/quiet", "/norestart"], "args_interactive": ["/install", "/passive", "/norestart"],
+                   "requires_admin": true, "reboot_codes": [3010, 1641] }
+    },
+    {
+      "id": "dotnet-desktop-runtime",
+      "name": ".NET Desktop Runtime {channel} ({arch})",
+      "homepage": "https://dotnet.microsoft.com/download/dotnet",
+      "platforms": ["win-x64", "win-arm64", "win-x86"],
+      "detect": [
+        { "type": "registry_names", "key": "HKLM/SOFTWARE/dotnet/Setup/InstalledVersions/{arch}/sharedfx/Microsoft.WindowsDesktop.App", "view": "64", "same_major": true }
+      ],
+      "source": { "type": "dotnet_release_metadata", "product": "windowsdesktop", "channel": "{channel}" },
+      "verify": { "sha512_from_source": true, "authenticode_publisher": [".NET", "Microsoft Corporation"] },
+      "install": { "args_silent": ["/install", "/quiet", "/norestart"], "args_interactive": ["/install", "/passive", "/norestart"],
+                   "requires_admin": true, "reboot_codes": [3010, 1641] }
+    },
+    {
+      "id": "aspnetcore-runtime",
+      "name": "ASP.NET Core Runtime {channel} ({arch})",
+      "homepage": "https://dotnet.microsoft.com/download/dotnet",
+      "platforms": ["win-x64", "win-arm64", "win-x86"],
+      "detect": [
+        { "type": "registry_names", "key": "HKLM/SOFTWARE/dotnet/Setup/InstalledVersions/{arch}/sharedfx/Microsoft.AspNetCore.App", "view": "64", "same_major": true }
+      ],
+      "source": { "type": "dotnet_release_metadata", "product": "aspnetcore-runtime", "channel": "{channel}" },
+      "verify": { "sha512_from_source": true, "authenticode_publisher": [".NET", "Microsoft Corporation"] },
+      "install": { "args_silent": ["/install", "/quiet", "/norestart"], "args_interactive": ["/install", "/passive", "/norestart"],
+                   "requires_admin": true, "reboot_codes": [3010, 1641] }
+    },
+    {
+      "id": "webview2",
+      "name": "Microsoft Edge WebView2 Runtime",
+      "homepage": "https://developer.microsoft.com/microsoft-edge/webview2",
+      "platforms": ["win-x64", "win-arm64", "win-x86"],
+      "detect": [
+        { "type": "registry", "key": "HKLM/SOFTWARE/Microsoft/EdgeUpdate/Clients/{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}", "value": "pv", "view": "both", "ignore_versions": ["0.0.0.0"] },
+        { "type": "registry", "key": "HKCU/Software/Microsoft/EdgeUpdate/Clients/{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}", "value": "pv", "ignore_versions": ["0.0.0.0"] }
+      ],
+      "source": { "type": "url", "url": "https://go.microsoft.com/fwlink/p/?LinkId=2124703", "file_name": "MicrosoftEdgeWebview2Setup.exe" },
+      "verify": { "authenticode_publisher": "Microsoft Corporation" },
+      "install": { "args_silent": ["/silent", "/install"], "args_interactive": ["/install"], "requires_admin": false }
+    },
+    {
+      "id": "git",
+      "name": "Git for Windows",
+      "homepage": "https://gitforwindows.org",
+      "platforms": ["win-x64", "win-arm64"],
+      "detect": [
+        { "type": "registry", "key": "HKLM/SOFTWARE/GitForWindows", "value": "CurrentVersion" },
+        { "type": "command", "command": "git", "args": ["--version"], "version_regex": "git version (\\d+\\.\\d+\\.\\d+)" }
+      ],
+      "source": { "type": "github_release", "repo": "git-for-windows/git", "asset_regex": "^Git-[\\d.]+-64-bit\\.exe$" },
+      "verify": { "sha256_from_source": true, "authenticode_publisher": "Johannes Schindelin" },
+      "install": {
+        "args_silent": ["/VERYSILENT", "/NORESTART", "/NOCANCEL", "/SP-", "/SUPPRESSMSGBOXES"],
+        "requires_admin": true,
+        "timeout_s": 900
+      },
+      "fallback": { "winget_id": "Git.Git", "manual_url": "https://gitforwindows.org" }
+    },
+    {
+      "id": "python",
+      "name": "Python 3.12",
+      "homepage": "https://www.python.org",
+      "platforms": ["win-x64"],
+      "detect": [
+        { "type": "command", "command": "py", "args": ["-3", "--version"], "version_regex": "Python (\\d+\\.\\d+\\.\\d+)" },
+        { "type": "command", "command": "python", "args": ["--version"], "version_regex": "Python (\\d+\\.\\d+\\.\\d+)" }
+      ],
+      "source": { "type": "url", "url": "https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe" },
+      "verify": { "authenticode_publisher": "Python Software Foundation" },
+      "install": {
+        "args_silent": ["/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_launcher=1"],
+        "args_interactive": ["InstallAllUsers=0", "PrependPath=1"],
+        "requires_admin": false,
+        "timeout_s": 900
+      },
+      "fallback": { "winget_id": "Python.Python.3.12", "manual_url": "https://www.python.org/downloads/windows/" }
+    },
+    {
+      "id": "directx-june2010",
+      "name": "DirectX End-User Runtime (June 2010)",
+      "homepage": "https://www.microsoft.com/download/details.aspx?id=35",
+      "platforms": ["win-x64", "win-x86"],
+      "detect": [ { "type": "file", "path": "{system}/d3dx9_43.dll" } ],
+      "source": { "type": "url", "url": "https://download.microsoft.com/download/1/7/1/1718CCC4-6315-4D8E-9543-8E28A4E18C4C/dxwebsetup.exe" },
+      "verify": { "authenticode_publisher": "Microsoft Corporation" },
+      "install": { "args_silent": ["/Q"], "requires_admin": true, "timeout_s": 900 }
+    }
+  ]
+}

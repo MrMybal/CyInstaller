@@ -1,0 +1,296 @@
+#include "cyi/operations.hpp"
+
+#include "cyi/error.hpp"
+#include "cyi/fs_safety.hpp"
+#include "cyi/fs_util.hpp"
+#include "cyi/integration.hpp"
+#include "cyi/state.hpp"
+#include "cyi/transaction.hpp"
+#include "op_common.hpp"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <set>
+
+namespace cyi {
+
+using json = nlohmann::json;
+
+namespace {
+
+struct CategoryTarget {
+    PathCategory category;
+    fs::path     path;
+};
+
+std::vector<CategoryTarget> category_targets(const Receipt& r)
+{
+    std::vector<CategoryTarget> out = {
+        {PathCategory::Cache, r.paths.cache},
+        {PathCategory::Logs, r.paths.logs},
+        {PathCategory::Config, r.paths.config},
+        {PathCategory::Data, r.paths.data},
+    };
+    for (const auto& [p, c] : r.paths.extra) out.push_back({c, p});
+    return out;
+}
+
+// Decides what an uninstallation removes (docs/05-installer.md §5).
+bool should_delete(PathCategory c, const UninstallRequest& req)
+{
+    switch (c) {
+    case PathCategory::Install:
+    case PathCategory::Cache:
+    case PathCategory::Logs:      return true;
+    case PathCategory::Config:
+    case PathCategory::Data:      return req.clean && !req.keep.count(c);
+    case PathCategory::UserFiles: return req.include.count(c) > 0;
+    }
+    return false;
+}
+
+// The deepest protected folder containing `p` (or its volume root): empty parents are removed up to it.
+fs::path nearest_protected(const fs::path& p, const ProtectedFolders& pf)
+{
+    fs::path best = p.root_path();
+    for (const auto* list : {&pf.known, &pf.roots, &pf.system})
+        for (const auto& k : *list)
+            if (path_is_within(p, k) && std::distance(k.begin(), k.end()) > std::distance(best.begin(), best.end()))
+                best = k;
+    return best;
+}
+
+void remove_integrations(const Receipt& r, EventSink& ev)
+{
+    ev.step("integrate", StepStatus::Start, "Removing shortcuts and registration");
+    for (auto it = r.integrations.rbegin(); it != r.integrations.rend(); ++it) {
+        try {
+            remove_integration(*it, ev);
+        } catch (const std::exception& e) {
+            ev.log(LogLevel::Warn, describe_integration(*it) + ": " + e.what());
+        }
+    }
+    ev.step("integrate", StepStatus::Done);
+}
+
+// Removes the files listed in the receipt, then the engine folder and the empty folders left behind.
+// Files that cannot be deleted now (the running engine) are added to `deferred`.
+size_t remove_installed_files(const Receipt& r, const UninstallRequest& req, const ProtectedFolders& pf,
+                              std::vector<DelayedDelete>& deferred, EventSink& ev)
+{
+    ev.step("remove_files", StepStatus::Start, "Removing application files");
+    std::set<fs::path> dirs;
+    for (const auto& f : r.files) {
+        const fs::path p = r.install_dir / path_from_utf8(f.path);
+        if (!path_is_within(p, r.install_dir)) continue;   // never trust a receipt blindly
+        SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL);
+        if (DeleteFileW(p.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND) {
+            for (fs::path d = p.parent_path(); path_is_within(d, r.install_dir) && !path_equals(d, r.install_dir);
+                 d = d.parent_path())
+                dirs.insert(d);
+        } else {
+            ev.log(LogLevel::Warn, "cannot delete " + path_to_utf8(p) + " (in use?)");
+        }
+    }
+
+    // Deepest folders first.
+    std::vector<fs::path> ordered(dirs.begin(), dirs.end());
+    std::sort(ordered.begin(), ordered.end(), [](const fs::path& a, const fs::path& b) {
+        return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
+    });
+    for (const auto& d : ordered) RemoveDirectoryW(d.c_str());
+
+    // Engine folder: the original engine executable may still be running (it waits for its relocated copy).
+    const fs::path           engine = r.install_dir / kEngineFolder;
+    std::vector<std::string> errors;
+    if (!remove_tree(engine, errors)) deferred.push_back({engine, true});
+
+    size_t          leftovers = 0;
+    std::error_code ec;
+    if (fs::exists(r.install_dir, ec)) {
+        for (auto it = fs::recursive_directory_iterator(r.install_dir, ec); it != fs::recursive_directory_iterator();
+             it.increment(ec)) {
+            if (path_is_within(it->path(), engine)) continue;
+            if (!it->is_directory(ec)) ++leftovers;
+        }
+        if (leftovers > 0 && req.clean) {
+            const DeleteDecision d = check_deletable(r.install_dir, pf, r.identity());
+            if (d.allowed) {
+                errors.clear();
+                remove_tree(r.install_dir, errors);
+                for (const auto& e : errors)
+                    if (!path_is_within(path_from_utf8(e.substr(0, e.find(": "))), engine)) ev.log(LogLevel::Warn, e);
+                leftovers = 0;
+            } else {
+                ev.log(LogLevel::Warn, "not deleting " + path_to_utf8(r.install_dir) + ": " + d.reason);
+            }
+        } else if (leftovers > 0) {
+            ev.log(LogLevel::Info, std::to_string(leftovers) + " file(s) not installed by the setup were kept in " +
+                                       narrow(r.install_dir.wstring()));
+        }
+        if (!RemoveDirectoryW(r.install_dir.c_str()) && fs::exists(r.install_dir, ec))
+            deferred.push_back({r.install_dir, false});   // removed later if it becomes empty
+    }
+    ev.step("remove_files", StepStatus::Done);
+    return leftovers;
+}
+
+// post_uninstall runs after the files are gone: its program is copied to a temporary folder first.
+std::optional<HookDef> stage_post_uninstall_hook(const Manifest& m, const Variables& vars, const Receipt& r,
+                                                 fs::path& temp_dir)
+{
+    const HookDef* hook = m.find_hook("post_uninstall");
+    if (!hook) return std::nullopt;
+    HookDef        staged = *hook;
+    const fs::path file   = vars.resolve_path(hook->run);
+    if (path_is_within(file, r.install_dir)) {
+        temp_dir = create_unique_directory(fs::temp_directory_path(), L"cyinstall-hook-");
+        std::error_code ec;
+        fs::copy_file(file, temp_dir / file.filename(), ec);
+        staged.run = path_to_utf8(temp_dir / file.filename());
+    }
+    return staged;
+}
+
+} // namespace
+
+json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
+{
+    std::optional<Receipt> found = find_installed(req.app_id, req.scope);
+    if (!found) throw Error(ExitCode::NotInstalled, req.app_id + " is not installed");
+    const Receipt& r = *found;
+
+    if (r.scope == Scope::Machine && !is_elevated() && !sandbox_root())
+        throw Error(ExitCode::ElevationDenied,
+                    "removing a machine-wide installation needs administrator rights: run from an elevated prompt");
+
+    // Confirmation.
+    if (!ctx.assume_yes) {
+        if (ctx.prompt.interactive()) {
+            std::string q = "Uninstall " + r.name + " " + r.version + (req.clean ? " and delete its data" : "") + "?";
+            if (!ctx.prompt.confirm(q, false)) throw Error(ExitCode::Cancelled, "uninstallation cancelled");
+        } else if (req.clean) {
+            throw Error(ExitCode::InvalidArgs, "a clean uninstallation deletes user data: confirm it with --yes");
+        }
+    }
+
+    std::optional<OperationLock> lock;
+    lock.emplace(r.scope, r.app_id, "uninstall");
+
+    // The state folder is deleted at the end: keep the log in the temporary folder.
+    detail::OperationLog oplog(ctx.events, known_folders(r.scope).temp /
+                                               widen("CyInstaller_" + r.app_id + "_" + detail::log_file_stamp() +
+                                                     "_uninstall.log"));
+    EventSink& ev = oplog.events();
+    ev.start("uninstall", r.app_id);
+    Transaction::recover(r.scope, r.app_id, ev);
+    ev.log(LogLevel::Info, r.name + " " + r.version + " (" + std::string(to_string(r.scope)) + ") in " +
+                               narrow(r.install_dir.wstring()) + (req.clean ? " - clean" : ""));
+
+    // The manifest copy gives the hooks, the process rules and the legacy leftovers.
+    const std::optional<Manifest> m = detail::load_installed_manifest(r);
+    if (!m) ev.log(LogLevel::Warn, "manifest copy not found in the installation: hooks are skipped");
+    std::optional<Variables> vars;
+    if (m) vars = detail::receipt_variables(*m, r);
+    detail::HookContext hc = detail::hook_context(r, "uninstall", ctx);
+    hc.clean               = req.clean;
+
+    if (m) detail::run_hook("pre_uninstall", *m, *vars, hc, r.install_dir, ev);
+    detail::close_running_app(r, m ? m->processes : ProcessesConfig{}, ctx, ev);
+
+    fs::path               hook_temp;
+    std::optional<HookDef> post_hook;
+    if (m) post_hook = stage_post_uninstall_hook(*m, *vars, r, hook_temp);
+
+    const ProtectedFolders     pf = protected_folders(r.scope);
+    std::vector<DelayedDelete> deferred;
+    json                       removed = json::array();
+    json                       kept    = json::array();
+
+    remove_integrations(r, ev);
+    const size_t leftovers = remove_installed_files(r, req, pf, deferred, ev);
+    removed.push_back({{"category", "install"}, {"path", path_to_utf8(r.install_dir)}, {"complete", leftovers == 0}});
+
+    // The previous version kept for rollback.
+    if (const fs::path previous = previous_version_dir(r.install_dir); fs::exists(previous)) {
+        const DeleteDecision d = check_deletable(previous, pf, r.identity());
+        std::vector<std::string> errors;
+        if (d.allowed && !remove_tree(previous, errors)) deferred.push_back({previous, true});
+        if (!d.allowed) ev.log(LogLevel::Warn, "not deleting " + path_to_utf8(previous) + ": " + d.reason);
+    }
+
+    // Application folders.
+    ev.step("remove_data", StepStatus::Start, "Removing application data");
+    std::set<std::string> handled;   // the same folder may be declared twice
+    for (const auto& t : category_targets(r)) {
+        if (t.path.empty() || !handled.insert(to_lower_ascii(path_to_utf8(normalize_path(t.path)))).second) continue;
+        std::error_code ec;
+        if (!fs::exists(t.path, ec)) continue;
+        const json item = {{"category", to_string(t.category)}, {"path", path_to_utf8(t.path)}};
+        if (!should_delete(t.category, req)) {
+            kept.push_back(item);
+            continue;
+        }
+        const DeleteDecision d = check_deletable(t.path, pf, r.identity());
+        if (!d.allowed) {
+            ev.log(LogLevel::Warn, "not deleting " + path_to_utf8(t.path) + ": " + d.reason);
+            kept.push_back(item);
+            continue;
+        }
+        std::vector<std::string> errors;
+        remove_tree(t.path, errors);
+        for (const auto& e : errors) ev.log(LogLevel::Warn, e);
+        remove_empty_dirs_upwards(t.path.parent_path(), nearest_protected(t.path, pf));   // e.g. empty publisher folder
+        removed.push_back(item);
+        ev.log(LogLevel::Debug, "deleted " + path_to_utf8(t.path));
+    }
+    for (const auto& d : r.created_dirs) {
+        std::error_code ec;
+        if (fs::exists(d, ec) && is_directory_empty(d)) RemoveDirectoryW(d.c_str());
+    }
+    if (req.clean && m && !m->legacy.empty()) detail::clean_legacy_leftovers(*m, *vars, pf, r.identity(), ev);
+    ev.step("remove_data", StepStatus::Done);
+
+    if (post_hook) {
+        try {
+            detail::run_hook_def("post_uninstall", *post_hook, *vars, hc, fs::temp_directory_path(), ev);
+        } catch (const Error& e) {
+            ev.log(LogLevel::Warn, e.what());   // nothing left to roll back
+        }
+        if (!hook_temp.empty()) deferred.push_back({hook_temp, true});
+    }
+
+    // Local state: settings.json survives a standard uninstallation (docs/05-installer.md §5).
+    lock.reset();
+    const fs::path  state         = app_state_dir(r.scope, r.app_id);
+    const bool      keep_settings = !req.clean || !req.keep.empty();
+    std::error_code ec;
+    if (fs::exists(state, ec)) {
+        std::vector<std::string> errors;
+        if (keep_settings && fs::exists(state / L"settings.json", ec)) {
+            for (const auto& entry : fs::directory_iterator(state, ec))
+                if (!iequals(entry.path().filename().wstring(), L"settings.json")) remove_tree(entry.path(), errors);
+        } else {
+            remove_tree(state, errors);
+        }
+        for (const auto& e : errors) ev.log(LogLevel::Warn, e);
+    }
+
+    if (!req.relocation_dir.empty()) deferred.push_back({req.relocation_dir, true});
+    schedule_delayed_delete(deferred);
+
+    const std::string message = r.name + " has been uninstalled" +
+                                (kept.empty() ? std::string() : " (" + std::to_string(kept.size()) + " folder(s) kept)");
+    return {{"code", 0},
+            {"status", "ok"},
+            {"app_id", r.app_id},
+            {"version", r.version},
+            {"clean", req.clean},
+            {"removed", removed},
+            {"kept", kept},
+            {"log", path_to_utf8(oplog.path())},
+            {"message", message}};
+}
+
+} // namespace cyi

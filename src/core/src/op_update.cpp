@@ -1,0 +1,866 @@
+// check, update, rollback, skip, config and installation from a release (docs/08-updater.md).
+
+#include "cyi/operations.hpp"
+
+#include "cyi/archive.hpp"
+#include "cyi/error.hpp"
+#include "cyi/fs_safety.hpp"
+#include "cyi/fs_util.hpp"
+#include "cyi/glob.hpp"
+#include "cyi/integration.hpp"
+#include "cyi/options.hpp"
+#include "cyi/prereq.hpp"
+#include "cyi/releases.hpp"
+#include "cyi/sha256.hpp"
+#include "cyi/signing.hpp"
+#include "cyi/state.hpp"
+#include "cyi/transaction.hpp"
+#include "cyi/update.hpp"
+#include "op_common.hpp"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <chrono>
+#include <ctime>
+#include <set>
+
+namespace cyi {
+
+using json = nlohmann::json;
+using detail::sibling;
+
+fs::path previous_version_dir(const fs::path& install_dir) { return sibling(install_dir, L".cy-previous"); }
+
+namespace {
+
+int64_t now_unix() { return static_cast<int64_t>(std::time(nullptr)); }
+
+std::string platform_of(const Receipt& r) { return "win-" + r.arch; }
+
+fs::path cache_dir(const Receipt& r) { return app_state_dir(r.scope, r.app_id) / L"cache"; }
+
+DownloadOptions progress_options(std::string_view step, OperationContext& ctx, EventSink& ev)
+{
+    DownloadOptions o;
+    o.progress = [&ev, &ctx, s = std::string(step)](uint64_t cur, uint64_t total) {
+        ev.progress(s, cur, total);
+        return !ctx.cancel.cancelled();
+    };
+    return o;
+}
+
+// Verifies the signature and the content of a downloaded update.json.
+UpdateManifest verify_update_file(const fs::path& json_file, const fs::path& sig_file, const std::string& public_key,
+                                  const std::string& app_id)
+{
+    if (public_key.empty()) throw Error(ExitCode::IntegrityFailed, "no publisher key: updates cannot be verified");
+    const auto  bytes     = read_file_bytes(json_file);
+    const auto  sig_bytes = read_file_bytes(sig_file);
+    const std::string sig(sig_bytes.begin(), sig_bytes.end());
+    if (!verify_signature(bytes, sig, public_key))
+        throw Error(ExitCode::IntegrityFailed, "update.json signature is invalid: the release was not published by the expected key");
+    json doc;
+    try {
+        doc = json::parse(bytes.begin(), bytes.end());
+    } catch (const json::exception&) {
+        throw Error(ExitCode::InvalidManifest, "update.json is not valid JSON");
+    }
+    UpdateManifest um = UpdateManifest::parse(doc);
+    if (um.app_id != app_id)
+        throw Error(ExitCode::IntegrityFailed, "update.json belongs to another application (" + um.app_id + ")");
+    return um;
+}
+
+struct Fetched {
+    UpdateManifest um;
+    bool           cached  = false;
+    bool           offline = false;
+};
+
+// Downloads and verifies update.json (newest of the channel, or an exact version).
+Fetched fetch_update(ReleaseSource& src, const Receipt& r, const std::string& channel, const std::string& exact_version,
+                     EventSink& ev)
+{
+    const fs::path cache    = cache_dir(r);
+    const fs::path incoming = cache / L"incoming";
+    const std::string tag   = exact_version.empty() ? channel_tag(src, channel, cache) : "v" + exact_version;
+    ev.log(LogLevel::Debug, "checking " + src.describe() + (tag.empty() ? " (latest)" : " " + tag));
+
+    DownloadOptions quiet;
+    src.fetch(tag, "update.json", incoming / L"update.json", quiet);
+    src.fetch(tag, "update.json.sig", incoming / L"update.json.sig", quiet);
+    Fetched f{verify_update_file(incoming / L"update.json", incoming / L"update.json.sig", r.publisher_key, r.app_id)};
+
+    // Verified: becomes the cached copy.
+    for (const wchar_t* name : {L"update.json", L"update.json.sig"}) {
+        const fs::path dst = cache / name;
+        if (!MoveFileExW((incoming / name).c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING))
+            throw Error(ExitCode::Error, "cannot update the cache in " + path_to_utf8(cache));
+    }
+    return f;
+}
+
+std::optional<Fetched> cached_update(const Receipt& r)
+{
+    const fs::path cache = cache_dir(r);
+    std::error_code ec;
+    if (!fs::exists(cache / L"update.json", ec) || !fs::exists(cache / L"update.json.sig", ec)) return std::nullopt;
+    try {
+        Fetched f{verify_update_file(cache / L"update.json", cache / L"update.json.sig", r.publisher_key, r.app_id), true};
+        return f;
+    } catch (const Error&) {
+        return std::nullopt;   // a damaged cache is ignored
+    }
+}
+
+std::string effective_channel(const Receipt& r, const UpdateSettings& s, const std::string& requested)
+{
+    if (!requested.empty()) return requested;
+    if (!s.channel.empty()) return s.channel;
+    return r.channel.empty() ? "stable" : r.channel;
+}
+
+// A downloaded package is marked with "<file>.verified" (its SHA-256) once checked.
+fs::path cached_payload(const Receipt& r, const AssetRef& a) { return cache_dir(r) / widen(a.file); }
+
+bool payload_ready(const Receipt& r, const AssetRef& a)
+{
+    const fs::path file   = cached_payload(r, a);
+    const fs::path marker = sibling(file, L".verified");
+    std::error_code ec;
+    if (!fs::exists(file, ec) || !fs::exists(marker, ec) || fs::file_size(file, ec) != a.size) return false;
+    const auto bytes = read_file_bytes(marker);
+    return iequals(std::string(bytes.begin(), bytes.end()), a.sha256);
+}
+
+// Downloads (or reuses) a verified asset of the release.
+fs::path obtain_asset(ReleaseSource& src, const Receipt& r, const UpdateManifest& um, const AssetRef& a,
+                      std::string_view step, OperationContext& ctx, EventSink& ev)
+{
+    const fs::path file = cached_payload(r, a);
+    if (payload_ready(r, a)) return file;
+    ev.step(step, StepStatus::Start, "Downloading " + a.file);
+    src.fetch("v" + um.version.to_string(), a.file, file, progress_options(step, ctx, ev));
+    ev.step(step, StepStatus::Done);
+    const std::string actual = sha256_file(file);
+    if (!iequals(actual, a.sha256) || fs::file_size(file) != a.size) {
+        std::error_code ec;
+        fs::remove(file, ec);
+        throw Error(ExitCode::IntegrityFailed, "checksum mismatch for " + a.file);
+    }
+    write_text_atomic(sibling(file, L".verified"), a.sha256);
+    return file;
+}
+
+json check_result(const Receipt& r, const UpdateManifest& um, const UpdateSettings& s, const std::string& channel,
+                  bool cached, bool offline)
+{
+    const SemVer installed = *SemVer::parse(r.version);
+    json         base      = {{"app_id", r.app_id},
+                              {"current_version", r.version},
+                              {"latest_version", um.version.to_string()},
+                              {"channel", channel},
+                              {"offline", offline},
+                              {"cached", cached}};
+    if (um.version <= installed) {
+        base["code"]    = 0;
+        base["status"]  = "up_to_date";
+        base["message"] = r.name + " " + r.version + " is up to date";
+        return base;
+    }
+    const UpdateEvaluation e       = evaluate_update(um, installed);
+    const AssetRef*        payload = um.asset(platform_of(r), "payload");
+    const bool             ready   = payload && payload_ready(r, *payload);
+    const bool skipped = !e.mandatory && std::find(s.skipped_versions.begin(), s.skipped_versions.end(),
+                                                   um.version.to_string()) != s.skipped_versions.end();
+    json changelog = json::array();
+    for (const auto& c : e.missed)
+        changelog.push_back({{"version", c.version}, {"date", c.date}, {"severity", c.severity},
+                             {"security", c.security}, {"notes", c.notes}});
+
+    base["severity"]            = e.severity;
+    base["security"]            = e.security;
+    base["mandatory"]           = e.mandatory;
+    base["skipped"]             = skipped;
+    base["download_size"]       = payload ? payload->size : 0;
+    base["downloaded"]          = ready;
+    base["released_at"]         = um.released_at;
+    base["release_url"]         = um.release_url;
+    base["changelog_truncated"] = e.truncated;
+    base["changelog"]           = changelog;
+    if (!payload) base["warning"] = "this release has no package for " + platform_of(r);
+
+    if (skipped) {
+        base["code"]    = 0;
+        base["status"]  = "skipped";
+        base["message"] = r.name + " " + um.version.to_string() + " is available (skipped)";
+    } else if (ready) {
+        base["code"]    = static_cast<int>(ExitCode::UpdateReady);
+        base["status"]  = "update_ready";
+        base["message"] = r.name + " " + um.version.to_string() + " is downloaded and ready to install";
+    } else {
+        base["code"]    = static_cast<int>(ExitCode::UpdateAvailable);
+        base["status"]  = "update_available";
+        base["message"] = r.name + " " + um.version.to_string() + " is available (" + e.severity +
+                          (e.mandatory ? ", mandatory" : "") + ")";
+    }
+    return base;
+}
+
+// Components for the new version: the current selection, plus the default components that did
+// not exist before.
+std::vector<std::string> components_for_update(const Manifest& old_m, const Manifest& new_m, const Receipt& r)
+{
+    std::vector<std::string> wanted = r.components;
+    for (const auto& c : new_m.components)
+        if (c.default_selected && !old_m.find_component(c.id)) wanted.push_back(c.id);
+    return detail::select_components(new_m, wanted, nullptr);
+}
+
+bool is_mutable(const Manifest& a, const Manifest& b, std::string_view path)
+{
+    return glob_match_any(a.mutable_files, path) || glob_match_any(b.mutable_files, path);
+}
+
+// Moves the files of `from_receipt` (and its engine folder) out of `from_dir` into `to_dir`, recording each move.
+void move_installation_files(const Receipt& from_receipt, const fs::path& from_dir, const fs::path& to_dir,
+                             const Manifest& m1, const Manifest& m2, Transaction& tx, std::set<fs::path>& emptied)
+{
+    for (const auto& f : from_receipt.files) {
+        if (is_mutable(m1, m2, f.path)) continue;   // user-modified files stay in place
+        const fs::path src = from_dir / path_from_utf8(f.path);
+        std::error_code ec;
+        if (!fs::exists(src, ec)) continue;
+        const fs::path dst = to_dir / path_from_utf8(f.path);
+        fs::create_directories(dst.parent_path());
+        move_path(src, dst);   // works for a running executable, unlike a deletion
+        tx.undo_move(dst, src);
+        emptied.insert(src.parent_path());
+    }
+    const fs::path engine = from_dir / kEngineFolder;
+    std::error_code ec;
+    if (fs::is_directory(engine, ec)) {
+        for (const auto& e : fs::directory_iterator(engine, ec)) {
+            if (!e.is_regular_file()) continue;
+            const fs::path dst = to_dir / kEngineFolder / e.path().filename();
+            fs::create_directories(dst.parent_path());
+            move_path(e.path(), dst);
+            tx.undo_move(dst, e.path());
+        }
+    }
+}
+
+void remove_emptied_dirs(const std::set<fs::path>& dirs, const fs::path& root)
+{
+    std::vector<fs::path> ordered(dirs.begin(), dirs.end());
+    std::sort(ordered.begin(), ordered.end(), [](const fs::path& a, const fs::path& b) {
+        return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
+    });
+    for (const auto& d : ordered) remove_empty_dirs_upwards(d, root);
+}
+
+// Re-applies integrations for `r` with manifest `m`, keeping the uninstall entry restorable.
+void reintegrate(const Manifest& m, Receipt& r, const std::vector<json>& old_records, Transaction& tx, OperationContext& ctx,
+                 EventSink& ev)
+{
+    const Variables vars = detail::receipt_variables(m, r);
+    ev.step("integrate", StepStatus::Start, "Updating shortcuts and registration");
+    const RegistryLocation uninstall =
+        registry_location(r.scope, "Software/Microsoft/Windows/CurrentVersion/Uninstall/" + r.app_id);
+    if (auto snap = registry_snapshot(uninstall)) tx.undo_restore_registry_key(uninstall.hive, uninstall.key, *snap);
+
+    std::vector<json> records;
+    apply_integrations({m, vars, r.options, r.scope, ctx.lang}, records, tx, ev);
+    records.push_back(detail::register_uninstall_entry(m, r, tx));
+    detail::remove_obsolete_integrations(r, old_records, records, tx, ev);
+    r.integrations = std::move(records);
+    ev.step("integrate", StepStatus::Done);
+}
+
+void relaunch_app(const Manifest& m, const Receipt& r, const std::string& from_version, const std::string& extra_args,
+                  EventSink& ev)
+{
+    const fs::path exe  = r.install_dir / path_from_utf8(m.windows.main_executable);
+    std::wstring   args = L"--cy-updated-from " + quote_argument(widen(from_version));
+    if (!extra_args.empty()) args += L" " + widen(extra_args);
+    try {
+        launch_detached(exe, args, r.install_dir);
+        ev.log(LogLevel::Info, "restarted " + narrow(exe.filename().wstring()));
+    } catch (const std::exception& e) {
+        ev.log(LogLevel::Warn, std::string("cannot restart the application: ") + e.what());
+    }
+}
+
+// Runs the same command with the engine of the release when this one is too old (docs/08 §4).
+json delegate_to_release_engine(ReleaseSource& src, const Receipt& r, const UpdateManifest& um, const UpdateRequest& req,
+                                OperationContext& ctx, EventSink& ev)
+{
+    if (req.delegated)
+        throw Error(ExitCode::ProtocolTooOld, "the release needs engine protocol " + std::to_string(um.engine_min_protocol) +
+                                                  " and the downloaded engine is still too old");
+    const AssetRef* engine = um.asset(platform_of(r), "engine");
+    if (!engine)
+        throw Error(ExitCode::ProtocolTooOld, "the release needs engine protocol " + std::to_string(um.engine_min_protocol) +
+                                                  " but provides no engine");
+    const fs::path zip = obtain_asset(src, r, um, *engine, "download_engine", ctx, ev);
+    const fs::path dir = create_unique_directory(fs::temp_directory_path(), L"cyinstall-engine-");
+    extract_archive(zip, dir, {}, [](const std::string& p) { return iequals(p, "cyinstall.exe") || iequals(p, "cyinstall-ui.exe"); });
+    std::error_code ec;
+    if (!fs::exists(dir / L"cyinstall.exe", ec)) throw Error(ExitCode::IntegrityFailed, "the engine package has no cyinstall.exe");
+
+    ev.log(LogLevel::Info, "running the operation with the engine of the release");
+    const int code = run_and_wait(dir / L"cyinstall.exe", current_arguments() + L" --delegated", dir);
+    std::vector<std::string> errors;   // the delegated engine has exited: nothing is locked anymore
+    if (!remove_tree(dir, errors)) schedule_delayed_delete({{dir, true}});
+    return {{"delegated_exit_code", code}};
+}
+
+json apply_update(ReleaseSource& src, detail::Opened& o, const UpdateManifest& um, const fs::path& payload,
+                  const UpdateRequest& req, OperationContext& ctx, EventSink& ev)
+{
+    Receipt&           r       = o.receipt;
+    const Manifest&    old_m   = o.manifest;
+    const Receipt      old_r   = r;
+    const std::string  old_ver = r.version;
+    const std::string  new_ver = um.version.to_string();
+
+    // Manifest of the new version, verified with update.json.
+    const fs::path manifest_file = cache_dir(r) / widen("cyinstaller-" + new_ver + ".json");
+    src.fetch("v" + new_ver, um.manifest.file, manifest_file, {});
+    if (!iequals(sha256_file(manifest_file), um.manifest.sha256))
+        throw Error(ExitCode::IntegrityFailed, "the manifest of version " + new_ver + " does not match update.json");
+    auto loaded = load_manifest_file(manifest_file);
+    if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest in version " + new_ver + ":\n" + loaded.error_summary());
+    const Manifest new_m = std::move(*loaded.manifest);
+    if (new_m.app.id != r.app_id) throw Error(ExitCode::IntegrityFailed, "the new version declares another application id");
+
+    // Engine shipped with the release, if any.
+    fs::path engine_src = req.engine_dir.empty() ? current_executable().parent_path() : req.engine_dir;
+    fs::path engine_tmp;
+    struct TempGuard {   // the extracted engine is only copied from: delete it whatever happens
+        fs::path& dir;
+        ~TempGuard()
+        {
+            std::vector<std::string> errors;
+            if (!dir.empty() && !remove_tree(dir, errors)) schedule_delayed_delete({{dir, true}});
+        }
+    } engine_guard{engine_tmp};
+    if (const AssetRef* engine = um.asset(platform_of(r), "engine")) {
+        const fs::path zip = obtain_asset(src, r, um, *engine, "download_engine", ctx, ev);
+        engine_tmp         = create_unique_directory(fs::temp_directory_path(), L"cyinstall-engine-");
+        extract_archive(zip, engine_tmp, {}, [](const std::string& p) {
+            return iequals(p, "cyinstall.exe") || iequals(p, "cyinstall-ui.exe");
+        });
+        std::error_code ec;
+        if (fs::exists(engine_tmp / L"cyinstall.exe", ec)) engine_src = engine_tmp;
+    }
+
+    // New receipt (files filled below).
+    Receipt nr          = r;
+    nr.version          = new_ver;
+    nr.previous_version = old_ver;
+    nr.components       = components_for_update(old_m, new_m, r);
+    nr.name             = new_m.app.name;
+    nr.file_name        = new_m.app.file_name;
+    nr.publisher        = new_m.app.publisher;
+    {
+        Receipt tmp  = nr;
+        nr.options   = detail::current_options(new_m, tmp);
+        Variables v  = detail::base_variables(new_m, nr.scope, new_ver, nr.arch);
+        add_option_variables(v, nr.options);
+        v.set_path("install_dir", nr.install_dir);
+        nr.paths.config = v.resolve_path(new_m.paths.config);
+        nr.paths.data   = v.resolve_path(new_m.paths.data);
+        nr.paths.cache  = v.resolve_path(new_m.paths.cache);
+        nr.paths.logs   = v.resolve_path(new_m.paths.logs);
+        nr.paths.extra.clear();
+        v.set_path("paths.config", nr.paths.config);
+        v.set_path("paths.data", nr.paths.data);
+        v.set_path("paths.cache", nr.paths.cache);
+        v.set_path("paths.logs", nr.paths.logs);
+        for (const auto& e : new_m.paths.extra) nr.paths.extra.emplace_back(v.resolve_path(e.path), e.category);
+        if (!path_equals(nr.paths.config, r.paths.config) || !path_equals(nr.paths.data, r.paths.data))
+            ev.log(LogLevel::Warn, "the new version uses other configuration/data folders: existing data is not moved");
+    }
+    nr.files.clear();
+    nr.payload         = {narrow(payload.filename().wstring()), sha256_file(payload), fs::file_size(payload)};
+    nr.manifest_sha256 = um.manifest.sha256;
+    nr.engine_version  = um.engine_version.empty() ? std::string(kEngineVersion) : um.engine_version;
+    nr.engine_protocol = std::max(um.engine_min_protocol, kProtocol);
+    nr.updated_at      = utc_now_iso8601();
+
+    const Variables     old_vars = detail::receipt_variables(old_m, r);
+    const Variables     new_vars = detail::receipt_variables(new_m, nr);
+    detail::HookContext hc       = detail::hook_context(nr, "update", ctx);
+
+    // Prerequisites of the new version (a new runtime, a higher minimum version...).
+    const PrereqOutcome prereqs =
+        ensure_prerequisites(new_m, nr.options, nr.arch, {req.install_prereqs, req.install_optional_prereqs, req.prereqs_decided}, ctx, ev);
+    nr.prerequisites = prereqs.records;
+
+    detail::run_legacy(new_m, new_vars, hc, ctx, ev);
+    detail::close_running_app(r, new_m.processes, ctx, ev);
+    detail::run_hook("pre_update", old_m, old_vars, detail::hook_context(r, "update", ctx), r.install_dir, ev);
+
+    Transaction tx(r.scope, r.app_id, "update");
+    try {
+        const fs::path previous = previous_version_dir(r.install_dir);
+        const fs::path backup   = sibling(r.install_dir, L".cy-backup");
+        tx.backup_and_remove(previous, backup);   // the older rollback point is replaced (restored on failure)
+
+        // Extract the new version.
+        const fs::path staging = sibling(r.install_dir, L".cy-staging");
+        std::vector<std::string> errors;
+        remove_tree(staging, errors);
+        tx.undo_remove_tree(staging);
+        ev.step("extract", StepStatus::Start, "Extracting " + new_m.app.name + " " + new_ver);
+        const auto extracted = extract_archive(
+            payload, staging,
+            [&](uint64_t cur, uint64_t tot) {
+                ev.progress("extract", cur, tot);
+                return !ctx.cancel.cancelled();
+            },
+            [&](const std::string& p) { return detail::file_selected(new_m, p, nr.components); });
+        ev.step("extract", StepStatus::Done);
+        ctx.cancel.throw_if_cancelled();
+
+        // Swap, file by file: the old version goes to <install_dir>.cy-previous.
+        ev.step("apply", StepStatus::Start, "Installing " + new_m.app.name + " " + new_ver);
+        std::set<fs::path> emptied;
+        fs::create_directories(previous);
+        tx.undo_remove_tree(previous);
+        move_installation_files(r, r.install_dir, previous, old_m, new_m, tx, emptied);
+        write_json_atomic(previous / L"_receipt.json", r.to_json());
+
+        for (const auto& f : extracted) {
+            const fs::path target = r.install_dir / path_from_utf8(f.path);
+            std::error_code ec;
+            if (fs::exists(target, ec)) {
+                if (is_mutable(old_m, new_m, f.path)) {   // keep the user's version
+                    nr.files.push_back({f.path, f.sha256, f.size, detail::component_of(new_m, f.path)});
+                    continue;
+                }
+                tx.backup_and_remove(target, backup);   // a file the user put there with the same name
+            }
+            fs::create_directories(target.parent_path());
+            move_path(staging / path_from_utf8(f.path), target);
+            tx.undo_delete_file(target);
+            nr.files.push_back({f.path, f.sha256, f.size, detail::component_of(new_m, f.path)});
+        }
+        remove_tree(staging, errors);
+        remove_emptied_dirs(emptied, r.install_dir);
+
+        detail::copy_engine(engine_src, manifest_file, r.install_dir / kEngineFolder, tx);
+        detail::create_option_folders(new_m, nr.options, nr, tx);
+        ev.step("apply", StepStatus::Done);
+
+        reintegrate(new_m, nr, old_r.integrations, tx, ctx, ev);
+        detail::write_app_install_json(nr, tx);
+        detail::save_receipt_tx(nr, tx);
+
+        hc = detail::hook_context(nr, "update", ctx);
+        detail::run_hook("post_update", new_m, new_vars, hc, nr.install_dir, ev);
+        tx.commit();
+    } catch (const Error& e) {
+        ev.log(LogLevel::Error, e.what());
+        ev.log(LogLevel::Info, "rolling back to " + old_ver);
+        if (!tx.rollback(ev)) throw Error(ExitCode::RollbackFailed, std::string(e.what()) + " (rollback incomplete, run repair)");
+        throw;
+    } catch (const std::exception& e) {
+        ev.log(LogLevel::Error, e.what());
+        tx.rollback(ev);
+        throw Error(ExitCode::Error, e.what());
+    }
+
+    // Cleanup: the package is not needed anymore, the old engine copy is deleted after exit.
+    std::error_code ec;
+    fs::remove(payload, ec);
+    fs::remove(sibling(payload, L".verified"), ec);
+    detail::schedule_leftover_backups(nr);
+    if (req.relaunch) relaunch_app(new_m, nr, old_ver, req.relaunch_args, ev);
+
+    return {{"code", 0},
+            {"status", "ok"},
+            {"app_id", nr.app_id},
+            {"version", new_ver},
+            {"previous_version", old_ver},
+            {"relaunched", req.relaunch},
+            {"reboot_required", prereqs.reboot_required},
+            {"message", nr.name + " updated from " + old_ver + " to " + new_ver}};
+}
+
+// Everything needed to install `repo` from its releases into an InstallRequest.
+struct ReleaseDownload {
+    fs::path    dir;
+    fs::path    manifest;
+    fs::path    payload;
+    std::string sha256;
+    std::string version;
+};
+
+ReleaseDownload download_release(const std::string& repo, const std::string& version, const std::string& channel,
+                                 OperationContext& ctx)
+{
+    EventSink&      ev  = ctx.events;
+    auto            src = make_release_source(repo);
+    ReleaseDownload d;
+    d.dir                 = create_unique_directory(fs::temp_directory_path(), L"cyinstall-release-");
+    const std::string tag = version.empty() ? channel_tag(*src, channel, d.dir) : "v" + version;
+
+    ev.step("resolve", StepStatus::Start, "Reading the release from " + src->describe());
+    src->fetch(tag, "update.json", d.dir / L"update.json", {});
+    src->fetch(tag, "update.json.sig", d.dir / L"update.json.sig", {});
+    src->fetch(tag, "cyinstaller.json", d.dir / L"cyinstaller.json", {});
+    d.manifest  = d.dir / L"cyinstaller.json";
+    auto loaded = load_manifest_file(d.manifest);
+    if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest in the release:\n" + loaded.error_summary());
+
+    // First installation: the key comes from the manifest of the release (trust on first use).
+    const UpdateManifest um = verify_update_file(d.dir / L"update.json", d.dir / L"update.json.sig",
+                                                 loaded.manifest->signing.publisher_key, loaded.manifest->app.id);
+    if (!iequals(sha256_file(d.manifest), um.manifest.sha256))
+        throw Error(ExitCode::IntegrityFailed, "cyinstaller.json does not match update.json");
+    ev.step("resolve", StepStatus::Done);
+
+    const AssetRef* payload = um.asset("win-" + windows_arch(), "payload");
+    if (!payload && windows_arch() == "arm64") payload = um.asset("win-x64", "payload");
+    if (!payload) throw Error(ExitCode::InvalidArgs, "this release has no package for win-" + windows_arch());
+    d.payload = d.dir / widen(payload->file);
+    ev.step("download", StepStatus::Start, "Downloading " + payload->file);
+    src->fetch("v" + um.version.to_string(), payload->file, d.payload, progress_options("download", ctx, ev));
+    ev.step("download", StepStatus::Done);
+    d.sha256  = payload->sha256;
+    d.version = um.version.to_string();
+    return d;
+}
+
+} // namespace
+
+// --- install --repo -------------------------------------------------------------------------------
+
+json run_install_from_release(const InstallRequest& req, OperationContext& ctx);   // used by run_install
+
+json run_install_from_release(const InstallRequest& req, OperationContext& ctx)
+{
+    const std::string channel = req.channel.empty() ? "stable" : req.channel;
+    ReleaseDownload   d       = download_release(req.repo, req.version, channel, ctx);
+    InstallRequest    r       = req;
+    r.repo                    = {};
+    r.manifest_file           = d.manifest;
+    r.payload                 = path_to_utf8(d.payload);
+    r.payload_sha256          = d.sha256;
+    r.version                 = d.version;
+    r.channel                 = channel;
+    struct Cleanup {
+        fs::path dir;
+        ~Cleanup()
+        {
+            std::vector<std::string> e;
+            remove_tree(dir, e);
+        }
+    } cleanup{d.dir};
+    return run_install(r, ctx);
+}
+
+// --- check ----------------------------------------------------------------------------------------
+
+json run_check(const CheckRequest& req, OperationContext& ctx)
+{
+    auto found = find_installed(req.app_id, req.scope);
+    if (!found) throw Error(ExitCode::NotInstalled, req.app_id + " is not installed");
+    const Receipt& r  = *found;
+    EventSink&     ev = ctx.events;
+    ev.start("check", r.app_id);
+
+    UpdateSettings    s       = load_update_settings(r.scope, r.app_id);
+    const std::string channel = effective_channel(r, s, req.channel);
+    const auto        m       = detail::load_installed_manifest(r);
+    const int         hours   = m ? m->update.check_interval_hours : 24;
+
+    if (req.auto_mode) {
+        const bool too_soon = now_unix() - s.last_check < static_cast<int64_t>(hours) * 3600;
+        if (!s.auto_check || too_soon) {
+            if (auto c = cached_update(r)) return check_result(r, c->um, s, channel, true, false);
+            if (!s.auto_check)
+                return {{"code", 0}, {"status", "disabled"}, {"app_id", r.app_id}, {"message", "automatic checks are disabled"}};
+        }
+    }
+
+    auto src = make_release_source(r.github);
+    try {
+        Fetched f    = fetch_update(*src, r, channel, "", ev);
+        s.last_check = now_unix();
+        save_update_settings(r.scope, r.app_id, s);
+        return check_result(r, f.um, s, channel, false, false);
+    } catch (const Error& e) {
+        if (e.code() != ExitCode::NetworkError) throw;
+        if (auto c = cached_update(r)) {
+            ev.log(LogLevel::Warn, std::string("offline: ") + e.what());
+            return check_result(r, c->um, s, channel, true, true);
+        }
+        throw;
+    }
+}
+
+// --- update ---------------------------------------------------------------------------------------
+
+json run_update(const UpdateRequest& req, OperationContext& ctx)
+{
+    detail::Opened o = detail::open_installation(req.app_id, req.scope);
+    Receipt&       r = o.receipt;
+
+    OperationLock        lock(r.scope, r.app_id, "update");
+    detail::OperationLog oplog(ctx.events, detail::operation_log_path(r.scope, r.app_id, "update"));
+    EventSink&           ev = oplog.events();
+    ev.start("update", r.app_id);
+    Transaction::recover(r.scope, r.app_id, ev);
+
+    UpdateSettings    s       = load_update_settings(r.scope, r.app_id);
+    const std::string channel = effective_channel(r, s, req.channel);
+    auto              src     = make_release_source(r.github);
+
+    // update.json: what --download-only prepared, or a fresh one.
+    std::optional<Fetched> f;
+    if (req.apply_only && req.version.empty()) f = cached_update(r);
+    if (f && f->um.version <= *SemVer::parse(r.version)) f.reset();
+    if (!f) f = fetch_update(*src, r, channel, req.version, ev);
+    const UpdateManifest& um = f->um;
+
+    if (um.version <= *SemVer::parse(r.version))
+        return {{"code", 0}, {"status", "up_to_date"}, {"app_id", r.app_id}, {"version", r.version},
+                {"message", r.name + " " + r.version + " is up to date"}};
+
+    if (um.engine_min_protocol > kProtocol) {
+        lock.release();
+        return delegate_to_release_engine(*src, r, um, req, ctx, ev);
+    }
+
+    const AssetRef* asset = um.asset(platform_of(r), "payload");
+    if (!asset) throw Error(ExitCode::InvalidArgs, "version " + um.version.to_string() + " has no package for " + platform_of(r));
+    const fs::path payload = obtain_asset(*src, r, um, *asset, "download", ctx, ev);
+
+    if (req.download_only)
+        return {{"code", static_cast<int>(ExitCode::UpdateReady)},
+                {"status", "update_ready"},
+                {"app_id", r.app_id},
+                {"version", um.version.to_string()},
+                {"message", r.name + " " + um.version.to_string() + " is downloaded and ready to install"}};
+
+    if (req.wait_pid) {
+        ev.step("wait", StepStatus::Start, "Waiting for the application to exit");
+        if (!wait_for_process_exit(req.wait_pid, std::chrono::seconds(60)))
+            ev.log(LogLevel::Warn, "the application did not exit within 60 s");
+        ev.step("wait", StepStatus::Done);
+    }
+
+    json result   = apply_update(*src, o, um, payload, req, ctx, ev);
+    result["log"] = path_to_utf8(oplog.path());
+    return result;
+}
+
+// --- update from a local package ------------------------------------------------------------------
+
+namespace {
+
+// Serves the files of an extracted setup as if they were the assets of a release.
+class PackageSource final : public ReleaseSource {
+public:
+    PackageSource(fs::path manifest, fs::path payload) : manifest_(std::move(manifest)), payload_(std::move(payload)) {}
+    std::string describe() const override { return "local package " + path_to_utf8(payload_.parent_path()); }
+    void fetch(const std::string&, const std::string& asset, const fs::path& destination, const DownloadOptions& opts) override
+    {
+        const fs::path& src = iequals(asset, "cyinstaller.json") ? manifest_ : payload_;
+        if (!iequals(asset, "cyinstaller.json") && !iequals(widen(asset), payload_.filename().wstring()))
+            throw Error(ExitCode::NetworkError, "the local package has no " + asset);
+        std::error_code ec;
+        if (!fs::equivalent(src, destination, ec)) {
+            fs::create_directories(destination.parent_path());
+            fs::copy_file(src, destination, fs::copy_options::overwrite_existing);
+        }
+        if (opts.progress) opts.progress(fs::file_size(destination), fs::file_size(destination));
+    }
+    std::vector<ReleaseInfo> list(const fs::path&) override { return {}; }
+
+private:
+    fs::path manifest_, payload_;
+};
+
+} // namespace
+
+json run_update_from_package(const PackageUpdateRequest& req, OperationContext& ctx)
+{
+    detail::Opened o = detail::open_installation(req.app_id, req.scope);
+    Receipt&       r = o.receipt;
+
+    const auto version = SemVer::parse(req.version);
+    if (!version) throw Error(ExitCode::InvalidArgs, "invalid version \"" + req.version + "\"");
+    if (*version <= *SemVer::parse(r.version))
+        return {{"code", 0}, {"status", "up_to_date"}, {"app_id", r.app_id}, {"version", r.version},
+                {"message", r.name + " " + r.version + " is already up to date"}};
+
+    auto loaded = load_manifest_file(req.manifest_file);
+    if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest:\n" + loaded.error_summary());
+    if (loaded.manifest->app.id != r.app_id) throw Error(ExitCode::IntegrityFailed, "the package is for another application");
+    if (loaded.manifest->signing.publisher_key != r.publisher_key)
+        throw Error(ExitCode::IntegrityFailed, "the package was not published with the key of the installed application");
+
+    UpdateManifest um;
+    um.app_id   = r.app_id;
+    um.version  = *version;
+    um.manifest = {"cyinstaller.json", sha256_file(req.manifest_file), fs::file_size(req.manifest_file), 0};
+    um.assets[platform_of(r)]["payload"] = {narrow(req.payload_file.filename().wstring()), sha256_file(req.payload_file),
+                                            fs::file_size(req.payload_file), 0};
+
+    OperationLock        lock(r.scope, r.app_id, "update");
+    detail::OperationLog oplog(ctx.events, detail::operation_log_path(r.scope, r.app_id, "update"));
+    EventSink&           ev = oplog.events();
+    ev.start("update", r.app_id);
+    Transaction::recover(r.scope, r.app_id, ev);
+
+    // apply_update deletes the package it used from the cache: give it a copy.
+    const fs::path payload = cache_dir(r) / req.payload_file.filename();
+    fs::create_directories(payload.parent_path());
+    fs::copy_file(req.payload_file, payload, fs::copy_options::overwrite_existing);
+
+    PackageSource src(req.manifest_file, req.payload_file);
+    UpdateRequest ureq;
+    ureq.app_id                   = r.app_id;
+    ureq.engine_dir               = req.engine_dir;
+    ureq.install_prereqs          = req.install_prereqs;
+    ureq.install_optional_prereqs = req.install_optional_prereqs;
+    ureq.prereqs_decided          = req.prereqs_decided;
+    json result                   = apply_update(src, o, um, payload, ureq, ctx, ev);
+    result["log"]                 = path_to_utf8(oplog.path());
+    return result;
+}
+
+// --- rollback -------------------------------------------------------------------------------------
+
+json run_rollback(const RollbackRequest& req, OperationContext& ctx)
+{
+    detail::Opened o        = detail::open_installation(req.app_id, req.scope);
+    Receipt&       r        = o.receipt;
+    const fs::path previous = previous_version_dir(r.install_dir);
+    std::error_code ec;
+    if (!fs::exists(previous / L"_receipt.json", ec))
+        throw Error(ExitCode::InvalidArgs, "no previous version of " + r.name + " is kept: nothing to roll back to");
+
+    Receipt prev = Receipt::from_json(read_json_file(previous / L"_receipt.json"));
+    auto    pm   = load_manifest_file(previous / kEngineFolder / L"cyinstaller.json");
+    if (!pm.ok()) throw Error(ExitCode::InvalidManifest, "the manifest of the previous version is missing");
+    const Manifest& prev_m = *pm.manifest;
+
+    OperationLock        lock(r.scope, r.app_id, "rollback");
+    detail::OperationLog oplog(ctx.events, detail::operation_log_path(r.scope, r.app_id, "rollback"));
+    EventSink&           ev = oplog.events();
+    ev.start("rollback", r.app_id);
+    Transaction::recover(r.scope, r.app_id, ev);
+    detail::close_running_app(r, o.manifest.processes, ctx, ev);
+
+    const std::string current = r.version;
+    Transaction       tx(r.scope, r.app_id, "rollback");
+    try {
+        ev.step("apply", StepStatus::Start, "Restoring " + prev.name + " " + prev.version);
+        const fs::path     discarded = sibling(r.install_dir, L".cy-rollback");
+        std::vector<std::string> errors;
+        remove_tree(discarded, errors);
+        std::set<fs::path> emptied;
+        move_installation_files(r, r.install_dir, discarded, o.manifest, prev_m, tx, emptied);
+        std::set<fs::path> unused;
+        move_installation_files(prev, previous, r.install_dir, o.manifest, prev_m, tx, unused);
+        remove_emptied_dirs(emptied, r.install_dir);
+        ev.step("apply", StepStatus::Done);
+
+        prev.updated_at       = utc_now_iso8601();
+        prev.previous_version = {};
+        reintegrate(prev_m, prev, r.integrations, tx, ctx, ev);
+        detail::write_app_install_json(prev, tx);
+        detail::save_receipt_tx(prev, tx);
+        tx.commit();
+    } catch (const Error& e) {
+        ev.log(LogLevel::Error, e.what());
+        if (!tx.rollback(ev)) throw Error(ExitCode::RollbackFailed, std::string(e.what()) + " (rollback incomplete, run repair)");
+        throw;
+    }
+
+    // The previous version is now the installed one: its folder and the discarded files go away.
+    std::vector<std::string> errors;
+    remove_tree(previous, errors);
+    remove_tree(sibling(r.install_dir, L".cy-rollback"), errors);
+    std::vector<DelayedDelete> later;
+    for (const fs::path& p : {previous, sibling(r.install_dir, L".cy-rollback")})
+        if (fs::exists(p, ec)) later.push_back({p, true});
+    schedule_delayed_delete(later);
+    detail::schedule_leftover_backups(prev);
+
+    return {{"code", 0},
+            {"status", "ok"},
+            {"app_id", r.app_id},
+            {"version", prev.version},
+            {"previous_version", current},
+            {"log", path_to_utf8(oplog.path())},
+            {"message", r.name + " rolled back from " + current + " to " + prev.version}};
+}
+
+// --- skip / config --------------------------------------------------------------------------------
+
+json run_skip(const std::string& app_id, std::optional<Scope> scope, const std::string& version)
+{
+    auto r = find_installed(app_id, scope);
+    if (!r) throw Error(ExitCode::NotInstalled, app_id + " is not installed");
+    const auto v = SemVer::parse(version);
+    if (!v) throw Error(ExitCode::InvalidArgs, "invalid version \"" + version + "\"");
+    if (auto c = cached_update(*r); c && c->um.version == *v && evaluate_update(c->um, *SemVer::parse(r->version)).mandatory)
+        throw Error(ExitCode::InvalidArgs, "version " + version + " is mandatory and cannot be skipped");
+
+    UpdateSettings s = load_update_settings(r->scope, r->app_id);
+    if (std::find(s.skipped_versions.begin(), s.skipped_versions.end(), v->to_string()) == s.skipped_versions.end())
+        s.skipped_versions.push_back(v->to_string());
+    save_update_settings(r->scope, r->app_id, s);
+    return {{"code", 0}, {"status", "ok"}, {"app_id", r->app_id}, {"skipped_versions", s.skipped_versions},
+            {"message", "version " + v->to_string() + " will not be offered anymore"}};
+}
+
+json run_config(const std::string& app_id, std::optional<Scope> scope, const std::string& key,
+                const std::optional<std::string>& value)
+{
+    auto r = find_installed(app_id, scope);
+    if (!r) throw Error(ExitCode::NotInstalled, app_id + " is not installed");
+    UpdateSettings s = load_update_settings(r->scope, r->app_id);
+    const auto     m = detail::load_installed_manifest(*r);
+
+    const auto as_bool = [&](const std::string& v) {
+        if (v == "true") return true;
+        if (v == "false") return false;
+        throw Error(ExitCode::InvalidArgs, key + " expects true or false");
+    };
+    if (value) {
+        if (key == "channel") {
+            const auto& allowed = m ? m->update.channels : std::vector<std::string>{"stable"};
+            if (std::find(allowed.begin(), allowed.end(), *value) == allowed.end())
+                throw Error(ExitCode::InvalidArgs, "channel \"" + *value + "\" is not offered by this application");
+            s.channel = *value;
+        } else if (key == "auto_check") {
+            s.auto_check = as_bool(*value);
+        } else if (key == "auto_download") {
+            s.auto_download = as_bool(*value);
+        } else if (key == "skipped_versions") {
+            if (!value->empty()) throw Error(ExitCode::InvalidArgs, "skipped_versions can only be cleared (empty value)");
+            s.skipped_versions.clear();
+        } else {
+            throw Error(ExitCode::InvalidArgs, "unknown setting \"" + key + "\" (channel, auto_check, auto_download, skipped_versions)");
+        }
+        save_update_settings(r->scope, r->app_id, s);
+    }
+
+    json all = {{"channel", s.channel.empty() ? r->channel : s.channel},
+                {"auto_check", s.auto_check},
+                {"auto_download", s.auto_download.value_or(m ? m->update.auto_download : true)},
+                {"skipped_versions", s.skipped_versions}};
+    if (!all.contains(key)) throw Error(ExitCode::InvalidArgs, "unknown setting \"" + key + "\"");
+    return {{"code", 0}, {"status", "ok"}, {"app_id", r->app_id}, {"key", key}, {"value", all[key]},
+            {"message", key + " = " + (all[key].is_string() ? all[key].get<std::string>() : all[key].dump())}};
+}
+
+} // namespace cyi

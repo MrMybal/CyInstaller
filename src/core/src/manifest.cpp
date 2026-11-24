@@ -992,11 +992,16 @@ ManifestLoadResult parse_manifest(const json& doc)
 
     // update
     if (const json* upd = r.object(doc, "update", "")) {
-        r.unknown_keys(*upd, "/update", {"channels", "default_channel", "check_interval_hours", "auto_download"});
+        r.unknown_keys(*upd, "/update", {"channels", "default_channel", "check_interval_hours", "auto_download",
+                                              "confirm_startup", "confirm_attempts"});
         if (upd->contains("channels")) m.update.channels = r.strings(*upd, "channels", "/update");
         m.update.default_channel      = r.string(*upd, "default_channel", "/update", false, "stable");
         m.update.check_interval_hours = r.integer(*upd, "check_interval_hours", "/update", 24);
         m.update.auto_download        = r.boolean(*upd, "auto_download", "/update", true);
+        m.update.confirm_startup      = r.boolean(*upd, "confirm_startup", "/update", false);
+        m.update.confirm_attempts     = r.integer(*upd, "confirm_attempts", "/update", 3);
+        if (m.update.confirm_attempts < 1 || m.update.confirm_attempts > 20)
+            r.error("/update/confirm_attempts", "must be between 1 and 20");
         for (const auto& c : m.update.channels)
             if (c != "stable" && c != "beta") r.error("/update/channels", "unknown channel \"" + c + "\"");
     }

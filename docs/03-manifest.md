@@ -493,6 +493,8 @@ Chaque action a `on_failure` (`warn` par défaut, ou `abort`).
 | `update.default_channel` | `stable` | |
 | `update.check_interval_hours` | `24` | Intervalle minimal entre deux vérifications automatiques (`check --auto`). |
 | `update.auto_download` | `true` | Télécharger en arrière-plan quand une mise à jour est disponible. |
+| `update.confirm_startup` | `false` | Après une mise à jour, l'app doit appeler `confirm` ; sinon un retour arrière est proposé ([08 §3](08-updater.md#retour-arrière)). |
+| `update.confirm_attempts` | `3` | Lancements sans confirmation avant de proposer le retour arrière (1 à 20). |
 | `signing.publisher_key` | — | Clé publique ed25519 qui doit avoir signé chaque `update.json` ([09](09-security.md)). |
 | `signing.authenticode_publisher` | absent | *(prévu)* Nom du signataire Authenticode attendu sur le moteur et les exe de l'app. Absent tant qu'il n'y a pas de certificat ([09 §4](09-security.md#4-signature-de-code-authenticode--prévue-pas-encore-disponible)). |
 

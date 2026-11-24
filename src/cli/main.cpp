@@ -22,7 +22,9 @@
 
 #include <windows.h>
 
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <memory>
 
 using namespace cyi;
@@ -52,6 +54,9 @@ struct GlobalOptions {
     std::string scope;
     std::string relocated;   // internal
     bool        delegated = false;   // internal
+    bool        elevated_child = false;   // internal: started elevated by another cyinstall.exe
+    std::string event_file;               // internal: JSON events go to this file (elevated child)
+    bool        no_elevate = false;
 };
 
 std::optional<Scope> parse_scope(const std::string& s)
@@ -114,17 +119,23 @@ class Session {
 public:
     Session(const GlobalOptions& g, bool force_interactive)
     {
-        if (g.json_output) sink_ = std::make_unique<JsonEventSink>();
-        else sink_ = std::make_unique<TextEventSink>(g.quiet, g.verbose);
+        if (!g.event_file.empty()) {
+            events_out_ = std::make_unique<std::ofstream>(path_from_utf8(g.event_file), std::ios::binary | std::ios::app);
+            sink_       = std::make_unique<JsonEventSink>(events_out_.get());
+        } else if (g.json_output) {
+            sink_ = std::make_unique<JsonEventSink>();
+        } else {
+            sink_ = std::make_unique<TextEventSink>(g.quiet, g.verbose, g.lang.empty() ? ui_language() : g.lang);
+        }
         tee_.add(sink_.get());
         if (!g.log_file.empty()) {
             file_ = std::make_unique<FileEventSink>(path_from_utf8(g.log_file).wstring());
             tee_.add(file_.get());
         }
 
-        interactive_ = force_interactive ||
-                       (!g.json_output && !g.non_interactive && !g.quiet && cli::stdin_is_console());
-        if (interactive_) prompt_ = std::make_unique<cli::ConsolePrompt>();
+        interactive_ = g.event_file.empty() &&
+                       (force_interactive || (!g.json_output && !g.non_interactive && !g.quiet && cli::stdin_is_console()));
+        if (interactive_) prompt_ = std::make_unique<cli::ConsolePrompt>(g.lang.empty() ? ui_language() : g.lang);
         else prompt_ = std::make_unique<NonInteractivePrompt>(g.yes);
 
         ctx_ = std::make_unique<OperationContext>(OperationContext{tee_, *prompt_, g_cancel, g.yes,
@@ -136,6 +147,7 @@ public:
     bool              interactive() const { return interactive_; }
 
 private:
+    std::unique_ptr<std::ofstream>    events_out_;
     std::unique_ptr<EventSink>        sink_;
     std::unique_ptr<FileEventSink>    file_;
     TeeEventSink                      tee_;
@@ -150,6 +162,61 @@ json receipt_summary(const Receipt& r)
             {"scope", to_string(r.scope)}, {"channel", r.channel}, {"install_dir", path_to_utf8(r.install_dir)},
             {"components", r.components}, {"installed_at", r.installed_at}, {"updated_at", r.updated_at},
             {"source", {{"github", r.github}}}};
+}
+
+int report_error(EventSink& events, ExitCode code, const std::string& message);
+
+// Runs this command again in an elevated, hidden copy that writes its events to a file, then shows
+// them here as if they were ours (docs/05-installer.md §12). Questions cannot be asked over there:
+// the copy is non-interactive (--yes is passed along only if given).
+int run_elevated_copy(Session& session, const ElevationRequired& e)
+{
+    EventSink& ev = session.events();
+    ev.log(LogLevel::Info, std::string(e.what()) + ": asking Windows for administrator rights");
+    const fs::path dir    = create_unique_directory(fs::temp_directory_path(), L"cyinstall-elevated-");
+    const fs::path events = dir / L"events.jsonl";
+    struct Cleanup {
+        fs::path dir;
+        ~Cleanup()
+        {
+            std::vector<std::string> errors;
+            remove_tree(dir, errors);
+        }
+    } cleanup{dir};
+    const std::wstring args = current_arguments() + L" --elevated-child --non-interactive --event-file " + quote_argument(events.wstring());
+    int code = 0;
+    try {
+        code = start_elevated(current_executable(), args, fs::current_path(), true, true);
+    } catch (const Error& denied) {
+        return report_error(ev, denied.code(), denied.what());
+    }
+    std::ifstream in(events, std::ios::binary);
+    bool          has_result = false;
+    std::string   all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    has_result = all.find("\"type\":\"result\"") != std::string::npos;
+    std::istringstream lines(all);
+    replay_json_events(lines, ev);
+    if (!has_result) return report_error(ev, ExitCode::Error, "the elevated copy ended without a result (exit code " + std::to_string(code) + ")");
+    return code;
+}
+
+// A secret key from a file, else from an environment variable (both optional), without the line end.
+std::string read_secret_key(const std::string& file, const wchar_t* env_var)
+{
+    std::string key;
+    if (!file.empty()) {
+        const auto bytes = read_file_bytes(path_from_utf8(file));
+        key.assign(bytes.begin(), bytes.end());
+    } else if (env_var) {
+        wchar_t* value = nullptr;
+        size_t   len   = 0;
+        if (_wdupenv_s(&value, &len, env_var) == 0 && value) {
+            key = narrow(value);
+            std::free(value);
+        }
+    }
+    while (!key.empty() && (key.back() == '\n' || key.back() == '\r' || key.back() == ' ')) key.pop_back();
+    return key;
 }
 
 int finish(Session& s, const json& result)
@@ -290,6 +357,10 @@ std::optional<int> relocate_if_needed(const GlobalOptions& g, const std::string&
     if (!g.relocated.empty()) return std::nullopt;
     if (auto receipt = find_installed(app_id, scope))
         return cli::run_relocated_if_needed(receipt->install_dir, g_app_inferred ? L" --app " + quote_argument(widen(app_id)) : L"");
+    // No receipt (repair rebuilds it): this engine may still run from the installation folder.
+    const fs::path engine_dir = current_executable().parent_path();
+    if (engine_dir.filename() == kEngineFolder && app_id_of_engine(current_executable()) == app_id)
+        return cli::run_relocated_if_needed(engine_dir.parent_path(), g_app_inferred ? L" --app " + quote_argument(widen(app_id)) : L"");
     return std::nullopt;
 }
 
@@ -320,6 +391,9 @@ int wmain(int argc, wchar_t** wargv)
     app.add_option("--scope", g.scope, "user or machine");
     app.add_option("--relocated", g.relocated)->group("");   // internal, docs/05-installer.md §11
     app.add_flag("--delegated", g.delegated)->group("");      // internal, docs/08-updater.md §4
+    app.add_flag("--elevated-child", g.elevated_child)->group("");   // internal, docs/05-installer.md §12
+    app.add_option("--event-file", g.event_file)->group("");         // internal
+    app.add_flag("--no-elevate", g.no_elevate, "Never ask for administrator rights (fail instead)");
 
     // info / list / manifest validate
     std::string info_app;
@@ -377,6 +451,8 @@ int wmain(int argc, wchar_t** wargv)
     repair->add_option("--payload", repair_req.payload, "Package of the installed version (default: GitHub release)");
     repair->add_option("--sha256", repair_req.payload_sha256, "Expected SHA-256 of the package");
     repair->add_flag("--full", repair_req.full, "Reinstall every file");
+    std::string repair_dir;
+    repair->add_option("--dir", repair_dir, "Lost receipt: the installation folder (default: the Apps & features entry)");
     repair->add_flag("--reset-options", repair_req.reset_options, "Go back to the default option values");
     repair->add_flag("--reset-config", repair_req.reset_config, "Delete the configuration folder");
     repair->add_flag("--interactive", repair_interactive, "Ask the options in the console");
@@ -430,6 +506,7 @@ int wmain(int argc, wchar_t** wargv)
     update->add_option("--wait-pid", update_req.wait_pid, "Wait for this process (the application) to exit first");
     update->add_flag("--relaunch", update_req.relaunch, "Start the application again after the update");
     update->add_option("--relaunch-args", update_req.relaunch_args, "Extra arguments for the restarted application");
+    update->add_flag("--allow-downgrade", update_req.allow_downgrade, "With --version: accept a version older than the installed one");
     update->add_flag("--install-prereqs", update_req.install_prereqs, "Install prerequisites the new version needs");
     update->add_flag("--install-optional-prereqs", update_req.install_optional_prereqs, "Also install optional prerequisites");
 
@@ -460,6 +537,12 @@ int wmain(int argc, wchar_t** wargv)
     RollbackRequest rollback_req;
     auto*           rollback = app.add_subcommand("rollback", "Go back to the version kept by the last update");
     rollback->add_option("--app", rollback_req.app_id, "Application id (default: the application of this _cyinstall folder)");
+
+    std::string startup_app, confirm_app;
+    auto*       startup = app.add_subcommand("startup", "Called by the application when it starts (exit code 103: rollback suggested)");
+    startup->add_option("--app", startup_app, "Application id (default: the application of this _cyinstall folder)");
+    auto* confirm = app.add_subcommand("confirm", "Called by the application once it started correctly after an update");
+    confirm->add_option("--app", confirm_app, "Application id (default: the application of this _cyinstall folder)");
 
     std::string skip_app, skip_version;
     auto*       skip = app.add_subcommand("skip", "Do not offer this version anymore (refused if mandatory)");
@@ -512,6 +595,10 @@ int wmain(int argc, wchar_t** wargv)
     release->add_option("--previous", rel_previous, "update.json of the previous release (checks the id and the version)");
     release->add_option("--notes-file", rel_notes, "Write the release notes (Markdown) to this file");
     release->add_option("--history", rel_req.history, "Versions kept in the changelog of update.json");
+    std::string rel_rotate_from;
+    release->add_option("--rotate-from", rel_rotate_from,
+                        "Previous secret key file: the new signing.publisher_key is trusted by installed copies "
+                        "(default: variable CYINSTALLER_ROTATE_FROM_KEY)");
 
     ReleaseManifestInput rm_in;
     std::string          rm_manifest, rm_changelog, rm_assets, rm_out;
@@ -522,6 +609,9 @@ int wmain(int argc, wchar_t** wargv)
     release_manifest->add_option("--assets", rm_assets, "Folder with the release files")->required();
     release_manifest->add_option("--out", rm_out, "Output file (default: <assets>/update.json)");
     release_manifest->add_option("--history", rm_in.history, "Number of versions in the changelog (default 20)");
+    std::string rm_previous, rm_rotate_from;
+    release_manifest->add_option("--previous", rm_previous, "update.json of the previous release (keeps its key rotation chain)");
+    release_manifest->add_option("--rotate-from", rm_rotate_from, "Previous secret key file (key rotation)");
 
     try {
         app.parse(static_cast<int>(argv.size()), argv.data());
@@ -545,6 +635,7 @@ int wmain(int argc, wchar_t** wargv)
                                std::pair{repair, &repair_req.app_id}, std::pair{modify, &modify_req.app_id},
                                std::pair{check, &check_req.app_id}, std::pair{update, &update_req.app_id},
                                std::pair{rollback, &rollback_req.app_id}, std::pair{skip, &skip_app},
+                               std::pair{startup, &startup_app}, std::pair{confirm, &confirm_app},
                                std::pair{config, &config_app}}) {
             if (!sub->parsed() || !id->empty()) continue;
             if (!default_app) throw Error(ExitCode::InvalidArgs, "--app <id> is required (not running from an installation)");
@@ -596,6 +687,7 @@ int wmain(int argc, wchar_t** wargv)
         if (*repair) {
             repair_req.scope = parse_scope(g.scope);
             repair_req.ask   = repair_interactive;
+            if (!repair_dir.empty()) repair_req.install_dir = path_from_utf8(repair_dir);
             if (auto code = relocate_if_needed(g, repair_req.app_id, repair_req.scope)) return *code;
             int code = 0;
             try {
@@ -658,6 +750,8 @@ int wmain(int argc, wchar_t** wargv)
         }
 
         if (*skip) return finish(session, run_skip(skip_app, parse_scope(g.scope), skip_version));
+        if (*startup) return finish(session, run_startup(startup_app, parse_scope(g.scope)));
+        if (*confirm) return finish(session, run_confirm(confirm_app, parse_scope(g.scope)));
 
         if (*prereq_check || *prereq_install || *prereq_download) {
             prereq_req.download_only = prereq_download->parsed();
@@ -732,20 +826,8 @@ int wmain(int argc, wchar_t** wargv)
             if (!rel_hooks.empty()) rel_req.hooks_dir = fs::absolute(path_from_utf8(rel_hooks));
             if (!rel_previous.empty()) rel_req.previous_update = fs::absolute(path_from_utf8(rel_previous));
             if (!rel_notes.empty()) rel_req.notes_file = fs::absolute(path_from_utf8(rel_notes));
-            if (!rel_key.empty()) {
-                const auto bytes   = read_file_bytes(path_from_utf8(rel_key));
-                rel_req.secret_key = std::string(bytes.begin(), bytes.end());
-            } else {
-                wchar_t* value = nullptr;
-                size_t   len   = 0;
-                if (_wdupenv_s(&value, &len, L"CYINSTALLER_SIGNING_KEY") == 0 && value) {
-                    rel_req.secret_key = narrow(value);
-                    std::free(value);
-                }
-            }
-            while (!rel_req.secret_key.empty() && (rel_req.secret_key.back() == '\n' || rel_req.secret_key.back() == '\r' ||
-                                                   rel_req.secret_key.back() == ' '))
-                rel_req.secret_key.pop_back();
+            rel_req.secret_key         = read_secret_key(rel_key, L"CYINSTALLER_SIGNING_KEY");
+            rel_req.rotate_from_secret = read_secret_key(rel_rotate_from, L"CYINSTALLER_ROTATE_FROM_KEY");
             json r       = build_release(rel_req, session.events());
             r["code"]    = 0;
             r["status"]  = "ok";
@@ -775,11 +857,21 @@ int wmain(int argc, wchar_t** wargv)
             rm_in.changelog_file = path_from_utf8(rm_changelog);
             rm_in.assets_dir     = path_from_utf8(rm_assets);
             const fs::path out   = rm_out.empty() ? rm_in.assets_dir / L"update.json" : path_from_utf8(rm_out);
+            {
+                const auto loaded = load_manifest_file(rm_in.manifest_file);
+                if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest:\n" + loaded.error_summary());
+                rm_in.key_rotations = release_key_rotations(*loaded.manifest, rm_previous.empty() ? fs::path() : path_from_utf8(rm_previous),
+                                                            read_secret_key(rm_rotate_from, nullptr));
+            }
             const json     doc   = build_update_json(rm_in);
             write_json_atomic(out, doc);
             return finish(session, {{"code", 0}, {"status", "ok"}, {"file", path_to_utf8(out)}, {"update", doc},
                                     {"message", "written " + path_to_utf8(out)}});
         }
+    } catch (const ElevationRequired& e) {
+        // A machine-wide installation: the same command again, elevated, its events shown here.
+        if (g.elevated_child || g.no_elevate || force_interactive) return report_error(session.events(), e.code(), e.what());
+        return run_elevated_copy(session, e);
     } catch (const Error& e) {
         return report_error(session.events(), e.code(), e.what());
     } catch (const std::exception& e) {

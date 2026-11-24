@@ -27,6 +27,7 @@ std::string_view exit_code_name(ExitCode code) noexcept
     case ExitCode::UpdateAvailable:       return "UPDATE_AVAILABLE";
     case ExitCode::SuccessRebootRequired: return "SUCCESS_REBOOT_REQUIRED";
     case ExitCode::UpdateReady:           return "UPDATE_READY";
+    case ExitCode::RollbackSuggested:     return "ROLLBACK_SUGGESTED";
     }
     return "UNKNOWN";
 }

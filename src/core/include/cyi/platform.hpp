@@ -180,6 +180,17 @@ RunResult run_captured(const fs::path& exe, const std::wstring& args, const RunO
 RunResult run_elevated(const fs::path& exe, const std::wstring& args, const fs::path& working_dir,
                        std::chrono::seconds timeout, bool hidden);
 
+// Administrator rights for a machine-wide installation. In a sandbox they are not needed, unless
+// CYI_TEST_REQUIRE_ELEVATION=1 (tests of the elevation path); a process started by
+// start_elevated in test mode then has them (CYI_TEST_ELEVATED=1).
+bool has_admin_rights_for_machine();
+
+// Starts a program elevated (one UAC prompt) with a visible or hidden window. `wait`: waits and
+// returns its exit code; otherwise returns 0 as soon as it started. Throws Error(ElevationDenied)
+// if the user refuses. In a sandbox with CYI_TEST_NO_ELEVATION=1, starts it normally instead,
+// with CYI_TEST_ELEVATED=1.
+int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path& working_dir, bool wait, bool hidden);
+
 // Starts a program without waiting for it (the relaunched application after an update).
 void launch_detached(const fs::path& exe, const std::wstring& args, const fs::path& working_dir);
 

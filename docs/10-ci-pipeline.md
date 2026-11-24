@@ -84,6 +84,7 @@ jobs:
 | Secret | Obligatoire | Usage |
 |--------|:-----------:|-------|
 | `CYINSTALLER_SIGNING_KEY` | ✓ | Contenu de `publisher.key` (`cyinstall keygen`) : signe `update.json`. |
+| `CYINSTALLER_ROTATE_FROM_KEY` | | Ancienne clé secrète, seulement pour changer de clé ([09 §3](09-security.md#rotation-de-clé)). Peut rester en place : le maillon n'est ajouté qu'une fois. |
 | `WINDOWS_SIGNING_CERT` (+ `_PASSWORD`) | | Certificat PFX en base64. Absent → aucune signature Authenticode, la release est faite quand même. |
 | `AZURE_TRUSTED_SIGNING_*` | | Alternative au PFX (prévue). |
 

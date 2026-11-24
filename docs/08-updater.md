@@ -84,9 +84,18 @@ composant nouveau, coché par défaut, est ajouté.
   la cause (`15` pour un hook, `4` pour un fichier corrompu…).
 - Après coup : `cyinstall rollback --app <id>` restaure la version de `<install_dir>.cy-previous\`. Une seule version
   précédente est conservée ; après un rollback, il n'y en a plus (un second rollback est refusé).
-- **Démarrage confirmé** (optionnel) : relancée avec `--cy-updated-from`, l'app peut appeler
-  `cyinstall confirm --app <id>` une fois démarrée correctement. Si l'app ne confirme pas et qu'elle est relancée
-  trois fois sans confirmer, CyInstaller proposera le retour arrière. *(Prévu pour une version ultérieure.)*
+- **Démarrage confirmé** (optionnel, `"update": { "confirm_startup": true, "confirm_attempts": 3 }`) : après une
+  mise à jour, le moteur attend une confirmation (`{cyi_state}\apps\<id>\startup.json`).
+  1. Au tout début de son démarrage, l'app appelle `cyinstall startup` : chaque appel compte un lancement.
+  2. Une fois qu'elle fonctionne vraiment (fenêtre affichée, données chargées…), elle appelle `cyinstall confirm`.
+  3. Si elle a été lancée `confirm_attempts` fois sans confirmer, le lancement suivant reçoit le code `103`
+     (`ROLLBACK_SUGGESTED`). L'app quitte et ouvre `cyinstall-ui startup --wait-pid <pid> --relaunch` : la fenêtre
+     propose de **revenir** à la version précédente (rollback) ou de **garder** la nouvelle (vaut confirmation), puis
+     relance l'app.
+
+  Un retour arrière, une nouvelle mise à jour ou une version précédente qui n'existe plus mettent fin à l'attente.
+  Avec `cyinstall_client.hpp` : `if (cyinstall::startup_check()) return 0;` en première ligne, puis
+  `cyinstall::confirm();`.
 
 ## 4. Mises à jour du moteur lui-même
 
@@ -180,6 +189,8 @@ if (auto from = cyinstall::updated_from()) { /* afficher les nouveautés depuis 
 | `apply_on_exit(relaunch, relaunch_args)` | Lance l'updater détaché, qui attend la fin du processus courant. |
 | `show_update_window(relaunch, mandatory_blocks)` | Lance `cyinstall-ui.exe update ui` détaché. |
 | `updated_from()` | Valeur de `--cy-updated-from`, si présente. |
+| `startup_check(relaunch, relaunch_args)` | `startup` ; sur le code `103`, ouvre la fenêtre de retour arrière et rend `true` : l'app doit quitter. |
+| `confirm()` | `confirm` : la nouvelle version fonctionne. |
 | `json_string`, `json_bool`, `json_number` | Lecture des clés de premier niveau du résultat, sans bibliothèque JSON. |
 
 Testé de bout en bout par `e2e_phase6` (`tests/client_app`) : vérification, téléchargement, application à la

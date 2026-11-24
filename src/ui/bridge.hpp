@@ -46,10 +46,12 @@ public:
 
     Snapshot snapshot() const;
     void     reset();
+    void     set_lang(std::string lang);   // labels and messages are kept translated
 
 private:
     mutable std::mutex mutex_;
     Snapshot           data_;
+    std::string        lang_;
 };
 
 struct Question {

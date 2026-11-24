@@ -6,6 +6,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <atomic>
 #include <map>
 #include <thread>
@@ -190,6 +191,68 @@ RunResult run_elevated(const fs::path& exe, const std::wstring& args, const fs::
     GetExitCodeProcess(process.get(), &code);
     result.exit_code = static_cast<int>(code);
     return result;
+}
+
+namespace {
+
+bool sandbox_env_flag(const wchar_t* name)
+{
+    if (!sandbox_root()) return false;
+    wchar_t* value = nullptr;
+    size_t   len   = 0;
+    if (_wdupenv_s(&value, &len, name) != 0 || !value) return false;
+    const bool on = std::wstring(value) == L"1";
+    std::free(value);
+    return on;
+}
+
+} // namespace
+
+bool has_admin_rights_for_machine()
+{
+    if (is_elevated()) return true;
+    if (!sandbox_root()) return false;
+    return !sandbox_env_flag(L"CYI_TEST_REQUIRE_ELEVATION") || sandbox_env_flag(L"CYI_TEST_ELEVATED");
+}
+
+int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path& working_dir, bool wait, bool hidden)
+{
+    if (sandbox_env_flag(L"CYI_TEST_NO_ELEVATION")) {   // tests: no UAC, the child believes it is elevated
+        SetEnvironmentVariableW(L"CYI_TEST_ELEVATED", L"1");
+        std::wstring        line = quote_argument(exe.wstring()) + L" " + args;
+        STARTUPINFOW        si{sizeof(si)};
+        si.dwFlags     = STARTF_USESHOWWINDOW;
+        si.wShowWindow = hidden ? SW_HIDE : SW_SHOWNORMAL;
+        PROCESS_INFORMATION pi{};
+        const BOOL ok = CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                                       working_dir.empty() ? nullptr : working_dir.c_str(), &si, &pi);
+        SetEnvironmentVariableW(L"CYI_TEST_ELEVATED", nullptr);
+        if (!ok) win::throw_error("cannot start " + path_to_utf8(exe), GetLastError());
+        win::Handle thread(pi.hThread), process(pi.hProcess);
+        if (!wait) return 0;
+        WaitForSingleObject(process.get(), INFINITE);
+        DWORD code = 1;
+        GetExitCodeProcess(process.get(), &code);
+        return static_cast<int>(code);
+    }
+    SHELLEXECUTEINFOW sei{sizeof(sei)};
+    sei.fMask        = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    sei.lpVerb       = L"runas";
+    sei.lpFile       = exe.c_str();
+    sei.lpParameters = args.c_str();
+    sei.lpDirectory  = working_dir.empty() ? nullptr : working_dir.c_str();
+    sei.nShow        = hidden ? SW_HIDE : SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&sei)) {
+        const DWORD err = GetLastError();
+        if (err == ERROR_CANCELLED) throw Error(ExitCode::ElevationDenied, "administrator rights were refused");
+        win::throw_error("cannot start " + path_to_utf8(exe) + " elevated", err);
+    }
+    win::Handle process(sei.hProcess);
+    if (!wait || !process) return 0;
+    WaitForSingleObject(process.get(), INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(process.get(), &code);
+    return static_cast<int>(code);
 }
 
 } // namespace cyi

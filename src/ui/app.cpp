@@ -2,6 +2,7 @@
 
 #include <cyi/error.hpp>
 #include <cyi/fs_util.hpp>
+#include <cyi/messages.hpp>
 #include <cyi/platform.hpp>
 #include <cyi/text.hpp>
 
@@ -21,9 +22,10 @@ App::App(LaunchConfig cfg, Host& host) : cfg_(std::move(cfg)), host_(host), mode
         case Mode::Install:     init_install(); break;
         case Mode::Maintenance: init_maintenance(); break;
         case Mode::Update:      init_update(); break;
+        case Mode::Startup:     init_startup(); break;
         }
     } catch (const std::exception& e) {
-        fatal_ = e.what();
+        fatal_ = localize_message(e.what(), cfg_.lang);
     }
     if (flow_.empty()) flow_ = {Page::Finish};
 }
@@ -71,7 +73,8 @@ void App::next()
     if (!can_next()) return;
     switch (page()) {
     case Page::Summary:
-        start(mode_ == Mode::Install ? Action::Install : Action::Modify);
+        if (mode_ == Mode::Install && needs_elevation()) relaunch_elevated_install();
+        else start(mode_ == Mode::Install ? Action::Install : Action::Modify);
         return;
     case Page::Repair:
         start(Action::Repair);
@@ -85,6 +88,9 @@ void App::next()
         return;
     case Page::UpdateOffer:
         start(Action::Update);
+        return;
+    case Page::StartupCheck:
+        start(Action::Rollback);
         return;
     case Page::Finish: {
         const int code = result_.value("code", 1);
@@ -123,6 +129,7 @@ void App::start(Action action)
     case Action::Uninstall: runner_.start([this](OperationContext& c) { return run_uninstall_task(c); }, lang); break;
     case Action::Upgrade:   runner_.start([this](OperationContext& c) { return run_upgrade_task(c); }, lang); break;
     case Action::Update:    runner_.start([this](OperationContext& c) { return run_update_task(c); }, lang); break;
+    case Action::Rollback:  runner_.start([this](OperationContext& c) { return run_rollback_task(c); }, lang); break;
     case Action::None:      break;
     }
 }
@@ -150,6 +157,7 @@ std::string App::next_label() const
     case Page::Uninstall:   return T("Uninstall");
     case Page::Upgrade:     return T("Update");
     case Page::UpdateOffer: return T("Update now");
+    case Page::StartupCheck: return T("Go back");
     case Page::Finish:      return T("Close");
     default:                return T("Next");
     }
@@ -173,6 +181,7 @@ const char* App::page_title(Page p) const
     case Page::Upgrade:     return T("Update");
     case Page::UpdateCheck: return T("Checking");
     case Page::UpdateOffer: return T("Update");
+    case Page::StartupCheck: return T("Startup");
     }
     return "";
 }
@@ -225,12 +234,14 @@ void App::draw_buttons()
     if (!ending) {
         ImGui::SameLine();
         const bool offer   = page() == Page::UpdateOffer;
+        const bool keep    = page() == Page::StartupCheck;
         const bool blocked = offer && cfg_.mandatory_blocks && check_.value("mandatory", false);
-        const bool can_cancel = !blocked && (!busy || (runner_.running() && action_ != Action::Uninstall));
+        const bool can_cancel = !blocked && (!busy || (runner_.running() && action_ != Action::Uninstall && action_ != Action::Rollback));
         cyui::ScopedDisabled d(!can_cancel);
-        const std::string cancel = std::string(offer ? T("Later") : T("Cancel")) + "###cancel";
+        const std::string cancel = std::string(offer ? T("Later") : keep ? T("Keep it") : T("Cancel")) + "###cancel";
         if (cyui::button(cancel.c_str(), cyui::Variant::secondary, ImVec2(w, 0))) {
             if (runner_.running()) runner_.cancel().cancel();
+            else if (keep) keep_current_version();
             else finish(static_cast<int>(ExitCode::Cancelled));
         }
     }
@@ -246,7 +257,7 @@ void App::draw_question()
     }
     open = true;
     if (cyui::beginModal(T("Question"), &open, 440)) {
-        ImGui::TextWrapped("%s", q->text.c_str());
+        ImGui::TextWrapped("%s", localize_message(q->text, cfg_.lang).c_str());
         cyui::space(8);
         const int r = cyui::modalButtons(T("Yes"), T("No"));
         if (r == 1) runner_.prompt().answer(true);
@@ -276,7 +287,8 @@ void App::draw_shell()
         cyui::heading(title.c_str(), 1);
         ImGui::SameLine();
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + cyui::dp(6));
-        const char* what = mode_ == Mode::Install ? T("Installation") : mode_ == Mode::Update ? T("Update") : T("Maintenance");
+        const char* what = mode_ == Mode::Install ? T("Installation") : mode_ == Mode::Update ? T("Update")
+                         : mode_ == Mode::Startup ? T("Startup check") : T("Maintenance");
         std::string sub  = what;
         if (manifest_ && !manifest_->app.publisher.empty()) sub += "  -  " + manifest_->app.publisher;
         cyui::textDim("%s", sub.c_str());
@@ -316,6 +328,7 @@ void App::draw_shell()
             case Page::Upgrade:     page_upgrade(); break;
             case Page::UpdateCheck: page_update_check(); break;
             case Page::UpdateOffer: page_update_offer(); break;
+            case Page::StartupCheck: page_startup_check(); break;
             }
         }
         ImGui::EndChild();
@@ -409,6 +422,12 @@ void App::autopilot()
         return;
     case Page::Uninstall:
         if (cfg_.choice == "clean") uninstall_mode_ = 1;
+        break;
+    case Page::StartupCheck:
+        if (cfg_.choice == "keep") {
+            keep_current_version();
+            return;
+        }
         break;
     case Page::Finish:
         launch_after_ = false;

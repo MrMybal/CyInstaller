@@ -76,6 +76,12 @@ Il n'est jamais écrit à la main.
 | `assets.<os>-<arch>` | Fichiers par plateforme, chacun avec `file`, `sha256` (hex minuscule), `size` (octets). `installed_size` sert à vérifier l'espace disque. |
 | `changelog[]` | Historique des **N dernières versions** (20 par défaut), de la plus récente à la plus ancienne. `notes` est du Markdown. |
 
+### Rotation de clé
+
+`key_rotations` (facultatif) : la chaîne des changements de clé de l'éditeur, du plus ancien au plus récent
+(`from`, `to`, `signature`). Écrit par `cyinstall release --rotate-from` et recopié dans les releases suivantes ;
+vérification décrite en [09 §3](09-security.md#rotation-de-clé).
+
 ## 3. Importance effective
 
 Une installation en `1.3.0` qui voit `1.4.0` saute aussi `1.3.2`. L'importance à afficher

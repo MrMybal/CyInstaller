@@ -76,6 +76,15 @@ int message(const std::wstring& text, UINT icon)
     return 2;
 }
 
+// A machine-wide installation is maintained with administrator rights: this program starts again
+// elevated with the same arguments (one UAC prompt) and this copy ends. Throws if refused.
+bool elevate_for(const std::optional<Receipt>& r)
+{
+    if (!r || r->scope != Scope::Machine || has_admin_rights_for_machine()) return false;
+    start_elevated(current_executable(), current_arguments(), current_executable().parent_path(), false, false);
+    return true;
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
@@ -110,6 +119,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     app.add_option("--set", sets);
     app.add_flag("--install-prereqs", install_prereqs);
     app.add_flag("--install-optional-prereqs", install_optional);
+    std::string resume_install;
+    app.add_option("--resume-install", resume_install);   // internal: answers of the window that asked for rights
 
     auto* install = app.add_subcommand("install");
     install->add_option("--manifest", cfg.manifest_file);
@@ -136,6 +147,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     update->add_flag("--relaunch", cfg.relaunch);
     update->add_option("--relaunch-args", cfg.relaunch_args);
     update->add_flag("--mandatory-blocks", cfg.mandatory_blocks);
+    // Opened by the application after `cyinstall startup` answered 103: a window only if a rollback is still suggested.
+    auto* startup = app.add_subcommand("startup");
+    startup->add_option("--app", cfg.app_id);
+    startup->add_option("--wait-pid", cfg.wait_pid);
+    startup->add_flag("--relaunch", cfg.relaunch);
+    startup->add_option("--relaunch-args", cfg.relaunch_args);
 
     try {
         app.parse(static_cast<int>(argv.size()), argv.data());
@@ -149,6 +166,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     cfg.relocation_dir = relocated.empty() ? fs::path() : path_from_utf8(relocated);
     cfg.payload_sha256 = sha;
     cfg.engine_dir     = current_executable().parent_path();
+    cfg.resume_install = resume_install.empty() ? fs::path() : path_from_utf8(resume_install);
 
     fs::path setup_dir;   // extracted setup files, deleted at the end
     int      code = 0;
@@ -167,6 +185,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             if (!cfg.repo.empty() && cfg.manifest_file.empty())
                 return message(L"install --repo needs --manifest (the window shows the application before downloading)", MB_ICONERROR);
             cfg.manifest_file = fs::absolute(cfg.manifest_file);
+        } else if (*startup) {
+            if (cfg.app_id.empty()) {
+                const auto id = app_id_of_engine(current_executable());
+                if (!id) return message(L"--app <id> is required", MB_ICONERROR);
+                cfg.app_id = *id;
+            }
+            cfg.startup = run_startup(cfg.app_id, cfg.scope, false);   // the application counted its launch
+            const int c = cfg.startup.value("code", 0);
+            if (c != static_cast<int>(ExitCode::RollbackSuggested)) return c;   // nothing to show
+            cfg.mode     = Mode::Startup;
+            const auto r = find_installed(cfg.app_id, cfg.scope);
+            if (elevate_for(r)) return 0;
+            if (r && relocated.empty() && relocate_if_inside(r->install_dir, L" --app " + quote_argument(widen(cfg.app_id))))
+                return 0;   // the relocated copy takes over (the rollback replaces this folder)
         } else if (*maintenance || *uninstall || *update) {
             cfg.mode      = *update ? Mode::Update : Mode::Maintenance;
             cfg.preselect = *uninstall ? Action::Uninstall : Action::None;
@@ -177,8 +209,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                 cfg.app_id = *id;
                 inferred   = true;
             }
-            if (auto r = find_installed(cfg.app_id, cfg.scope);
-                r && relocated.empty() && relocate_if_inside(r->install_dir, inferred ? L" --app " + quote_argument(widen(cfg.app_id)) : L""))
+            const auto r = find_installed(cfg.app_id, cfg.scope);
+            if (elevate_for(r)) return 0;
+            if (r && relocated.empty() && relocate_if_inside(r->install_dir, inferred ? L" --app " + quote_argument(widen(cfg.app_id)) : L""))
                 return 0;   // the relocated copy takes over
         } else if (auto info = embedded_setup_info()) {
             // This program is a setup.
@@ -197,7 +230,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             }
             cfg.app_id = info->value("app_id", "");
             cfg.setup  = std::move(setup);
-            cfg.mode   = find_installed(cfg.app_id, cfg.scope) ? Mode::Maintenance : Mode::Install;
+            const auto installed = find_installed(cfg.app_id, cfg.scope);
+            cfg.mode             = installed ? Mode::Maintenance : Mode::Install;
+            if (!silent && elevate_for(installed)) {   // the elevated setup extracts itself again
+                std::vector<std::string> errors;
+                remove_tree(setup_dir, errors);
+                return 0;
+            }
 
             if (silent) {   // no window at all
                 if (cfg.mode != Mode::Install) {
@@ -230,6 +269,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                     OperationContext     ctx{tee, prompt, cancel, true, cfg.lang};
                     try {
                         code = run_install(r, ctx).value("code", 0);
+                    } catch (const ElevationRequired&) {   // --scope machine: the same setup, elevated
+                        code = start_elevated(current_executable(), current_arguments(), current_executable().parent_path(), true, true);
                     } catch (const Error& e) {
                         tee.log(LogLevel::Error, e.what());
                         code = static_cast<int>(e.code());

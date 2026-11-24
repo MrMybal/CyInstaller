@@ -50,7 +50,9 @@ DownloadOptions progress_options(std::string_view step, OperationContext& ctx, E
     return o;
 }
 
-// Verifies the signature and the content of a downloaded update.json.
+// Verifies the signature and the content of a downloaded update.json. The trusted key is the one
+// of the receipt, or the key it leads to through the rotation chain of update.json (each link is
+// signed by the previous key, so the unverified chain cannot introduce a key by itself).
 UpdateManifest verify_update_file(const fs::path& json_file, const fs::path& sig_file, const std::string& public_key,
                                   const std::string& app_id)
 {
@@ -58,15 +60,23 @@ UpdateManifest verify_update_file(const fs::path& json_file, const fs::path& sig
     const auto  bytes     = read_file_bytes(json_file);
     const auto  sig_bytes = read_file_bytes(sig_file);
     const std::string sig(sig_bytes.begin(), sig_bytes.end());
-    if (!verify_signature(bytes, sig, public_key))
-        throw Error(ExitCode::IntegrityFailed, "update.json signature is invalid: the release was not published by the expected key");
+    const auto invalid_signature = [] {
+        return Error(ExitCode::IntegrityFailed, "update.json signature is invalid: the release was not published by the expected key");
+    };
     json doc;
     try {
         doc = json::parse(bytes.begin(), bytes.end());
     } catch (const json::exception&) {
-        throw Error(ExitCode::InvalidManifest, "update.json is not valid JSON");
+        throw invalid_signature();
     }
-    UpdateManifest um = UpdateManifest::parse(doc);
+    UpdateManifest um;
+    try {
+        um = UpdateManifest::parse(doc);
+    } catch (const Error&) {
+        if (!verify_signature(bytes, sig, public_key)) throw invalid_signature();
+        throw;   // signed but not understood (newer schema...)
+    }
+    if (!verify_signature(bytes, sig, follow_key_rotations(um.key_rotations, app_id, public_key))) throw invalid_signature();
     if (um.app_id != app_id)
         throw Error(ExitCode::IntegrityFailed, "update.json belongs to another application (" + um.app_id + ")");
     return um;
@@ -388,6 +398,8 @@ json apply_update(ReleaseSource& src, detail::Opened& o, const UpdateManifest& u
     nr.manifest_sha256 = um.manifest.sha256;
     nr.engine_version  = um.engine_version.empty() ? std::string(kEngineVersion) : um.engine_version;
     nr.engine_protocol = std::max(um.engine_min_protocol, kProtocol);
+    nr.publisher_key   = follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key);   // update.json was verified with it
+    if (nr.publisher_key != r.publisher_key) ev.log(LogLevel::Info, "the publisher's signing key changed (rotation): new key trusted");
     nr.updated_at      = utc_now_iso8601();
 
     const Variables     old_vars = detail::receipt_variables(old_m, r);
@@ -478,6 +490,18 @@ json apply_update(ReleaseSource& src, detail::Opened& o, const UpdateManifest& u
     fs::remove(payload, ec);
     fs::remove(sibling(payload, L".verified"), ec);
     detail::schedule_leftover_backups(nr);
+
+    // Startup confirmation: the new version must call `confirm`, or a rollback is offered.
+    if (new_m.update.confirm_startup) {
+        PendingConfirmation p;
+        p.version          = new_ver;
+        p.previous_version = old_ver;
+        p.max_launches     = new_m.update.confirm_attempts;
+        p.since            = nr.updated_at;
+        save_pending_confirmation(nr.scope, nr.app_id, p);
+    } else {
+        clear_pending_confirmation(nr.scope, nr.app_id);
+    }
     if (req.relaunch) relaunch_app(new_m, nr, old_ver, req.relaunch_args, ev);
 
     return {{"code", 0},
@@ -623,13 +647,22 @@ json run_update(const UpdateRequest& req, OperationContext& ctx)
     // update.json: what --download-only prepared, or a fresh one.
     std::optional<Fetched> f;
     if (req.apply_only && req.version.empty()) f = cached_update(r);
+    if (f && !req.version.empty() && f->um.version.to_string() != req.version) f.reset();
     if (f && f->um.version <= *SemVer::parse(r.version)) f.reset();
     if (!f) f = fetch_update(*src, r, channel, req.version, ev);
     const UpdateManifest& um = f->um;
 
-    if (um.version <= *SemVer::parse(r.version))
+    // An older version only on explicit request: --version <older> --allow-downgrade (docs/09 §3).
+    const SemVer installed = *SemVer::parse(r.version);
+    const bool   downgrade = req.allow_downgrade && !req.version.empty() && um.version < installed;
+    if (um.version <= installed && !downgrade) {
+        if (!req.version.empty() && um.version < installed)
+            throw Error(ExitCode::InvalidArgs, "version " + um.version.to_string() + " is older than the installed " + r.version +
+                                                   " (add --allow-downgrade to install it anyway)");
         return {{"code", 0}, {"status", "up_to_date"}, {"app_id", r.app_id}, {"version", r.version},
                 {"message", r.name + " " + r.version + " is up to date"}};
+    }
+    if (downgrade) ev.log(LogLevel::Warn, "downgrading " + r.name + " from " + r.version + " to " + um.version.to_string());
 
     if (um.engine_min_protocol > kProtocol) {
         lock.release();
@@ -695,7 +728,8 @@ json run_update_from_package(const PackageUpdateRequest& req, OperationContext& 
 
     const auto version = SemVer::parse(req.version);
     if (!version) throw Error(ExitCode::InvalidArgs, "invalid version \"" + req.version + "\"");
-    if (*version <= *SemVer::parse(r.version))
+    const SemVer installed = *SemVer::parse(r.version);
+    if (*version == installed || (*version < installed && !req.allow_downgrade))
         return {{"code", 0}, {"status", "up_to_date"}, {"app_id", r.app_id}, {"version", r.version},
                 {"message", r.name + " " + r.version + " is already up to date"}};
 
@@ -793,6 +827,7 @@ json run_rollback(const RollbackRequest& req, OperationContext& ctx)
         if (fs::exists(p, ec)) later.push_back({p, true});
     schedule_delayed_delete(later);
     detail::schedule_leftover_backups(prev);
+    clear_pending_confirmation(prev.scope, prev.app_id);
 
     return {{"code", 0},
             {"status", "ok"},
@@ -801,6 +836,56 @@ json run_rollback(const RollbackRequest& req, OperationContext& ctx)
             {"previous_version", current},
             {"log", path_to_utf8(oplog.path())},
             {"message", r.name + " rolled back from " + current + " to " + prev.version}};
+}
+
+// --- startup / confirm ----------------------------------------------------------------------------
+
+json run_startup(const std::string& app_id, std::optional<Scope> scope, bool count)
+{
+    auto r = find_installed(app_id, scope);
+    if (!r) throw Error(ExitCode::NotInstalled, app_id + " is not installed");
+    json base = {{"app_id", r->app_id}, {"version", r->version}};
+
+    auto p = load_pending_confirmation(r->scope, r->app_id);
+    std::error_code ec;
+    const bool can_roll_back = fs::exists(previous_version_dir(r->install_dir) / L"_receipt.json", ec);
+    if (!p || p->version != r->version || !can_roll_back) {
+        if (p) clear_pending_confirmation(r->scope, r->app_id);   // stale: another version, or nothing to go back to
+        base.update({{"code", 0}, {"status", "ok"}, {"message", r->name + " " + r->version + ": nothing to confirm"}});
+        return base;
+    }
+    if (count) {
+        ++p->launches;
+        save_pending_confirmation(r->scope, r->app_id, *p);
+    }
+    base.update({{"previous_version", p->previous_version}, {"launches", p->launches}, {"max_launches", p->max_launches}});
+    if (p->launches > p->max_launches) {
+        base.update({{"code", static_cast<int>(ExitCode::RollbackSuggested)},
+                     {"status", "rollback_suggested"},
+                     {"message", r->name + " " + r->version + " was started " + std::to_string(p->launches - 1) +
+                                     " times without confirming it works: going back to " + p->previous_version +
+                                     " is suggested"}});
+        return base;
+    }
+    base.update({{"code", 0},
+                 {"status", "pending"},
+                 {"message", r->name + " " + r->version + " has not confirmed its startup yet (launch " +
+                                 std::to_string(p->launches) + " of " + std::to_string(p->max_launches) + ")"}});
+    return base;
+}
+
+json run_confirm(const std::string& app_id, std::optional<Scope> scope)
+{
+    auto r = find_installed(app_id, scope);
+    if (!r) throw Error(ExitCode::NotInstalled, app_id + " is not installed");
+    const auto p = load_pending_confirmation(r->scope, r->app_id);
+    clear_pending_confirmation(r->scope, r->app_id);
+    const bool was_pending = p && p->version == r->version;
+    return {{"code", 0},
+            {"status", was_pending ? "confirmed" : "ok"},
+            {"app_id", r->app_id},
+            {"version", r->version},
+            {"message", r->name + " " + r->version + (was_pending ? " confirmed" : ": nothing to confirm")}};
 }
 
 // --- skip / config --------------------------------------------------------------------------------

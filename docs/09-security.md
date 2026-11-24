@@ -47,19 +47,41 @@ Formats :
   enregistrée dans le reçu (`publisher_key`).
 - Ensuite, **chaque** `update.json` doit être signé par la clé du reçu. Un manifeste de nouvelle version qui
   annonce une autre clé est ignoré pour la vérification.
-- **Rotation de clé** *(prévue, pas encore implémentée)* : `update.json` pourra contenir
-  `"key_rotation": { "new_key": "ed25519:…", "signature": "…" }`, où `signature` est la nouvelle clé signée par
-  l'ancienne. Le moteur acceptera alors la nouvelle clé et mettra à jour le reçu.
+- **Rotation de clé** : voir ci-dessous.
 - **Mode test** : la variable `CYI_RELEASES_DIR` (releases lues dans un dossier local au lieu de GitHub) n'est prise
   en compte qu'en bac à sable (`CYI_SANDBOX`). Hors bac à sable, la source est toujours GitHub en HTTPS.
 - **Clé compromise ou perdue** : les utilisateurs devront réinstaller avec un nouveau setup (limite assumée).
   D'où l'importance de la sauvegarde hors ligne.
 
+### Rotation de clé
+
+Pour changer de clé (clé exposée, changement de poste de publication), l'éditeur publie une release signée par la
+**nouvelle** clé avec `cyinstall release --rotate-from <ancienne clé secrète>`. `update.json` contient alors la chaîne :
+
+```json
+"key_rotations": [
+  { "from": "ed25519:<ancienne>", "to": "ed25519:<nouvelle>", "signature": "<base64>" }
+]
+```
+
+- `signature` est la signature, par la clé `from`, du texte
+  `cyinstaller-key-rotation/v1\n<app_id>\n<from>\n<to>` : un maillon est lié à l'application.
+- Le moteur part de la clé du reçu et suit les maillons **correctement signés** (`from` = clé de confiance courante) ;
+  `update.json` doit être signé par la clé atteinte. Un maillon falsifié est ignoré, donc la signature échoue (code `4`).
+- La chaîne est recopiée dans toutes les releases suivantes : une installation qui a sauté la release de rotation la
+  suit quand même. Après une mise à jour réussie, le reçu garde la nouvelle clé.
+- `release` refuse un changement de `signing.publisher_key` sans `--rotate-from` quand le `update.json.sig` précédent
+  est disponible.
+- Limites : une clé **perdue** ne peut pas signer de maillon (réinstallation avec un nouveau setup) ; un setup hors ligne
+  plus récent signé par une nouvelle clé ne met pas à jour une installation de l'ancienne clé (passer par `update`).
+
 ### Rétrogradation
 
-Un `update.json` de version inférieure ou égale à la version installée n'est jamais appliqué (attaque par rejeu d'une
-ancienne version vulnérable) : `update` répond « à jour ». Revenir en arrière passe uniquement par le `rollback` local.
-*(`--allow-downgrade` est prévu, pas encore implémenté.)*
+Un `update.json` de version inférieure ou égale à la version installée n'est jamais appliqué automatiquement (attaque
+par rejeu d'une ancienne version vulnérable) : `update` répond « à jour ». Une version plus ancienne s'installe
+seulement sur demande explicite : `update --version <x.y.z> --allow-downgrade` (le `update.json` de cette version reste
+vérifié avec la clé de l'éditeur), le choix « Installer cette version plus ancienne » d'un setup, ou le `rollback`
+local.
 
 ## 4. Signature de code Authenticode — **prévue, pas encore disponible**
 

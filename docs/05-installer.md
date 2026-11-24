@@ -252,8 +252,15 @@ Options :
 - `--reset-config` : supprime le dossier `config` (l'app repart de sa configuration par défaut) ;
 - `--full` : réinstalle tous les fichiers, pas seulement ceux en défaut.
 
-*(Prévu, non implémenté)* Si le reçu lui-même est perdu mais que `install_dir\_cyinstall\cyinstaller.json` existe,
-`repair` reconstruira un reçu à partir du manifeste et du payload de la version indiquée dans `app-install.json`.
+**Reçu perdu** (dossier d'état supprimé, profil réinitialisé…) : `repair` le reconstruit.
+1. Le dossier d'installation vient de `--dir`, sinon de l'entrée Ajout/Suppression de programmes (`InstallLocation`).
+   Lancé depuis `_cyinstall\` sans `--app`, le moteur trouve l'app dans `app-install.json` et se relocalise.
+2. Le nouveau reçu reprend `app-install.json` (version, scope, canal, options, composants, dossiers) et la copie du
+   manifeste (`_cyinstall\cyinstaller.json`, dont la clé d'éditeur).
+3. Le paquet est celui de la version indiquée : `--payload`, sinon celui de la release, dont la somme de contrôle est lue
+   dans son `update.json` **signé** (vérifié avec la clé du manifeste, rotations comprises).
+4. Tous les fichiers du paquet (composants choisis) sont réinstallés et deviennent la liste du reçu ; le moteur, les
+   intégrations et l'entrée Ajout/Suppression de programmes sont recréés. Le résultat porte `"receipt_rebuilt": true`.
 
 ## 8. Modification (`modify`)
 
@@ -339,8 +346,20 @@ Pour l'appelant (app, CyHub, script), c'est transparent : il lance `_cyinstall\c
 ## 12. Scope `machine`
 
 - Dossier par défaut `{programfiles}\{app.name}`, clés HKLM, raccourcis communs, état dans `%ProgramData%\CyInstaller`.
-- Le processus entier tourne élevé (manifeste Windows `requireAdministrator` non utilisé : le moteur se relance via
-  `ShellExecute "runas"` quand il détecte qu'il en a besoin).
+- Le moteur n'exige pas l'élévation au lancement (pas de `requireAdministrator`) : il la demande **seulement quand une
+  opération en a besoin** (installation, réparation, modification, mise à jour, retour arrière ou désinstallation d'une
+  installation `machine`), avec une seule fenêtre UAC :
+  - **console** : la commande est relancée élevée, cachée, avec `--elevated-child --non-interactive --event-file <f>` ;
+    ses événements JSON sont réaffichés par la copie de départ (texte ou `--json`), qui rend son code de retour.
+    `--no-elevate` désactive ce comportement (code `9`). Les questions ne peuvent pas être posées dans la copie
+    élevée : passer `--yes` si une confirmation est nécessaire ;
+  - **interface** : l'assistant d'installation garde les réponses de l'utilisateur ; au clic sur *Installer*, il se
+    relance élevé avec `--resume-install <réponses.json>` et la nouvelle fenêtre passe directement à la progression.
+    La maintenance, la fenêtre de mise à jour et la fenêtre de démarrage se relancent élevées dès l'ouverture ;
+  - **setup silencieux** `--silent --scope machine` : relancé élevé (fenêtre UAC), il rend le code de la copie élevée.
+  Un refus de l'UAC donne le code `9` (`ELEVATION_DENIED`).
+- En bac à sable (tests), aucune élévation n'est nécessaire ; `CYI_TEST_REQUIRE_ELEVATION=1` simule le besoin et
+  `CYI_TEST_NO_ELEVATION=1` remplace la fenêtre UAC par un lancement normal.
 - Les dossiers `config`, `data`, `cache`, `logs` restent **par utilisateur** par défaut. La désinstallation clean ne nettoie
   que ceux de l'utilisateur qui lance la désinstallation ; les autres profils ne sont pas touchés (limite documentée).
 - Les mises à jour d'une app `machine` demandent l'élévation. À éviter pour les apps qui se mettent à jour souvent.

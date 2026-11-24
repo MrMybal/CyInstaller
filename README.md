@@ -46,6 +46,9 @@ app C++ : [`client/cyinstall_client.hpp`](client/cyinstall_client.hpp) (autres l
 - `e2e_phase6` : construit deux releases avec `cyinstall release`, installe la première avec son setup, puis une
   app C++ (`tests/client_app`) se met à jour par `cyinstall_client.hpp` et redémarre.
 - `tools/check_schema.py` (hors ctest, `pip install pyyaml jsonschema`) : workflows et schéma du manifeste.
+- `e2e_phase7` : confirmation du démarrage et retour arrière, rétrogradations, rotation de clé, élévation pour
+  « tous les utilisateurs » (simulée), reçu perdu reconstruit par `repair`.
+- `messages` : chaque message du moteur a sa version française (`tools/check_messages.py`, si Python est présent).
 - `e2e` à `e2e_phase4` : installent (avec prérequis), vérifient, réparent, modifient, mettent à jour (releases signées lues dans un dossier local) et désinstallent une application d'exemple avec `cyinstall.exe`, dans un **bac à sable** :
   la variable `CYI_SANDBOX` redirige tous les dossiers connus vers un dossier de test et toutes les écritures de
   registre vers `HKCU\Software\CyInstaller-Sandbox\<HKCU|HKLM>\…`. Rien n'est écrit dans le vrai profil.

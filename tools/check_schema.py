@@ -138,7 +138,7 @@ def main():
             for name, doc in valid.items():
                 f = Path(tmp) / "cyinstaller.json"
                 f.write_text(json.dumps(doc), encoding="utf-8")
-                r = subprocess.run([args.engine, "manifest", "validate", str(f)], capture_output=True, text=True)
+                r = subprocess.run([str(Path(args.engine).resolve()), "manifest", "validate", str(f)], capture_output=True, text=True)
                 check(r.returncode == 0, f"cyinstall manifest validate: {name}" + ("" if r.returncode == 0 else "\n" + r.stdout + r.stderr))
 
     print("all checks passed" if not failures else f"{failures} check(s) failed")

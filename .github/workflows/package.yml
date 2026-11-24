@@ -64,6 +64,9 @@ on:
       CYINSTALLER_SIGNING_KEY:
         description: Ed25519 secret key (cyinstall keygen) that signs update.json.
         required: true
+      CYINSTALLER_ROTATE_FROM_KEY:
+        description: Previous secret key, only to change signing.publisher_key (key rotation, docs/09 §3).
+        required: false
       WINDOWS_SIGNING_CERT:
         description: Authenticode certificate, PFX in base64. Absent = executables not signed.
         required: false
@@ -131,7 +134,7 @@ jobs:
         run: |
           $tag = gh release list --repo '${{ github.repository }}' --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName'
           if ($tag -and $tag -ne '${{ steps.version.outputs.tag }}') {
-            gh release download $tag --repo '${{ github.repository }}' --dir "$env:WORK/previous" --pattern 'update.json'
+            gh release download $tag --repo '${{ github.repository }}' --dir "$env:WORK/previous" --pattern 'update.json' --pattern 'update.json.sig'
             if ($LASTEXITCODE -ne 0) { Write-Host "::warning::the release $tag has no update.json" }
             else { Write-Host "previous release: $tag" }
           } else { Write-Host 'first release' }
@@ -169,6 +172,7 @@ jobs:
         shell: pwsh
         env:
           CYINSTALLER_SIGNING_KEY: ${{ secrets.CYINSTALLER_SIGNING_KEY }}
+          CYINSTALLER_ROTATE_FROM_KEY: ${{ secrets.CYINSTALLER_ROTATE_FROM_KEY }}
           CYI_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
           SIGN_COMMAND: ${{ steps.cert.outputs.command }}
         run: |

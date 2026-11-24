@@ -11,11 +11,12 @@
 | **4. Prérequis** ✅ | Catalogue, détection, résolveurs, vérification Authenticode, élévation groupée, redémarrage. | Installer une app qui exige le VC++ Redist et .NET sur une VM vierge. **Fait en partie** : test `e2e_phase4` (prérequis de test, plan élevé sans UAC), détection réelle sur cette machine, téléchargement et vérification réels des 8 entrées du catalogue. **Pas fait** : installation réelle d'un runtime Microsoft sur une VM vierge. |
 | **5. Interface CyUI** ✅ | `cyinstall-ui.exe` : assistant (bienvenue, licence, prérequis, dossier, composants, options, résumé, progression, fin), maintenance, désinstallation, fenêtre de mise à jour. `cyinstall pack` (setup hors ligne et en ligne). | Setup double-cliquable de bout en bout. **Fait** : test `ui` (setups construits par `pack`, chaque page parcourue automatiquement et capturée en PNG ; installation, modification, réparation, fenêtre de mise à jour, mise à jour par un setup plus récent, désinstallation, mode silencieux). |
 | **6. Publication** ✅ (sauf la vraie app) | `cyinstall release` (release complète en une commande), workflows `build.yml`, `release.yml` et `package.yml` (réutilisable), modèles dans `templates/`, `schema/cyinstaller.schema.json`, `client/cyinstall_client.hpp`, `--app` déduit du dossier `_cyinstall`. **Migration d'une première app réelle.** | Un tag sur l'app produit une release conforme ; l'app installée se met à jour. **Fait en local** : test `e2e_phase6` (deux releases construites par `cyinstall release`, setup publié installé en silencieux, app C++ qui se met à jour par l'en-tête client et redémarre), `tools/check_schema.py` (workflows et schéma). **Pas fait** : exécution des workflows sur GitHub et migration d'une vraie app (demandent un repo publié). |
+| **6b. Consolidation Windows** ✅ | Confirmation du démarrage (`startup` / `confirm`, code `103`, fenêtre « Revenir / Garder »), `--allow-downgrade` et installation d'un setup plus ancien, rotation de la clé de signature (`--rotate-from`, `key_rotations`), élévation à la demande pour le scope `machine` (CLI, interface, setup silencieux), `repair` qui reconstruit un reçu perdu, messages du moteur affichés en français. | **Fait** : test `e2e_phase7` (confirmation et retour arrière par la fenêtre, rétrogradations, rotation avec une installation qui saute la release de rotation et un maillon falsifié refusé, élévation simulée en bac à sable, reçu reconstruit depuis l'entrée Ajout/Suppression et depuis `--dir`), test `messages` (chaque message du moteur traduit), tests unitaires. |
 | **7. Linux** | Plateforme Linux (voir §2), backend UI SDL3/OpenGL, libcurl. | |
 | **8. macOS** | Plateforme macOS (voir §2). | |
 | **9. CyHub** | CyHub s'appuie sur le contrat CLI et les reçus. | |
 
-### Limites connues après la phase 6
+### Limites connues
 
 - **Les releases d'une app sur le vrai GitHub n'ont pas encore été testées** : les tests lisent les releases dans un
   dossier local (`CYI_RELEASES_DIR`). Le client HTTP lui-même est validé (téléchargements réels des prérequis depuis
@@ -28,15 +29,16 @@
   (1.2.5 après 1.3.0) est refusé. Les schémas `update.schema.json` et `options.schema.json` ne sont pas encore écrits.
 - Prérequis : la demande UAC réelle, l'exécution des vrais installeurs Microsoft (à faire sur une VM vierge), le repli
   `winget` (absent de cette machine) et la reprise après redémarrage (`RunOnce`, non implémentée) ne sont pas testés.
-- Rotation de clé, `--allow-downgrade` et `confirm` (rollback automatique si la nouvelle version ne démarre pas) :
-  prévus, pas implémentés.
+- Élévation : la vraie fenêtre UAC n'est pas testée automatiquement (simulée en bac à sable). Les questions ne
+  peuvent pas être posées par la copie élevée de la console (passer `--yes`). `check` d'une app `machine` lancé par un
+  utilisateur non administrateur ne peut pas écrire son cache dans `%ProgramData%` (à traiter).
+- Rotation de clé : une clé perdue ne peut pas être remplacée (réinstallation), et un setup hors ligne signé par une
+  nouvelle clé ne met pas à jour une installation de l'ancienne clé (la mise à jour par `update` le fait).
+- Reçu reconstruit : les dossiers créés par les options et les intégrations d'avant la perte ne sont plus suivis
+  individuellement (les intégrations sont recréées et de nouveau suivies).
 - Interface : les tests la pilotent en mode capture (fenêtre cachée, navigation automatique). Les clics réels, le
   sélecteur de dossier Windows, la fenêtre UAC et le setup en ligne (`websetup`) n'ont pas été essayés à la main.
-- Interface : l'installation « pour tous les utilisateurs » demande de lancer le setup en administrateur (pas de
-  relance élevée automatique avec les réponses déjà saisies).
-- Les messages d'erreur venant du moteur restent en anglais (les textes de l'interface sont en français/anglais).
-- Le scope `machine` exige de lancer `cyinstall.exe` depuis une invite administrateur (pas encore d'auto-élévation).
-- `repair` ne reconstruit pas encore un reçu perdu.
+- Messages : seuls le français et l'anglais existent ; un message absent du catalogue s'affiche en anglais.
 - Les hooks élevés (`"elevated": true`) ne sont pas couverts par les tests automatiques (ils demandent l'UAC).
 
 ## 2. Correspondances prévues pour Linux et macOS
@@ -73,7 +75,7 @@ gestionnaire de paquets, identifiant de bundle…), définie à la phase concern
 | 1 | Nom des exécutables : `cyinstall.exe` / `cyinstall-ui.exe` ? | Garder ces noms. | 0 |
 | 2 | Langue de la documentation et des messages par défaut. | Documentation en français ; messages du moteur en anglais + français dès la v1 (CyUI gère les deux). | 0 |
 | 3 | Mises à jour **delta** (ne télécharger que les fichiers changés). | Hors v1. Le reçu (hash par fichier) le permet : un `files.json` par release suffira à ne télécharger que la différence. | après 6 |
-| 4 | Rollback automatique si la nouvelle version ne démarre pas (`confirm`). | Prévu dans le protocole, implémenté après la phase 6. | après 6 |
+| 4 | Rollback automatique si la nouvelle version ne démarre pas (`confirm`). | **Fait** (phase 6b) : retour arrière proposé, jamais imposé, après `confirm_attempts` lancements sans confirmation. | 6b |
 | 5 | Plusieurs installations côte à côte de la même app (ex. stable + beta). | Non en v1 : une installation par `app.id` et par scope. | — |
 | 6 | Options de type secret (mot de passe, jeton). | Non en v1 : à gérer par l'app à son premier lancement. | — |
 | 7 | Taille maximale du setup hors ligne (ressource PE). | À mesurer ; au-delà de ~1 Go, ne proposer que le setup en ligne. | 5 |

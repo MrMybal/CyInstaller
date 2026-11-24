@@ -35,6 +35,7 @@ add_library(cyinstall_core STATIC
     src/op_prereq.cpp
     src/setup_package.cpp
     src/release.cpp
+    src/messages.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/catalog_prerequisites.cpp"
 )
 

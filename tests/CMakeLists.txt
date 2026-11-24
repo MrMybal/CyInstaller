@@ -9,6 +9,7 @@ add_executable(cyinstall_tests
     test_phase2.cpp
     test_phase3.cpp
     test_phase4.cpp
+    test_phase7.cpp
 )
 target_link_libraries(cyinstall_tests PRIVATE cyinstall_core cyi_doctest cyi_miniz)
 # Internal headers of the engine (detail:: helpers).
@@ -50,6 +51,12 @@ add_test(NAME e2e_phase4
             -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/e2e_phase4")
 
 set(_cyi_serial_tests e2e e2e_phase2 e2e_phase3 e2e_phase4)
+
+# Every message of the engine has a French version (tools/check_messages.py), when Python is there.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME messages COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_messages.py")
+endif()
 if(CYI_BUILD_UI)
     # Publication: `cyinstall release` (needs cyinstall-ui.exe for the setups), then the client header.
     add_test(NAME e2e_phase6
@@ -57,6 +64,12 @@ if(CYI_BUILD_UI)
                 -Cli "$<TARGET_FILE:cyinstall>" -ClientApp "$<TARGET_FILE:cyi_client_app>"
                 -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/e2e_phase6")
     list(APPEND _cyi_serial_tests e2e_phase6)
+    # Startup confirmation, downgrades, key rotation, elevation, lost receipt.
+    add_test(NAME e2e_phase7
+        COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_SOURCE_DIR}/e2e/phase7.ps1"
+                -Cli "$<TARGET_FILE:cyinstall>" -ClientApp "$<TARGET_FILE:cyi_client_app>"
+                -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/e2e_phase7")
+    list(APPEND _cyi_serial_tests e2e_phase7)
     # Interface: builds setups with `cyinstall pack` and goes through every page (screenshots in the work folder).
     add_test(NAME ui
         COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_SOURCE_DIR}/ui/capture.ps1"

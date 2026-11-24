@@ -6,6 +6,7 @@
 #include <cyi/error.hpp>
 #include <cyi/fs_safety.hpp>
 #include <cyi/fs_util.hpp>
+#include <cyi/messages.hpp>
 #include <cyi/operations.hpp>
 #include <cyi/options.hpp>
 #include <cyi/platform.hpp>
@@ -53,6 +54,7 @@ void App::init_install()
     }
     host_.set_title(widen(std::string(T("Installation")) + " - " + manifest_->app.name));
     flow_ = install_flow();
+    if (!cfg_.resume_install.empty()) resume_install(cfg_.resume_install);
 }
 
 // Default folder and default option values for the selected scope.
@@ -75,9 +77,47 @@ std::string App::folder_error() const
         return T("This folder cannot be used: choose a folder named after the application, for example inside Programs.");
     std::error_code ec;
     if (fs::exists(p, ec) && (!fs::is_directory(p, ec) || !is_directory_empty(p))) return T("This folder is not empty.");
-    if (scope_ == Scope::Machine && !is_elevated() && !sandbox_root())
-        return T("Installing for all users needs administrator rights: start the setup as administrator.");
     return {};
+}
+
+bool App::needs_elevation() const { return scope_ == Scope::Machine && !has_admin_rights_for_machine(); }
+
+// For all users: the same program again, elevated, with the answers given here. This window closes;
+// the elevated one goes straight to the installation (docs/05-installer.md §12).
+void App::relaunch_elevated_install()
+{
+    const fs::path answers = create_unique_directory(fs::temp_directory_path(), L"cyinstall-answers-") / L"answers.json";
+    write_json_atomic(answers, {{"scope", to_string(scope_)},
+                                {"dir", dir_},
+                                {"options", options_.values},
+                                {"components", components_},
+                                {"install_optional", install_optional_},
+                                {"launch_after", launch_after_}});
+    try {
+        start_elevated(current_executable(), current_arguments() + L" --resume-install " + quote_argument(answers.wstring()),
+                       current_executable().parent_path(), false, false);
+        finish(0);
+    } catch (const std::exception& e) {
+        std::vector<std::string> errors;
+        remove_tree(answers.parent_path(), errors);
+        elevation_error_ = localize_message(e.what(), cfg_.lang);
+    }
+}
+
+void App::resume_install(const fs::path& answers)
+{
+    const json a = read_json_file(answers);
+    std::vector<std::string> errors;
+    remove_tree(answers.parent_path(), errors);
+    if (auto s = scope_from_string(a.value("scope", ""))) scope_ = *s;
+    refresh_install_defaults();
+    dir_              = a.value("dir", dir_);
+    options_.values   = a.value("options", options_.defaults);
+    components_       = a.value("components", components_);
+    install_optional_ = a.value("install_optional", true);
+    launch_after_     = a.value("launch_after", true);
+    license_accepted_ = true;   // accepted in the first window
+    start(Action::Install);
 }
 
 void App::page_welcome()
@@ -142,7 +182,7 @@ void App::page_prereqs()
             try {
                 prereqs_ = prereq_future_.get();
             } catch (const std::exception& e) {
-                fatal_ = e.what();
+                fatal_ = localize_message(e.what(), cfg_.lang);
             }
             prereqs_ready_ = true;
         } else {
@@ -231,6 +271,9 @@ void App::page_folder()
     if (!err.empty()) {
         cyui::space(6);
         cyui::callout(cyui::Tone::warning, err.c_str());
+    } else if (needs_elevation()) {
+        cyui::space(6);
+        cyui::callout(cyui::Tone::info, T("Installing for all users needs administrator rights: Windows will ask for them when the installation starts."));
     }
 }
 
@@ -342,6 +385,14 @@ void App::page_summary()
             ImGui::TextWrapped("%s", missing.c_str());
         }
         cyui::endProperties();
+    }
+    if (mode_ == Mode::Install && needs_elevation()) {
+        cyui::space(8);
+        cyui::callout(cyui::Tone::info, T("Windows will ask for administrator rights, then the installation continues in a new window."));
+    }
+    if (!elevation_error_.empty()) {
+        cyui::space(6);
+        cyui::callout(cyui::Tone::error, elevation_error_.c_str());
     }
 }
 

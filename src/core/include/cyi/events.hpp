@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <iosfwd>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -33,7 +34,7 @@ public:
 // Human-readable console output.
 class TextEventSink final : public EventSink {
 public:
-    TextEventSink(bool quiet, bool verbose);
+    TextEventSink(bool quiet, bool verbose, std::string lang = {});   // lang: messages shown translated
     void start(std::string_view operation, std::string_view app_id) override;
     void step(std::string_view step, StepStatus status, std::string_view label) override;
     void progress(std::string_view step, uint64_t current, uint64_t total) override;
@@ -42,17 +43,20 @@ public:
 
 private:
     void end_progress_line();
+    bool french() const { return lang_.size() >= 2 && (lang_[0] == 'f' || lang_[0] == 'F') && (lang_[1] == 'r' || lang_[1] == 'R'); }
 
     bool                                  quiet_;
     bool                                  verbose_;
+    std::string                           lang_;
     bool                                  progress_line_ = false;
     std::chrono::steady_clock::time_point last_progress_{};
     std::mutex                            mutex_;
 };
 
-// JSON Lines on stdout, one object per event, each with "v" and "type".
+// JSON Lines on stdout (or another stream), one object per event, each with "v" and "type".
 class JsonEventSink final : public EventSink {
 public:
+    explicit JsonEventSink(std::ostream* out = nullptr) : out_(out) {}
     void start(std::string_view operation, std::string_view app_id) override;
     void step(std::string_view step, StepStatus status, std::string_view label) override;
     void progress(std::string_view step, uint64_t current, uint64_t total) override;
@@ -62,9 +66,13 @@ public:
 private:
     void emit(nlohmann::json event);
 
+    std::ostream*                         out_ = nullptr;   // nullptr = std::cout
     std::chrono::steady_clock::time_point last_progress_{};
     std::mutex                            mutex_;
 };
+
+// Sends JSON event lines written by another engine process (an elevated copy) to `sink`.
+void replay_json_events(std::istream& in, EventSink& sink);
 
 // Appends timestamped lines to a log file.
 class FileEventSink final : public EventSink {

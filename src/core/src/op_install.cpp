@@ -96,9 +96,8 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
     if (std::find(m.install.scopes.begin(), m.install.scopes.end(), r.scope) == m.install.scopes.end())
         throw Error(ExitCode::InvalidArgs,
                     m.app.name + " cannot be installed with scope \"" + std::string(to_string(r.scope)) + "\"");
-    if (r.scope == Scope::Machine && !is_elevated() && !sandbox_root())
-        throw Error(ExitCode::ElevationDenied,
-                    "a machine-wide installation needs administrator rights: run from an elevated prompt");
+    if (r.scope == Scope::Machine && !has_admin_rights_for_machine())
+        throw ElevationRequired("a machine-wide installation needs administrator rights: run from an elevated prompt");
 
     // Options: defaults (base variables only), then the provided values, then the questions.
     Variables  vars     = detail::base_variables(m, r.scope, r.version, r.arch);

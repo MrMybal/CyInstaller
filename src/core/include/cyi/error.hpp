@@ -30,6 +30,7 @@ enum class ExitCode : int {
     UpdateAvailable       = 100,
     SuccessRebootRequired = 101,
     UpdateReady           = 102,
+    RollbackSuggested     = 103,   // `startup`: the updated version never confirmed it started correctly
 };
 
 std::string_view exit_code_name(ExitCode code) noexcept;
@@ -41,6 +42,13 @@ public:
 
 private:
     ExitCode code_;
+};
+
+// An operation on a machine-wide installation without administrator rights (code ELEVATION_DENIED).
+// Front ends catch it to start themselves again elevated (docs/05-installer.md §12).
+class ElevationRequired : public Error {
+public:
+    explicit ElevationRequired(const std::string& message) : Error(ExitCode::ElevationDenied, message) {}
 };
 
 } // namespace cyi

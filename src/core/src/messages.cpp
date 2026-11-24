@@ -1,0 +1,386 @@
+// French versions of the engine's messages, matched by template (see cyi/messages.hpp).
+//
+// Each entry is an English template as written in the code, with {} for every variable part, and
+// its French version. The French side may reorder the parts with {0}, {1}... A variable part that
+// is itself a known message (the cause of an error...) is translated too.
+// Keep the templates in sync with the code: tools/check_messages.py lists the ones missing here.
+
+#include "cyi/messages.hpp"
+
+#include <algorithm>
+#include <mutex>
+#include <regex>
+#include <vector>
+
+namespace cyi {
+
+namespace {
+
+struct Template {
+    const char* en;
+    const char* fr;
+};
+
+// clang-format off
+const Template kFrench[] = {
+    // --- steps ------------------------------------------------------------------------------------
+    {"Building the package", "Construction du paquet"},
+    {"Building the setups", "Construction des setups"},
+    {"Checking installed files", "Vérification des fichiers installés"},
+    {"Checking prerequisites", "Vérification des prérequis"},
+    {"Cleaning up a previous installation", "Nettoyage d'une installation précédente"},
+    {"Creating shortcuts and registering the application", "Création des raccourcis et enregistrement de l'application"},
+    {"Downloading {}", "Téléchargement de {}"},
+    {"Downloading {} {}", "Téléchargement de {} {}"},
+    {"Extracting files", "Extraction des fichiers"},
+    {"Extracting {} {}", "Extraction de {} {}"},
+    {"Installing components", "Installation des composants"},
+    {"Installing files", "Installation des fichiers"},
+    {"Installing prerequisites (administrator)", "Installation des prérequis (administrateur)"},
+    {"Installing {}", "Installation de {}"},
+    {"Installing {} {}", "Installation de {} {}"},
+    {"Preparing the engine", "Préparation du moteur"},
+    {"Reading the release from {}", "Lecture de la version publiée depuis {}"},
+    {"Removing application data", "Suppression des données de l'application"},
+    {"Removing application files", "Suppression des fichiers de l'application"},
+    {"Removing components", "Suppression des composants"},
+    {"Removing shortcuts and registration", "Suppression des raccourcis et de l'enregistrement"},
+    {"Restoring shortcuts and registration", "Restauration des raccourcis et de l'enregistrement"},
+    {"Restoring {} file(s)", "Restauration de {} fichier(s)"},
+    {"Restoring {} {}", "Restauration de {} {}"},
+    {"Running {}", "Exécution de {}"},
+    {"Saving installation state", "Enregistrement de l'état de l'installation"},
+    {"Updating shortcuts and registration", "Mise à jour des raccourcis et de l'enregistrement"},
+    {"Verifying package integrity", "Vérification de l'intégrité du paquet"},
+    {"Waiting for the application to exit", "Attente de la fermeture de l'application"},
+    {"Writing and signing update.json", "Écriture et signature de update.json"},
+    {"{} is running", "{} est en cours d'exécution"},
+    {"Closing the application", "Fermeture de l'application"},
+
+    // --- results ----------------------------------------------------------------------------------
+    {"{} {} installed in {}", "{} {} installé dans {}"},
+    {"{} {} installed in {} (restart Windows to finish installing the prerequisites)",
+     "{} {} installé dans {} (redémarrez Windows pour terminer l'installation des prérequis)"},
+    {"{} has been uninstalled", "{} a été désinstallé"},
+    {"{} has been uninstalled ({} folder(s) kept)", "{} a été désinstallé ({} dossier(s) conservé(s))"},
+    {"{} {} repaired (no file needed restoring)", "{} {} réparé (aucun fichier à restaurer)"},
+    {"{} {} repaired ({} file(s) restored)", "{} {} réparé ({} fichier(s) restauré(s))"},
+    {"{} {}: installation OK", "{} {} : installation correcte"},
+    {"{} {}: {} problem(s) found, run repair", "{} {} : {} problème(s) trouvé(s), lancez une réparation"},
+    {"{} has been modified", "{} a été modifié"},
+    {"nothing to change", "rien à changer"},
+    {"{} {} is up to date", "{} {} est à jour"},
+    {"{} {} is already up to date", "{} {} est déjà à jour"},
+    {"{} {} is available (skipped)", "{} {} est disponible (version ignorée)"},
+    {"{} {} is available (recommended)", "{} {} est disponible (recommandée)"},
+    {"{} {} is available (optional)", "{} {} est disponible (facultative)"},
+    {"{} {} is available (critical, mandatory)", "{} {} est disponible (critique, obligatoire)"},
+    {"{} {} is available (recommended, mandatory)", "{} {} est disponible (recommandée, obligatoire)"},
+    {"{} {} is available (optional, mandatory)", "{} {} est disponible (facultative, obligatoire)"},
+    {"{} {} is downloaded and ready to install", "{} {} est téléchargée et prête à être installée"},
+    {"{} updated from {} to {}", "{} mis à jour de {} vers {}"},
+    {"{} rolled back from {} to {}", "{} revenu de {} à {}"},
+    {"{} {} confirmed", "{} {} confirmé"},
+    {"{} {}: nothing to confirm", "{} {} : rien à confirmer"},
+    {"{} {} has not confirmed its startup yet (launch {} of {})",
+     "{} {} n'a pas encore confirmé son démarrage (lancement {} sur {})"},
+    {"{} {} was started {} times without confirming it works: going back to {} is suggested",
+     "{} {} a été lancé {} fois sans confirmer qu'il fonctionne : il est conseillé de revenir à {}"},
+    {"automatic checks are disabled", "les vérifications automatiques sont désactivées"},
+    {"version {} will not be offered anymore", "la version {} ne sera plus proposée"},
+    {"{} installer(s) downloaded and verified", "{} installeur(s) téléchargé(s) et vérifié(s)"},
+    {"all required prerequisites are present", "tous les prérequis obligatoires sont présents"},
+    {"prerequisites installed: restart Windows to finish", "prérequis installés : redémarrez Windows pour terminer"},
+    {"prerequisites installed: restart Windows, then run the installation of {} again",
+     "prérequis installés : redémarrez Windows, puis relancez l'installation de {}"},
+    {"release {} written to {}", "version {} écrite dans {}"},
+    {"setup written: {}", "setup écrit : {}"},
+
+    // --- logs -------------------------------------------------------------------------------------
+    {"  missing  {}", "  absent  {}"},
+    {"  too old  {}  (found {})", "  trop ancien  {}  (trouvé {})"},
+    {"  missing  {}  (optional)", "  absent  {}  (facultatif)"},
+    {"{} {} ({}) in {}", "{} {} ({}) dans {}"},
+    {"{} {} ({}) in {} - clean", "{} {} ({}) dans {} - désinstallation complète"},
+    {"{} {} is available ({})", "{} {} est disponible ({})"},
+    {"{} {} is available ({}, mandatory)", "{} {} est disponible ({}, obligatoire)"},
+    {"a previous \"{}\" did not finish: undoing its changes", "une opération « {} » précédente n'a pas abouti : annulation de ses changements"},
+    {"a restart of Windows is needed to finish installing the prerequisites",
+     "un redémarrage de Windows est nécessaire pour terminer l'installation des prérequis"},
+    {"administrator rights are needed to install the prerequisites", "les droits d'administrateur sont nécessaires pour installer les prérequis"},
+    {"administrator rights refused: optional prerequisites skipped", "droits d'administrateur refusés : prérequis facultatifs ignorés"},
+    {"cannot delete shortcut {}", "impossible de supprimer le raccourci {}"},
+    {"cannot delete {} (in use?)", "impossible de supprimer {} (fichier utilisé ?)"},
+    {"cannot restart the application: {}", "impossible de relancer l'application : {}"},
+    {"configuration reset: {}", "configuration réinitialisée : {}"},
+    {"deleted registry key {}", "clé de registre supprimée : {}"},
+    {"deleted {}", "supprimé : {}"},
+    {"downgrading {} from {} to {}", "retour de {} de la version {} à la version {}"},
+    {"downloading {} from {}", "téléchargement de {} depuis {}"},
+    {"installing {} with winget ({})", "installation de {} avec winget ({})"},
+    {"manifest copy not found in the installation: hooks are skipped", "copie du manifeste introuvable dans l'installation : hooks ignorés"},
+    {"manifest {}: {}", "manifeste {} : {}"},
+    {"manual download: {}", "téléchargement manuel : {}"},
+    {"migrated {} -> {}", "migré : {} -> {}"},
+    {"migrated, but the old folder is kept: {}", "migré, mais l'ancien dossier est conservé : {}"},
+    {"migration skipped: {} is not empty", "migration ignorée : {} n'est pas vide"},
+    {"missing prerequisite: {}", "prérequis manquant : {}"},
+    {"missing: {}", "manquant : {}"},
+    {"modified: {}", "modifié : {}"},
+    {"offline: {}", "hors ligne : {}"},
+    {"old uninstaller not found ({}): skipped", "ancien désinstalleur introuvable ({}) : ignoré"},
+    {"old uninstaller not registered anymore: skipped", "ancien désinstalleur plus enregistré : ignoré"},
+    {"optional prerequisite not installed: {}", "prérequis facultatif non installé : {}"},
+    {"optional prerequisite still missing: {}", "prérequis facultatif toujours absent : {}"},
+    {"prerequisites not checked: {}", "prérequis non vérifiés : {}"},
+    {"removed {}", "supprimé : {}"},
+    {"restarted {}", "relancé : {}"},
+    {"rollback: {}", "annulation : {}"},
+    {"rolling back changes", "annulation des changements"},
+    {"rolling back to {}", "retour à la version {}"},
+    {"running the operation with the engine of the release", "exécution de l'opération avec le moteur de la nouvelle version"},
+    {"running the previous uninstaller: {}", "exécution de l'ancien désinstalleur : {}"},
+    {"running: {} (pid {})", "en cours d'exécution : {} (pid {})"},
+    {"signed {}", "signé : {}"},
+    {"the application did not exit within 60 s", "l'application ne s'est pas fermée en 60 s"},
+    {"the engine copy (_cyinstall) is incomplete", "la copie du moteur (_cyinstall) est incomplète"},
+    {"the new version uses other configuration/data folders: existing data is not moved",
+     "la nouvelle version utilise d'autres dossiers de configuration ou de données : les données existantes ne sont pas déplacées"},
+    {"the previous operation could not be fully undone: run repair", "l'opération précédente n'a pas pu être entièrement annulée : lancez une réparation"},
+    {"the publisher's signing key changed (rotation): new key trusted", "la clé de signature de l'éditeur a changé (rotation) : nouvelle clé acceptée"},
+    {"the receipt of {} was lost: rebuilt from {}", "le reçu de {} était perdu : reconstruit depuis {}"},
+    {"unknown integration type \"{}\" left in place", "type d'intégration inconnu « {} » laissé en place"},
+    {"unreadable transaction journal: {}", "journal de transaction illisible : {}"},
+    {"URL scheme \"{}:\" is already registered by another application: skipped", "le protocole « {}: » est déjà utilisé par une autre application : ignoré"},
+    {"verified {}: {}", "vérifié {} : {}"},
+    {"{} file(s) not installed by the setup were kept in {}", "{} fichier(s) non installé(s) par le setup ont été conservés dans {}"},
+    {"{} is already opened by {}: {} is added to \"Open with\"", "{} est déjà ouvert par {} : {} est ajouté à « Ouvrir avec »"},
+    {"{}: installer returned {} ({})", "{} : l'installeur a renvoyé {} ({})"},
+    {"{}: {} not available, other checks passed", "{} : {} indisponible, les autres contrôles sont passés"},
+    {"{}: asking Windows for administrator rights", "{} : demande des droits d'administrateur à Windows"},
+
+    // --- errors -----------------------------------------------------------------------------------
+    {"a clean uninstallation deletes user data: confirm it with --yes", "une désinstallation complète supprime des données de l'utilisateur : confirmez avec --yes"},
+    {"a machine-wide installation needs administrator rights: run from an elevated prompt",
+     "une installation pour tous les utilisateurs demande les droits d'administrateur : lancez-la depuis une invite administrateur"},
+    {"this machine-wide installation needs administrator rights: run from an elevated prompt",
+     "cette installation pour tous les utilisateurs demande les droits d'administrateur : lancez la commande depuis une invite administrateur"},
+    {"removing a machine-wide installation needs administrator rights: run from an elevated prompt",
+     "désinstaller une installation pour tous les utilisateurs demande les droits d'administrateur : lancez la commande depuis une invite administrateur"},
+    {"administrator rights were refused", "les droits d'administrateur ont été refusés"},
+    {"another operation is already running on {}", "une autre opération est déjà en cours sur {}"},
+    {"app-install.json has no valid version", "app-install.json ne contient pas de version valide"},
+    {"app.id changed ({} -> {}): it must never change", "app.id a changé ({} -> {}) : il ne doit jamais changer"},
+    {"application folder not found: {}", "dossier de l'application introuvable : {}"},
+    {"archive entry escapes destination: {}", "une entrée de l'archive sort du dossier de destination : {}"},
+    {"cannot create {}", "impossible de créer {}"},
+    {"cannot extract {} (corrupted archive?)", "impossible d'extraire {} (archive endommagée ?)"},
+    {"cannot install into {}: {}", "impossible d'installer dans {} : {}"},
+    {"cannot open archive {}", "impossible d'ouvrir l'archive {}"},
+    {"cannot reach {}", "impossible de joindre {}"},
+    {"cannot read {}", "impossible de lire {}"},
+    {"cannot update the cache in {}", "impossible de mettre à jour le cache dans {}"},
+    {"cannot write {}", "impossible d'écrire {}"},
+    {"CHANGELOG has no section for version {}", "le CHANGELOG n'a pas de section pour la version {}"},
+    {"channel \"{}\" is not offered by this application", "le canal « {} » n'est pas proposé par cette application"},
+    {"checksum mismatch for {}", "somme de contrôle incorrecte pour {}"},
+    {"checksum mismatch for {} (expected {}, got {})", "somme de contrôle incorrecte pour {} (attendu {}, obtenu {})"},
+    {"cyinstaller.json does not match update.json", "cyinstaller.json ne correspond pas à update.json"},
+    {"download cancelled", "téléchargement annulé"},
+    {"engine not found: {}", "moteur introuvable : {}"},
+    {"extraction cancelled", "extraction annulée"},
+    {"GitHub API rate limit reached, try again later", "limite de requêtes de l'API GitHub atteinte, réessayez plus tard"},
+    {"HTTP 404 for {}/{}", "HTTP 404 pour {}/{}"},
+    {"HTTP {} for {}", "HTTP {} pour {}"},
+    {"incomplete download ({} of {} bytes)", "téléchargement incomplet ({} octets sur {})"},
+    {"invalid manifest in the release:\n{}", "manifeste invalide dans la version publiée :\n{}"},
+    {"invalid manifest in version {}:\n{}", "manifeste invalide dans la version {} :\n{}"},
+    {"invalid manifest:\n{}", "manifeste invalide :\n{}"},
+    {"invalid version \"{}\"", "version « {} » invalide"},
+    {"invalid version \"{}\" (expected x.y.z)", "version « {} » invalide (attendu : x.y.z)"},
+    {"invalid zip archive {}", "archive zip invalide : {}"},
+    {"license file not found: {}", "fichier de licence introuvable : {}"},
+    {"missing prerequisites: {} (install them, or run again with --install-prereqs)",
+     "prérequis manquants : {} (installez-les, ou relancez avec --install-prereqs)"},
+    {"no matching file in the latest release of {}", "aucun fichier correspondant dans la dernière version de {}"},
+    {"no package found in {} (expected {}-{}-win-<arch>.zip)", "aucun paquet trouvé dans {} (attendu : {}-{}-win-<arch>.zip)"},
+    {"no previous version of {} is kept: nothing to roll back to", "aucune version précédente de {} n'est conservée : retour arrière impossible"},
+    {"no publisher key: updates cannot be verified", "pas de clé d'éditeur : les mises à jour ne peuvent pas être vérifiées"},
+    {"no release published for {}", "aucune version publiée pour {}"},
+    {"no release published on {}", "aucune version publiée sur {}"},
+    {"no signing key (CYINSTALLER_SIGNING_KEY)", "aucune clé de signature (CYINSTALLER_SIGNING_KEY)"},
+    {"not deleting {}: {}", "{} n'est pas supprimé : {}"},
+    {"not enough disk space ({} MB needed)", "espace disque insuffisant ({} Mo nécessaires)"},
+    {"operation cancelled", "opération annulée"},
+    {"option \"{}\" cannot be changed after installation", "l'option « {} » ne peut pas être changée après l'installation"},
+    {"package not found: {}", "paquet introuvable : {}"},
+    {"platform {} is not declared in platforms.windows.archs", "la plateforme {} n'est pas déclarée dans platforms.windows.archs"},
+    {"prerequisite {}: {}", "prérequis {} : {}"},
+    {"prerequisites could not be installed: {}", "les prérequis n'ont pas pu être installés : {}"},
+    {"previous installation cleanup failed: {}", "le nettoyage de l'installation précédente a échoué : {}"},
+    {"receipt was written by a newer engine (schema {})", "le reçu a été écrit par un moteur plus récent (schéma {})"},
+    {"refusing download from untrusted host: {}", "téléchargement refusé depuis un hôte non approuvé : {}"},
+    {"refusing non-HTTPS URL: {}", "adresse non HTTPS refusée : {}"},
+    {"skipped_versions can only be cleared (empty value)", "skipped_versions ne peut qu'être vidé (valeur vide)"},
+    {"the application folder must not contain {}/ (reserved)", "le dossier de l'application ne doit pas contenir {}/ (réservé)"},
+    {"the engine package has no cyinstall.exe", "le paquet du moteur ne contient pas cyinstall.exe"},
+    {"the folder {} is not empty", "le dossier {} n'est pas vide"},
+    {"the key to rotate from is the current signing.publisher_key", "la clé à remplacer est déjà signing.publisher_key"},
+    {"the manifest copy in {} is missing or invalid", "la copie du manifeste dans {} est absente ou invalide"},
+    {"the manifest copy of the installation is missing or invalid ({}): reinstall the application",
+     "la copie du manifeste de l'installation est absente ou invalide ({}) : réinstallez l'application"},
+    {"the manifest of the previous version is missing", "le manifeste de la version précédente est absent"},
+    {"the manifest of version {} does not match update.json", "le manifeste de la version {} ne correspond pas à update.json"},
+    {"the new version declares another application id", "la nouvelle version déclare un autre identifiant d'application"},
+    {"the output folder is not empty: {}", "le dossier de sortie n'est pas vide : {}"},
+    {"the package checksum is unknown: pass --sha256 or a local --payload", "la somme de contrôle du paquet est inconnue : passez --sha256 ou un --payload local"},
+    {"the package does not contain {}", "le paquet ne contient pas {}"},
+    {"the package does not contain {}: wrong version?", "le paquet ne contient pas {} : mauvaise version ?"},
+    {"the package inside the setup is damaged", "le paquet contenu dans le setup est endommagé"},
+    {"the package is for another application", "le paquet est destiné à une autre application"},
+    {"the package must not contain the reserved folder {}/", "le paquet ne doit pas contenir le dossier réservé {}/"},
+    {"the package was not published with the key of the installed application",
+     "le paquet n'a pas été publié avec la clé de l'application installée"},
+    {"the previous uninstaller returned {}", "l'ancien désinstalleur a renvoyé {}"},
+    {"the previous uninstaller timed out", "l'ancien désinstalleur a dépassé son délai"},
+    {"the release needs engine protocol {} and the downloaded engine is still too old",
+     "la version publiée demande le protocole {} et le moteur téléchargé est encore trop ancien"},
+    {"the release needs engine protocol {} but provides no engine", "la version publiée demande le protocole {} mais ne fournit pas de moteur"},
+    {"the setup is incomplete ({} missing)", "le setup est incomplet ({} manquant)"},
+    {"the signing command failed for {} (exit code {})", "la commande de signature a échoué pour {} (code {})"},
+    {"the signing key does not match signing.publisher_key of the manifest", "la clé de signature ne correspond pas à signing.publisher_key du manifeste"},
+    {"the update.json of version {} is not signed by the publisher", "le update.json de la version {} n'est pas signé par l'éditeur"},
+    {"this program is not a setup", "ce programme n'est pas un setup"},
+    {"this release has no package for win-{}", "cette version n'a pas de paquet pour win-{}"},
+    {"too many redirects for {}", "trop de redirections pour {}"},
+    {"uninstallation cancelled", "désinstallation annulée"},
+    {"unknown component \"{}\"", "composant « {} » inconnu"},
+    {"unknown prerequisite \"{}\"", "prérequis « {} » inconnu"},
+    {"unknown setting \"{}\"", "réglage « {} » inconnu"},
+    {"unknown setting \"{}\" (channel, auto_check, auto_download, skipped_versions)",
+     "réglage « {} » inconnu (channel, auto_check, auto_download, skipped_versions)"},
+    {"unsafe path in archive: \"{}\"", "chemin dangereux dans l'archive : « {} »"},
+    {"update.json belongs to another application ({})", "update.json appartient à une autre application ({})"},
+    {"update.json signature is invalid: the release was not published by the expected key",
+     "la signature de update.json est invalide : la version n'a pas été publiée avec la clé attendue"},
+    {"update.json uses schema {}, newer than this engine supports", "update.json utilise le schéma {}, plus récent que ce moteur"},
+    {"version {} has no package for {}", "la version {} n'a pas de paquet pour {}"},
+    {"version {} is mandatory and cannot be skipped", "la version {} est obligatoire et ne peut pas être ignorée"},
+    {"version {} is not greater than the published {}", "la version {} n'est pas supérieure à la version publiée {}"},
+    {"version {} is older than the installed {} (add --allow-downgrade to install it anyway)",
+     "la version {} est plus ancienne que la version installée {} (ajoutez --allow-downgrade pour l'installer quand même)"},
+    {"{} (rollback incomplete)", "{} (annulation incomplète)"},
+    {"{} (rollback incomplete, run repair)", "{} (annulation incomplète, lancez une réparation)"},
+    {"{} (rollback incomplete, see {})", "{} (annulation incomplète, voir {})"},
+    {"{} cannot be installed with scope \"{}\"", "{} ne peut pas être installé avec la portée « {} »"},
+    {"{} does not allow a custom folder", "{} n'autorise pas le choix du dossier"},
+    {"{} exists and is not a folder", "{} existe et n'est pas un dossier"},
+    {"{} expects true or false", "{} attend true ou false"},
+    {"{} in the package does not match the installed version {}", "{} dans le paquet ne correspond pas à la version installée {}"},
+    {"{} is not available for this architecture ({})", "{} n'est pas disponible pour cette architecture ({})"},
+    {"{} is not in {}", "{} n'est pas dans {}"},
+    {"{} is not installed", "{} n'est pas installé"},
+    {"{} is not installed (no receipt, and no installation folder found: give it with --dir)",
+     "{} n'est pas installé (pas de reçu, et aucun dossier d'installation trouvé : indiquez-le avec --dir)"},
+    {"{} is running: close it and try again", "{} est en cours d'exécution : fermez-le et réessayez"},
+    {"{} is still running: close it and try again", "{} est toujours en cours d'exécution : fermez-le et réessayez"},
+    {"{} {} is already installed in {}", "{} {} est déjà installé dans {}"},
+    {"{}: SHA-256 does not match the source", "{} : le SHA-256 ne correspond pas à la source"},
+    {"{}: SHA-256 mismatch", "{} : SHA-256 incorrect"},
+    {"{}: SHA-512 does not match the source", "{} : le SHA-512 ne correspond pas à la source"},
+    {"{}: signed by \"{}\", expected {}", "{} : signé par « {} », attendu {}"},
+    {"{}: the installer could not be verified", "{} : l'installeur n'a pas pu être vérifié"},
+    {"{}: the installer has no valid digital signature", "{} : l'installeur n'a pas de signature numérique valide"},
+    {"the previous update.json is not signed by signing.publisher_key nor by a key of the rotation chain: use --rotate-from <previous secret key>",
+     "le update.json précédent n'est signé ni par signing.publisher_key ni par une clé de la chaîne de rotation : utilisez --rotate-from <ancienne clé secrète>"},
+    {"signing.publisher_key changed since the previous release: installed copies would refuse the update. Use --rotate-from <previous secret key>",
+     "signing.publisher_key a changé depuis la version précédente : les installations existantes refuseraient la mise à jour. Utilisez --rotate-from <ancienne clé secrète>"},
+    {"the elevated copy ended without a result (exit code {})", "la copie élevée s'est arrêtée sans résultat (code {})"},
+
+    // --- questions --------------------------------------------------------------------------------
+    {"A previous installation was found. Clean it up?", "Une installation précédente a été trouvée. La nettoyer ?"},
+    {"Close {} now?", "Fermer {} maintenant ?"},
+    {"Uninstall {} {}?", "Désinstaller {} {} ?"},
+    {"Uninstall {} {} and delete its data?", "Désinstaller {} {} et supprimer ses données ?"},
+    {"Install the missing prerequisites ({})?", "Installer les prérequis manquants ({}) ?"},
+    {"Install the optional prerequisite {}?", "Installer le prérequis facultatif {} ?"},
+    {"Install the optional prerequisite {} ({})?", "Installer le prérequis facultatif {} ({}) ?"},
+    {"Install {} with winget instead?", "Installer {} avec winget à la place ?"},
+};
+// clang-format on
+
+struct Compiled {
+    std::regex  re;
+    std::string fr;
+    size_t      literal = 0;   // characters outside {}: the most specific template wins
+};
+
+const std::vector<Compiled>& french()
+{
+    static std::vector<Compiled> list;
+    static std::once_flag        once;
+    std::call_once(once, [] {
+        for (const auto& t : kFrench) {
+            const std::string en = t.en;
+            std::string       pattern = "^";
+            size_t            literal = 0;
+            for (size_t i = 0; i < en.size(); ++i) {
+                if (en.compare(i, 2, "{}") == 0) {
+                    pattern += "([\\s\\S]*?)";
+                    ++i;
+                    continue;
+                }
+                const char c = en[i];
+                if (std::string_view("\\^$.|?*+()[]{}").find(c) != std::string_view::npos) pattern += '\\';
+                pattern += c;
+                ++literal;
+            }
+            pattern += "$";
+            list.push_back({std::regex(pattern), t.fr, literal});
+        }
+        std::stable_sort(list.begin(), list.end(), [](const Compiled& a, const Compiled& b) { return a.literal > b.literal; });
+    });
+    return list;
+}
+
+std::string translate(std::string_view message, int depth)
+{
+    const std::string text(message);
+    if (depth > 3 || text.empty()) return text;
+    for (const auto& t : french()) {
+        std::smatch m;
+        if (!std::regex_match(text, m, t.re)) continue;
+        std::vector<std::string> parts;
+        for (size_t i = 1; i < m.size(); ++i) parts.push_back(translate(m[i].str(), depth + 1));
+        std::string out;
+        size_t      next = 0;
+        for (size_t i = 0; i < t.fr.size(); ++i) {
+            const size_t close = t.fr[i] == '{' ? t.fr.find('}', i) : std::string::npos;
+            const std::string inside = close == std::string::npos ? std::string() : t.fr.substr(i + 1, close - i - 1);
+            const bool digits = !inside.empty() && std::all_of(inside.begin(), inside.end(), [](char c) { return c >= '0' && c <= '9'; });
+            if (close != std::string::npos && (inside.empty() || digits)) {
+                const size_t index = digits ? std::stoul(inside) : next++;   // {} in order, {n} by position
+                if (index < parts.size()) out += parts[index];
+                i = close;
+                continue;
+            }
+            out += t.fr[i];
+        }
+        return out;
+    }
+    return text;
+}
+
+} // namespace
+
+std::string localize_message(std::string_view message, std::string_view lang)
+{
+    if (lang.size() < 2 || (lang.substr(0, 2) != "fr" && lang.substr(0, 2) != "FR")) return std::string(message);
+    try {
+        return translate(message, 0);
+    } catch (const std::exception&) {   // never let a translation break the output
+        return std::string(message);
+    }
+}
+
+} // namespace cyi

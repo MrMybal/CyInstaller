@@ -29,6 +29,7 @@ struct ReleaseRequest {
     fs::path    previous_update;  // update.json of the previous release, for the checks
     fs::path    notes_file;       // optional: writes the release notes (Markdown) there
     int         history = 20;
+    std::string rotate_from_secret;   // previous secret key: adds a key rotation link (docs/09 §3)
 };
 
 // Builds the release folder: payload zip, setup, websetup, engine zip, cyinstaller.json,

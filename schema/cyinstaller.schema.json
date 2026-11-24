@@ -349,7 +349,9 @@
         "channels": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }, "minItems": 1, "default": ["stable"] },
         "default_channel": { "type": "string", "default": "stable" },
         "check_interval_hours": { "type": "integer", "minimum": 0, "default": 24 },
-        "auto_download": { "type": "boolean", "default": true }
+        "auto_download": { "type": "boolean", "default": true },
+        "confirm_startup": { "type": "boolean", "default": false, "description": "After an update the application must call `cyinstall confirm`, otherwise a rollback is offered." },
+        "confirm_attempts": { "type": "integer", "minimum": 1, "maximum": 20, "default": 3 }
       }
     },
 

@@ -11,6 +11,9 @@
 
 #include "cyui_include.hpp"
 
+#include <algorithm>
+#include <cstdio>
+
 namespace cyi::ui {
 
 void App::init_update()
@@ -137,6 +140,81 @@ json App::run_update_task(OperationContext& ctx)
     r.install_prereqs = true;
     r.prereqs_decided = true;
     return run_update(r, ctx);
+}
+
+// --- Startup check: `cyinstall-ui startup [--app <id>] [--wait-pid] [--relaunch]` --------------------
+// Shown only when `startup` answered 103: the updated version was started several times without
+// ever calling `confirm`. The user goes back to the previous version or keeps this one.
+
+void App::init_startup()
+{
+    receipt_ = find_installed(cfg_.app_id, cfg_.scope);
+    if (!receipt_) throw Error(ExitCode::NotInstalled, cfg_.app_id + " is not installed");
+    manifest_ = detail::load_installed_manifest(*receipt_);
+    if (!manifest_) throw Error(ExitCode::InvalidManifest, "the manifest copy of the installation is missing");
+    host_.set_title(widen(std::string(T("Startup check")) + " - " + manifest_->app.name));
+    flow_ = {Page::StartupCheck, Page::Progress, Page::Finish};
+}
+
+void App::page_startup_check()
+{
+    const auto&       s       = cfg_.startup;
+    const std::string current = s.value("version", receipt_->version);
+    const std::string prev    = s.value("previous_version", "");
+    const std::string title   = manifest_->app.name + " " + current + " " + T("does not seem to start correctly");
+    cyui::heading(title.c_str(), 2);
+    cyui::space(8);
+    char text[512];
+    std::snprintf(text, sizeof(text), T("Since its update, the application was started %d times without confirming that it works."),
+                  std::max(1, s.value("launches", 1) - 1));
+    ImGui::TextWrapped("%s", text);
+    cyui::space(6);
+    std::snprintf(text, sizeof(text), T("You can go back to version %s, kept by the last update. Your settings and data are not touched."),
+                  prev.c_str());
+    ImGui::TextWrapped("%s", text);
+    cyui::space(10);
+    std::snprintf(text, sizeof(text), T("Keep it: version %s stays installed and this question will not be asked again for it."),
+                  current.c_str());
+    cyui::callout(cyui::Tone::info, text);
+}
+
+void App::relaunch_installed_app()
+{
+    if (!cfg_.relaunch || !cfg_.capture_dir.empty()) return;
+    try {
+        const auto r = find_installed(receipt_->app_id, receipt_->scope);
+        const auto m = r ? detail::load_installed_manifest(*r) : std::nullopt;
+        if (!m) return;
+        const fs::path exe = r->install_dir / path_from_utf8(m->windows.main_executable);
+        launch_detached(exe, widen(cfg_.relaunch_args), r->install_dir);
+    } catch (const std::exception&) {
+    }
+}
+
+void App::keep_current_version()
+{
+    try {
+        run_confirm(receipt_->app_id, receipt_->scope);
+    } catch (const std::exception&) {
+    }
+    if (cfg_.wait_pid) close_processes({{cfg_.wait_pid, {}}}, std::chrono::seconds(15));
+    relaunch_installed_app();
+    finish(0);
+}
+
+json App::run_rollback_task(OperationContext& ctx)
+{
+    if (cfg_.wait_pid) {
+        ctx.events.step("close", StepStatus::Start, T("Closing the application"));
+        close_processes({{cfg_.wait_pid, {}}}, std::chrono::seconds(15));
+        ctx.events.step("close", StepStatus::Done);
+    }
+    RollbackRequest r;
+    r.app_id    = receipt_->app_id;
+    r.scope     = receipt_->scope;
+    json result = run_rollback(r, ctx);
+    relaunch_installed_app();
+    return result;
 }
 
 } // namespace cyi::ui

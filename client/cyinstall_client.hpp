@@ -22,7 +22,13 @@
 //     // After a restart by the updater, the arguments contain "--cy-updated-from <version>":
 //     if (auto from = cyinstall::updated_from()) { /* show "what's new" */ }
 //
-// Exit codes: 0 up to date, 100 update available, 102 update downloaded (ready). Others: errors.
+//     // Startup confirmation (manifest: "update": { "confirm_startup": true }):
+//     if (cyinstall::startup_check()) return 0;   // first thing in main(): a rollback is offered, quit
+//     ...                                         // once the application really works:
+//     cyinstall::confirm();
+//
+// Exit codes: 0 up to date, 100 update available, 102 update downloaded (ready),
+// 103 rollback suggested (startup). Others: errors.
 #pragma once
 
 #include <windows.h>
@@ -42,9 +48,10 @@ struct Result {
     std::string              json;     // the final "result" object (one line of JSON)
     std::vector<std::string> events;   // every line received, in order
 
-    bool ok() const { return exit_code == 0 || exit_code == 100 || exit_code == 102; }
+    bool ok() const { return exit_code == 0 || exit_code == 100 || exit_code == 102 || exit_code == 103; }
     bool update_available() const { return exit_code == 100 || exit_code == 102; }
     bool update_ready() const { return exit_code == 102; }
+    bool rollback_suggested() const { return exit_code == 103; }
 };
 
 namespace detail {
@@ -206,6 +213,29 @@ inline bool show_update_window(bool relaunch = true, bool mandatory_blocks = fal
     if (mandatory_blocks) args.push_back(L"--mandatory-blocks");
     return detail::launch(updater_ui(), args);
 }
+
+// To call first thing at startup, when the manifest asks for a startup confirmation. Counts this
+// launch; after too many launches of an updated version that never confirmed, it opens CyInstaller's
+// window (go back to the previous version, or keep this one) and returns true: quit right away, the
+// window restarts the application. Without a pending confirmation it costs one short process.
+inline bool startup_check(bool relaunch = true, const std::wstring& relaunch_args = L"")
+{
+    if (!installed()) return false;
+    const Result r = run({L"startup"});
+    if (!r.rollback_suggested()) return false;
+    std::error_code ec;
+    if (!std::filesystem::exists(updater_ui(), ec)) return false;
+    std::vector<std::wstring> args = {L"startup", L"--wait-pid", std::to_wstring(GetCurrentProcessId())};
+    if (relaunch) args.push_back(L"--relaunch");
+    if (relaunch && !relaunch_args.empty()) {
+        args.push_back(L"--relaunch-args");
+        args.push_back(relaunch_args);
+    }
+    return detail::launch(updater_ui(), args);
+}
+
+// The updated version started correctly: no rollback will be offered for it.
+inline Result confirm() { return run({L"confirm"}); }
 
 // The version the application was updated from, when the updater restarted it.
 inline std::optional<std::wstring> updated_from()

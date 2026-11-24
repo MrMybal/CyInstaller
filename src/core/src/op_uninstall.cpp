@@ -161,9 +161,8 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
     if (!found) throw Error(ExitCode::NotInstalled, req.app_id + " is not installed");
     const Receipt& r = *found;
 
-    if (r.scope == Scope::Machine && !is_elevated() && !sandbox_root())
-        throw Error(ExitCode::ElevationDenied,
-                    "removing a machine-wide installation needs administrator rights: run from an elevated prompt");
+    if (r.scope == Scope::Machine && !has_admin_rights_for_machine())
+        throw ElevationRequired("removing a machine-wide installation needs administrator rights: run from an elevated prompt");
 
     // Confirmation.
     if (!ctx.assume_yes) {

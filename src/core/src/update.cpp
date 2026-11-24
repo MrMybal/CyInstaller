@@ -4,6 +4,7 @@
 #include "cyi/error.hpp"
 #include "cyi/fs_util.hpp"
 #include "cyi/sha256.hpp"
+#include "cyi/signing.hpp"
 #include "cyi/state.hpp"
 #include "cyi/text.hpp"
 
@@ -87,6 +88,68 @@ const AssetRef* UpdateManifest::asset(const std::string& platform, const std::st
     return k == p->second.end() ? nullptr : &k->second;
 }
 
+std::string key_rotation_message(std::string_view app_id, std::string_view from, std::string_view to)
+{
+    return "cyinstaller-key-rotation/v1\n" + std::string(app_id) + "\n" + std::string(from) + "\n" + std::string(to);
+}
+
+KeyRotation make_key_rotation(const std::string& app_id, const std::string& old_secret_key, const std::string& new_public_key)
+{
+    KeyRotation k;
+    k.from            = public_key_of(old_secret_key);
+    k.to              = new_public_key;
+    const std::string msg = key_rotation_message(app_id, k.from, k.to);
+    k.signature       = sign_data({reinterpret_cast<const uint8_t*>(msg.data()), msg.size()}, old_secret_key);
+    return k;
+}
+
+std::string follow_key_rotations(const std::vector<KeyRotation>& chain, const std::string& app_id, std::string trusted)
+{
+    for (const auto& k : chain) {
+        if (k.from != trusted) continue;
+        const std::string msg = key_rotation_message(app_id, k.from, k.to);
+        if (verify_signature({reinterpret_cast<const uint8_t*>(msg.data()), msg.size()}, k.signature, k.from)) trusted = k.to;
+    }
+    return trusted;
+}
+
+std::vector<KeyRotation> release_key_rotations(const Manifest& m, const fs::path& previous_update, const std::string& rotate_from_secret)
+{
+    std::vector<KeyRotation> chain;
+    std::error_code          ec;
+    const bool               has_previous = !previous_update.empty() && fs::exists(previous_update, ec);
+    if (has_previous) chain = UpdateManifest::parse(read_json_file(previous_update)).key_rotations;
+
+    const std::string& new_key = m.signing.publisher_key;
+    std::string        old_pub;
+    if (!rotate_from_secret.empty()) {
+        old_pub = public_key_of(rotate_from_secret);
+        if (old_pub == new_key) throw Error(ExitCode::InvalidArgs, "the key to rotate from is the current signing.publisher_key");
+        if (follow_key_rotations(chain, m.app.id, old_pub) != new_key) chain.push_back(make_key_rotation(m.app.id, rotate_from_secret, new_key));
+    }
+
+    // The previous release was signed by some key: the new one must be reachable from it.
+    const fs::path sig = previous_update.wstring() + L".sig";
+    if (has_previous && fs::exists(sig, ec)) {
+        const auto bytes     = read_file_bytes(previous_update);
+        const auto sig_bytes = read_file_bytes(sig);
+        const std::string s(sig_bytes.begin(), sig_bytes.end());
+        std::vector<std::string> candidates = {new_key};
+        if (!old_pub.empty()) candidates.push_back(old_pub);
+        for (const auto& k : chain) candidates.insert(candidates.end(), {k.from, k.to});
+        std::string signer;
+        for (const auto& c : candidates)
+            if (verify_signature(bytes, s, c)) signer = c;
+        if (signer.empty())
+            throw Error(ExitCode::IntegrityFailed, "the previous update.json is not signed by signing.publisher_key nor by a key "
+                                                   "of the rotation chain: use --rotate-from <previous secret key>");
+        if (follow_key_rotations(chain, m.app.id, signer) != new_key)
+            throw Error(ExitCode::IntegrityFailed, "signing.publisher_key changed since the previous release: installed copies would "
+                                                   "refuse the update. Use --rotate-from <previous secret key>");
+    }
+    return chain;
+}
+
 UpdateManifest UpdateManifest::parse(const json& j)
 {
     if (!j.is_object()) invalid("must be a JSON object");
@@ -124,6 +187,10 @@ UpdateManifest UpdateManifest::parse(const json& j)
         for (const auto& [kind, a] : kinds.items()) u.assets[platform][kind] = parse_asset(a, "assets." + platform + "." + kind);
     }
     for (const auto& e : j.value("changelog", json::array())) u.changelog.push_back(parse_entry(e));
+    for (const auto& k : j.value("key_rotations", json::array())) {
+        if (!k.is_object()) invalid("key_rotations must hold objects");
+        u.key_rotations.push_back({k.value("from", ""), k.value("to", ""), k.value("signature", "")});
+    }
     std::sort(u.changelog.begin(), u.changelog.end(), [](const ChangelogEntry& a, const ChangelogEntry& b) {
         return *SemVer::parse(a.version) > *SemVer::parse(b.version);
     });
@@ -306,6 +373,11 @@ json build_update_json(const ReleaseManifestInput& in)
         {"changelog", changelog},
     };
     if (!self->minimum_version.empty()) doc["minimum_version"] = self->minimum_version;
+    if (!in.key_rotations.empty()) {
+        json chain = json::array();
+        for (const auto& k : in.key_rotations) chain.push_back({{"from", k.from}, {"to", k.to}, {"signature", k.signature}});
+        doc["key_rotations"] = chain;
+    }
     return doc;
 }
 
@@ -344,6 +416,46 @@ UpdateSettings load_update_settings(Scope scope, std::string_view app_id)
 void save_update_settings(Scope scope, std::string_view app_id, const UpdateSettings& s)
 {
     write_json_atomic(app_state_dir(scope, app_id) / L"settings.json", s.to_json());
+}
+
+json PendingConfirmation::to_json() const
+{
+    return {{"schema_version", 1}, {"version", version},   {"previous_version", previous_version},
+            {"launches", launches}, {"max_launches", max_launches}, {"since", since}};
+}
+
+PendingConfirmation PendingConfirmation::from_json(const json& j)
+{
+    PendingConfirmation p;
+    p.version          = j.value("version", "");
+    p.previous_version = j.value("previous_version", "");
+    p.launches         = j.value("launches", 0);
+    p.max_launches     = j.value("max_launches", 3);
+    p.since            = j.value("since", "");
+    return p;
+}
+
+std::optional<PendingConfirmation> load_pending_confirmation(Scope scope, std::string_view app_id)
+{
+    const fs::path file = app_state_dir(scope, app_id) / L"startup.json";
+    std::error_code ec;
+    if (!fs::exists(file, ec)) return std::nullopt;
+    try {
+        return PendingConfirmation::from_json(read_json_file(file));
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+void save_pending_confirmation(Scope scope, std::string_view app_id, const PendingConfirmation& p)
+{
+    write_json_atomic(app_state_dir(scope, app_id) / L"startup.json", p.to_json());
+}
+
+void clear_pending_confirmation(Scope scope, std::string_view app_id)
+{
+    std::error_code ec;
+    fs::remove(app_state_dir(scope, app_id) / L"startup.json", ec);
 }
 
 } // namespace cyi

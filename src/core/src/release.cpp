@@ -80,6 +80,7 @@ json build_release(const ReleaseRequest& req, EventSink& ev)
         if (!(*version > prev.version))
             throw Error(ExitCode::InvalidArgs, "version " + v + " is not greater than the published " + prev.version.to_string());
     }
+    const std::vector<KeyRotation> key_rotations = release_key_rotations(m, req.previous_update, req.rotate_from_secret);
 
     // The CHANGELOG must describe this version (checked again by update.json).
     std::string notes;
@@ -151,6 +152,7 @@ json build_release(const ReleaseRequest& req, EventSink& ev)
         in.assets_dir     = req.out_dir;
         in.version        = v;
         in.history        = req.history;
+        in.key_rotations  = key_rotations;
         write_json_atomic(req.out_dir / L"update.json", build_update_json(in));
         const auto bytes = read_file_bytes(req.out_dir / L"update.json");
         write_text_atomic(req.out_dir / L"update.json.sig", sign_data(bytes, req.secret_key) + "\n");
@@ -177,7 +179,8 @@ json build_release(const ReleaseRequest& req, EventSink& ev)
             {"prerelease", version->is_prerelease()},
             {"out_dir", path_to_utf8(req.out_dir)},
             {"files", files},
-            {"signed_executables", !req.sign_command.empty()}};
+            {"signed_executables", !req.sign_command.empty()},
+            {"key_rotations", key_rotations.size()}};
 }
 
 } // namespace cyi

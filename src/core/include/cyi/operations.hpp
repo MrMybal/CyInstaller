@@ -56,6 +56,7 @@ struct RepairRequest {
     std::optional<Scope> scope;
     std::string          payload;          // local .zip or URL; empty = GitHub release of the installed version
     std::string          payload_sha256;
+    fs::path             install_dir;      // lost receipt: the installation folder (default: Apps & features entry)
     bool                 full          = false;   // reinstall every file
     bool                 reset_options = false;
     bool                 reset_config  = false;
@@ -100,6 +101,7 @@ struct UpdateRequest {
     std::string          relaunch_args;
     fs::path             engine_dir;              // engine to install when the release has none
     bool                 delegated = false;       // internal: already running a newer engine
+    bool                 allow_downgrade = false; // with an exact `version` older than the installed one
     bool                 install_prereqs          = false;
     bool                 install_optional_prereqs = false;
     bool prereqs_decided = false;   // interface: the prerequisite choice was made on a page, never ask
@@ -124,6 +126,11 @@ nlohmann::json run_check(const CheckRequest& request, OperationContext& ctx);
 nlohmann::json run_update(const UpdateRequest& request, OperationContext& ctx);
 nlohmann::json run_rollback(const RollbackRequest& request, OperationContext& ctx);
 nlohmann::json run_skip(const std::string& app_id, std::optional<Scope> scope, const std::string& version);
+// Startup confirmation (docs/08 §3): `startup` counts a launch of an updated version that has not
+// confirmed yet (code 103 once too many), `confirm` ends the watch.
+// `count` = false only evaluates (the interface, started after the application counted its launch).
+nlohmann::json run_startup(const std::string& app_id, std::optional<Scope> scope, bool count = true);
+nlohmann::json run_confirm(const std::string& app_id, std::optional<Scope> scope);
 nlohmann::json run_config(const std::string& app_id, std::optional<Scope> scope, const std::string& key,
                           const std::optional<std::string>& value);
 
@@ -152,6 +159,7 @@ struct PackageUpdateRequest {
     bool                 install_prereqs          = false;
     bool                 install_optional_prereqs = false;
     bool                 prereqs_decided          = false;
+    bool                 allow_downgrade          = false;   // the package may be older than the installation
 };
 nlohmann::json run_update_from_package(const PackageUpdateRequest& request, OperationContext& ctx);
 

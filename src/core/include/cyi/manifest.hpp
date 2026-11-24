@@ -133,6 +133,8 @@ struct UpdateConfig {
     std::string              default_channel      = "stable";
     int                      check_interval_hours = 24;
     bool                     auto_download        = true;
+    bool                     confirm_startup      = false;   // the app calls `confirm` once it started correctly
+    int                      confirm_attempts     = 3;       // launches without confirmation before offering a rollback
 };
 
 struct ComponentDef {

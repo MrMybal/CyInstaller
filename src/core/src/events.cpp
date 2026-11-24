@@ -1,6 +1,7 @@
 #include "cyi/events.hpp"
 
 #include "cyi/error.hpp"
+#include "cyi/messages.hpp"
 #include "cyi/text.hpp"
 #include "cyi/version.hpp"
 
@@ -58,7 +59,7 @@ std::string human_size(uint64_t bytes)
 
 // --- TextEventSink ----------------------------------------------------------------------------
 
-TextEventSink::TextEventSink(bool quiet, bool verbose) : quiet_(quiet), verbose_(verbose) {}
+TextEventSink::TextEventSink(bool quiet, bool verbose, std::string lang) : quiet_(quiet), verbose_(verbose), lang_(std::move(lang)) {}
 
 void TextEventSink::end_progress_line()
 {
@@ -75,8 +76,9 @@ void TextEventSink::step(std::string_view, StepStatus status, std::string_view l
     std::lock_guard lock(mutex_);
     if (quiet_) return;
     end_progress_line();
-    if (status == StepStatus::Start && !label.empty()) std::cout << "- " << label << "\n";
-    else if (status == StepStatus::Failed && !label.empty()) std::cout << "  failed: " << label << "\n";
+    const std::string text = localize_message(label, lang_);
+    if (status == StepStatus::Start && !label.empty()) std::cout << "- " << text << "\n";
+    else if (status == StepStatus::Failed && !label.empty()) std::cout << (french() ? "  échec : " : "  failed: ") << text << "\n";
     std::cout.flush();
 }
 
@@ -106,10 +108,10 @@ void TextEventSink::log(LogLevel level, std::string_view message)
     if (quiet_ && level != LogLevel::Error) return;
     end_progress_line();
     auto& out = level == LogLevel::Error ? std::cerr : std::cout;
-    if (level == LogLevel::Warn) out << "  warning: ";
-    else if (level == LogLevel::Error) out << "error: ";
+    if (level == LogLevel::Warn) out << (french() ? "  attention : " : "  warning: ");
+    else if (level == LogLevel::Error) out << (french() ? "erreur : " : "error: ");
     else out << "  ";
-    out << message << "\n" << std::flush;
+    out << localize_message(message, lang_) << "\n" << std::flush;
 }
 
 void TextEventSink::result(const json& r)
@@ -117,9 +119,9 @@ void TextEventSink::result(const json& r)
     std::lock_guard lock(mutex_);
     end_progress_line();
     if (r.value("code", 0) != 0) {
-        std::cerr << "error: " << r.value("message", std::string("operation failed")) << "\n";
+        std::cerr << (french() ? "erreur : " : "error: ") << localize_message(r.value("message", std::string("operation failed")), lang_) << "\n";
     } else if (!quiet_ && r.contains("message")) {
-        std::cout << r["message"].get<std::string>() << "\n";
+        std::cout << localize_message(r["message"].get<std::string>(), lang_) << "\n";
     }
     std::cout.flush();
 }
@@ -129,7 +131,38 @@ void TextEventSink::result(const json& r)
 void JsonEventSink::emit(json event)
 {
     event["v"] = kProtocol;
-    std::cout << event.dump(-1, ' ', false, json::error_handler_t::replace) << "\n" << std::flush;
+    std::ostream& out = out_ ? *out_ : std::cout;
+    out << event.dump(-1, ' ', false, json::error_handler_t::replace) << "\n" << std::flush;
+}
+
+void replay_json_events(std::istream& in, EventSink& sink)
+{
+    const auto level_of = [](const std::string& l) {
+        return l == "debug" ? LogLevel::Debug : l == "warn" ? LogLevel::Warn : l == "error" ? LogLevel::Error : LogLevel::Info;
+    };
+    const auto status_of = [](const std::string& s) {
+        return s == "done" ? StepStatus::Done : s == "skipped" ? StepStatus::Skipped : s == "failed" ? StepStatus::Failed : StepStatus::Start;
+    };
+    std::string line;
+    while (std::getline(in, line)) {
+        json e;
+        try {
+            e = json::parse(line);
+        } catch (const json::exception&) {
+            continue;
+        }
+        if (!e.is_object()) continue;
+        const std::string type = e.value("type", "");
+        if (type == "start") sink.start(e.value("operation", ""), e.value("app_id", ""));
+        else if (type == "step") sink.step(e.value("step", ""), status_of(e.value("status", "")), e.value("label", ""));
+        else if (type == "progress") sink.progress(e.value("step", ""), e.value("current", uint64_t{0}), e.value("total", uint64_t{0}));
+        else if (type == "log") sink.log(level_of(e.value("level", "")), e.value("message", ""));
+        else if (type == "result") {
+            e.erase("type");
+            e.erase("v");
+            sink.result(e);
+        }
+    }
 }
 
 void JsonEventSink::start(std::string_view operation, std::string_view app_id)

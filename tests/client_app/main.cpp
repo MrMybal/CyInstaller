@@ -2,6 +2,7 @@
 //   ClientApp.exe --check     prints the update status, exit code = the updater's
 //   ClientApp.exe --update    downloads, starts the updater (apply on exit, relaunch with --wait) and quits
 //   ClientApp.exe --wait      stays alive (to be closed by the updater)
+//   ClientApp.exe --startup   startup_check() without relaunch; --confirm: confirm()
 // When restarted by the updater, it appends its arguments to %CYI_CLIENT_MARKER%.
 #include "cyinstall_client.hpp"
 
@@ -36,6 +37,16 @@ int wmain(int argc, wchar_t** argv)
         std::printf("status=%s latest=%s severity=%s security=%d mandatory=%d\n", cyinstall::json_string(r.json, "status").c_str(),
                     cyinstall::json_string(r.json, "latest_version").c_str(), cyinstall::json_string(r.json, "severity").c_str(),
                     cyinstall::json_bool(r.json, "security"), cyinstall::json_bool(r.json, "mandatory"));
+        return r.exit_code;
+    }
+    if (mode == L"--startup") {   // without relaunch: 1 = the rollback window was opened
+        const bool window = cyinstall::startup_check(false);
+        std::printf("startup window=%d\n", window);
+        return window ? 1 : 0;
+    }
+    if (mode == L"--confirm") {
+        const cyinstall::Result r = cyinstall::confirm();
+        std::printf("confirm status=%s\n", cyinstall::json_string(r.json, "status").c_str());
         return r.exit_code;
     }
     if (mode == L"--update") {

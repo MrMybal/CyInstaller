@@ -65,21 +65,27 @@ void App::page_maintenance()
     };
     std::vector<Choice> choices;
     const bool newer_setup = cfg_.setup && SemVer::parse(cfg_.version) && *SemVer::parse(cfg_.version) > *SemVer::parse(r.version);
+    const bool older_setup = cfg_.setup && !cfg_.payload.empty() && SemVer::parse(cfg_.version) &&
+                             *SemVer::parse(cfg_.version) < *SemVer::parse(r.version);
     if (newer_setup) choices.push_back({Action::Upgrade, T("Update"), T("Install the version contained in this setup.")});
     choices.push_back({Action::Modify, T("Modify"), T("Change the settings or the installed components.")});
     choices.push_back({Action::Repair, T("Repair"), T("Restore missing or damaged files, shortcuts and registrations.")});
     choices.push_back({Action::Uninstall, T("Uninstall"), T("Remove the application from this computer.")});
+    if (older_setup)
+        choices.push_back({Action::Upgrade, T("Install this older version"),
+                           T("Replace the installed version by the older one contained in this setup.")});
 
     for (const auto& c : choices) {
         cyui::ScopedID id(static_cast<int>(c.action));
-        if (cyui::beginCard("##choice", nullptr, 0, c.action == Action::Upgrade ? cyui::Tone::accent : cyui::Tone::neutral)) {
+        const cyui::Tone tone = c.action != Action::Upgrade ? cyui::Tone::neutral : newer_setup ? cyui::Tone::accent : cyui::Tone::warning;
+        if (cyui::beginCard("##choice", nullptr, 0, tone)) {
             cyui::ScopedFont f(cyui::boldFont());
             ImGui::TextUnformatted(c.title);
         }
         cyui::textDim("%s", c.text);
         const float w = cyui::dp(110);
         cyui::alignRight(w);
-        const bool go = c.action == Action::Upgrade ? cyui::primaryButton(T("Choose"), ImVec2(w, 0))
+        const bool go = c.action == Action::Upgrade && newer_setup ? cyui::primaryButton(T("Choose"), ImVec2(w, 0))
                                                     : cyui::button(T("Choose"), cyui::Variant::secondary, ImVec2(w, 0));
         cyui::endCard();
         if (go) choose_action(c.action);
@@ -176,6 +182,10 @@ void App::page_upgrade()
     ImGui::TextWrapped("%s %s -> %s", manifest_->app.name.c_str(), receipt_->version.c_str(), cfg_.version.c_str());
     cyui::space(6);
     cyui::textDim("%s", T("Your settings and data are kept. The current version is kept until the next update, to go back if needed."));
+    if (SemVer::parse(cfg_.version) && *SemVer::parse(cfg_.version) < *SemVer::parse(receipt_->version)) {
+        cyui::space(8);
+        cyui::callout(cyui::Tone::warning, T("This setup contains an older version. Settings written by the newer version may not be understood by the older one."));
+    }
 }
 
 json App::run_modify_task(OperationContext& ctx)
@@ -238,6 +248,7 @@ json App::run_upgrade_task(OperationContext& ctx)
     r.engine_dir      = cfg_.engine_dir;
     r.install_prereqs = true;
     r.prereqs_decided = true;
+    r.allow_downgrade = true;   // only offered as an explicit choice (older setup)
     return run_update_from_package(r, ctx);
 }
 

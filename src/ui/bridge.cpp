@@ -1,6 +1,7 @@
 #include "bridge.hpp"
 
 #include <cyi/error.hpp>
+#include <cyi/messages.hpp>
 
 #include <algorithm>
 
@@ -12,9 +13,17 @@ using json = nlohmann::json;
 
 void UiSink::start(std::string_view, std::string_view) {}
 
-void UiSink::step(std::string_view step, StepStatus status, std::string_view label)
+void UiSink::set_lang(std::string lang)
 {
     std::lock_guard lock(mutex_);
+    lang_ = std::move(lang);
+}
+
+void UiSink::step(std::string_view step, StepStatus status, std::string_view label_en)
+{
+    std::lock_guard   lock(mutex_);
+    const std::string translated = localize_message(label_en, lang_);
+    const std::string_view label = translated;
     auto it = std::find_if(data_.steps.begin(), data_.steps.end(), [&](const StepView& s) { return s.id == step; });
     if (it == data_.steps.end() || (status == StepStatus::Start && it->status != StepStatus::Start)) {
         // A step can run several times (one download per prerequisite): each run is a line.
@@ -37,11 +46,12 @@ void UiSink::progress(std::string_view, uint64_t current, uint64_t total)
     data_.progress_total   = total;
 }
 
-void UiSink::log(LogLevel level, std::string_view message)
+void UiSink::log(LogLevel level, std::string_view message_en)
 {
     if (level == LogLevel::Debug) return;
-    std::lock_guard lock(mutex_);
-    std::string line = std::string(level == LogLevel::Warn ? "! " : level == LogLevel::Error ? "x " : "") + std::string(message);
+    std::lock_guard   lock(mutex_);
+    const std::string message = localize_message(message_en, lang_);
+    std::string line = std::string(level == LogLevel::Warn ? "! " : level == LogLevel::Error ? "x " : "") + message;
     data_.log.push_back(line);
     if (data_.log.size() > 400) data_.log.erase(data_.log.begin());
     if (level == LogLevel::Warn) data_.warnings.emplace_back(message);
@@ -112,6 +122,7 @@ void Runner::start(Task task, std::string lang)
 {
     if (thread_.joinable()) thread_.join();
     sink_.reset();
+    sink_.set_lang(lang);
     finished_ = false;
     running_  = true;
     started_  = true;
@@ -126,6 +137,8 @@ void Runner::start(Task task, std::string lang)
             r = {{"code", 1}, {"status", "error"}, {"error", "ERROR"}, {"message", e.what()}};
         }
         if (!r.contains("code")) r["code"] = 0;
+        if (r.contains("message") && r["message"].is_string())   // shown to the user: translated
+            r["message"] = localize_message(r["message"].get<std::string>(), lang);
         {
             std::lock_guard lock(mutex_);
             result_ = std::move(r);

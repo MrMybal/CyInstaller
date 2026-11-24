@@ -1,6 +1,7 @@
 #include "console_prompt.hpp"
 
 #include <cyi/manifest.hpp>
+#include <cyi/messages.hpp>
 #include <cyi/options.hpp>
 #include <cyi/text.hpp>
 
@@ -159,7 +160,7 @@ bool stdin_is_console()
 bool ConsolePrompt::confirm(std::string_view question, bool default_answer)
 {
     while (true) {
-        std::cout << question << (default_answer ? " [Y/n] " : " [y/N] ") << std::flush;
+        std::cout << localize_message(question, lang_) << (default_answer ? " [Y/n] " : " [y/N] ") << std::flush;
         std::string line;
         if (!read_line(line)) return default_answer;
         const std::string a = to_lower_ascii(trim(line));

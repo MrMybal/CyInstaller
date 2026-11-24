@@ -9,10 +9,15 @@
 #include "cyi/glob.hpp"
 #include "cyi/integration.hpp"
 #include "cyi/options.hpp"
+#include "cyi/platform.hpp"
 #include "cyi/prereq.hpp"
+#include "cyi/releases.hpp"
+#include "cyi/signing.hpp"
 #include "cyi/sha256.hpp"
 #include "cyi/state.hpp"
 #include "cyi/transaction.hpp"
+#include "cyi/update.hpp"
+#include "cyi/version.hpp"
 #include "op_common.hpp"
 
 #include <windows.h>
@@ -185,8 +190,122 @@ json run_verify(const VerifyRequest& req, OperationContext& ctx)
 
 // --- repair -----------------------------------------------------------------------------------
 
+namespace {
+
+// The installation folder of an application whose receipt is lost: --dir, or the Apps & features entry.
+std::optional<std::pair<fs::path, json>> find_orphan_installation(const RepairRequest& req)
+{
+    std::vector<fs::path> dirs;
+    if (!req.install_dir.empty()) dirs.push_back(fs::absolute(req.install_dir));
+    for (Scope s : {Scope::User, Scope::Machine}) {
+        if (req.scope && *req.scope != s) continue;
+        const auto loc = registry_location(s, "Software/Microsoft/Windows/CurrentVersion/Uninstall/" + req.app_id);
+        if (auto p = registry_get_string(loc, "InstallLocation"); p && !p->empty()) dirs.push_back(path_from_utf8(*p));
+    }
+    for (const auto& dir : dirs) {
+        const fs::path info = dir / kEngineFolder / L"app-install.json";
+        std::error_code ec;
+        if (!fs::exists(info, ec)) continue;
+        try {
+            json j = read_json_file(info);
+            if (j.value("app_id", "") == req.app_id) return std::pair{dir, j};
+        } catch (const std::exception&) {
+        }
+    }
+    return std::nullopt;
+}
+
+// A lost receipt (state folder deleted, profile reset...) is rebuilt from what the installation folder
+// still holds: _cyinstall/app-install.json (version, scope, options, folders) and the manifest copy.
+// Its file list stays empty: the repair then restores every file of the package of that version.
+Receipt rebuild_receipt(const RepairRequest& req, EventSink& ev)
+{
+    const auto found = find_orphan_installation(req);
+    if (!found)
+        throw Error(ExitCode::NotInstalled, req.app_id + " is not installed (no receipt, and no installation folder found: "
+                                                         "give it with --dir)");
+    const fs::path dir  = found->first;
+    const json     info = found->second;
+    auto loaded = load_manifest_file(dir / kEngineFolder / L"cyinstaller.json");
+    if (!loaded.ok() || loaded.manifest->app.id != req.app_id)
+        throw Error(ExitCode::InvalidManifest, "the manifest copy in " + path_to_utf8(dir / kEngineFolder) + " is missing or invalid");
+    const Manifest& m       = *loaded.manifest;
+    const auto      version = SemVer::parse(info.value("version", ""));
+    if (!version) throw Error(ExitCode::InvalidManifest, "app-install.json has no valid version");
+
+    Receipt r;
+    r.app_id          = m.app.id;
+    r.name            = m.app.name;
+    r.file_name       = m.app.file_name;
+    r.publisher       = m.app.publisher;
+    r.version         = version->to_string();
+    r.channel         = info.value("channel", "stable");
+    r.scope           = scope_from_string(info.value("scope", "user")).value_or(Scope::User);
+    r.arch            = windows_arch();
+    if (std::find(m.windows.archs.begin(), m.windows.archs.end(), r.arch) == m.windows.archs.end()) r.arch = "x64";
+    r.install_dir     = dir;
+    r.github          = m.github;
+    r.installed_at    = utc_now_iso8601();
+    r.updated_at      = r.installed_at;
+    r.engine_version  = kEngineVersion;
+    r.engine_protocol = kProtocol;
+    r.manifest_sha256 = sha256_file(dir / kEngineFolder / L"cyinstaller.json");
+    r.publisher_key   = m.signing.publisher_key;
+    r.options         = info.value("options", json::object());
+    r.components      = info.value("components", std::vector<std::string>{});
+    r.options         = detail::current_options(m, r);
+    {
+        Variables v = detail::base_variables(m, r.scope, r.version, r.arch);
+        add_option_variables(v, r.options);
+        v.set_path("install_dir", r.install_dir);
+        const json p   = info.value("paths", json::object());
+        r.paths.config = p.contains("config") ? path_from_utf8(p["config"].get<std::string>()) : v.resolve_path(m.paths.config);
+        r.paths.data   = p.contains("data") ? path_from_utf8(p["data"].get<std::string>()) : v.resolve_path(m.paths.data);
+        r.paths.cache  = p.contains("cache") ? path_from_utf8(p["cache"].get<std::string>()) : v.resolve_path(m.paths.cache);
+        r.paths.logs   = p.contains("logs") ? path_from_utf8(p["logs"].get<std::string>()) : v.resolve_path(m.paths.logs);
+        v.set_path("paths.config", r.paths.config);
+        v.set_path("paths.data", r.paths.data);
+        v.set_path("paths.cache", r.paths.cache);
+        v.set_path("paths.logs", r.paths.logs);
+        for (const auto& e : m.paths.extra) r.paths.extra.emplace_back(v.resolve_path(e.path), e.category);
+    }
+    if (r.scope == Scope::Machine && !has_admin_rights_for_machine())
+        throw ElevationRequired("this machine-wide installation needs administrator rights: run from an elevated prompt");
+
+    // Without a local package, the checksum of the release package comes from its signed update.json.
+    if (req.payload.empty()) {
+        const fs::path tmp = create_unique_directory(fs::temp_directory_path(), L"cyinstall-rebuild-");
+        struct Cleanup {
+            fs::path dir;
+            ~Cleanup()
+            {
+                std::vector<std::string> e;
+                remove_tree(dir, e);
+            }
+        } cleanup{tmp};
+        auto src = make_release_source(r.github);
+        src->fetch("v" + r.version, "update.json", tmp / L"update.json", {});
+        src->fetch("v" + r.version, "update.json.sig", tmp / L"update.json.sig", {});
+        const auto bytes     = read_file_bytes(tmp / L"update.json");
+        const auto sig_bytes = read_file_bytes(tmp / L"update.json.sig");
+        const UpdateManifest um = UpdateManifest::parse(json::parse(bytes.begin(), bytes.end()));
+        if (um.app_id != r.app_id || um.version.to_string() != r.version ||
+            !verify_signature(bytes, std::string(sig_bytes.begin(), sig_bytes.end()),
+                              follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key)))
+            throw Error(ExitCode::IntegrityFailed, "the update.json of version " + r.version + " is not signed by the publisher");
+        if (const AssetRef* a = um.asset("win-" + r.arch, "payload")) r.payload = {a->file, a->sha256, a->size};
+    }
+    ev.log(LogLevel::Warn, "the receipt of " + r.name + " was lost: rebuilt from " + path_to_utf8(dir / kEngineFolder));
+    save_receipt(r);
+    return r;
+}
+
+} // namespace
+
 json run_repair(const RepairRequest& req, OperationContext& ctx)
 {
+    const bool rebuilt = !find_installed(req.app_id, req.scope);
+    if (rebuilt) rebuild_receipt(req, ctx.events);
     Opened           o = open_installation(req.app_id, req.scope);
     Receipt&         r = o.receipt;
     const Manifest&  m = o.manifest;
@@ -215,6 +334,9 @@ json run_repair(const RepairRequest& req, OperationContext& ctx)
                             std::find(report.modified.begin(), report.modified.end(), f.path) != report.modified.end();
         if (req.full || broken) to_restore.push_back(&f);
     }
+    // A rebuilt receipt lists no file: every file of the package (selected components) is restored.
+    ReceiptFile placeholder;
+    if (rebuilt) to_restore.push_back(&placeholder);   // so that the package is obtained below
 
     // Missing prerequisites are installed again (outside the transaction: never rolled back).
     bool reboot_required = false;
@@ -238,7 +360,21 @@ json run_repair(const RepairRequest& req, OperationContext& ctx)
 
             std::set<std::string> wanted;
             for (const auto* f : to_restore) wanted.insert(to_lower_ascii(f->path));
+            if (rebuilt) {
+                wanted.clear();
+                for (const auto& e : list_archive(payload))
+                    if (detail::file_selected(m, e.path, r.components)) wanted.insert(to_lower_ascii(e.path));
+            }
             const auto extracted = install_files_from(payload, r, wanted, tx, ctx, ev);
+            if (rebuilt) {   // the package is the reference: it becomes the file list
+                r.files.clear();
+                for (const auto& e : extracted) r.files.push_back({e.path, e.sha256, e.size, detail::component_of(m, e.path)});
+                to_restore.clear();
+                for (const auto& f : r.files) to_restore.push_back(&f);
+                r.payload.file   = narrow(payload.filename().wstring());
+                r.payload.sha256 = sha256_file(payload);
+                r.payload.size   = fs::file_size(payload);
+            }
 
             std::map<std::string, const ExtractedFile*> by_path;
             for (const auto& e : extracted) by_path[to_lower_ascii(e.path)] = &e;
@@ -262,7 +398,7 @@ json run_repair(const RepairRequest& req, OperationContext& ctx)
             }
         }
 
-        if (report.engine_missing || req.full) {
+        if (report.engine_missing || req.full || rebuilt) {
             const fs::path manifest_copy = r.install_dir / kEngineFolder / L"cyinstaller.json";
             detail::copy_engine(req.engine_dir.empty() ? current_executable().parent_path() : req.engine_dir,
                                 manifest_copy, r.install_dir / kEngineFolder, tx);
@@ -308,6 +444,7 @@ json run_repair(const RepairRequest& req, OperationContext& ctx)
             {"app_id", r.app_id},
             {"version", r.version},
             {"restored", restored},
+            {"receipt_rebuilt", rebuilt},
             {"integrations_restored", report.integrations_missing.size()},
             {"config_reset", req.reset_config},
             {"log", path_to_utf8(oplog.path())},

@@ -22,7 +22,8 @@
 | `--non-interactive` | Ne pose aucune question : valeurs par défaut ou échec si une décision est nécessaire. |
 | `--yes` | Répond « oui » aux confirmations. |
 | `--log <fichier>` | Journal détaillé dans ce fichier (en plus du journal de l'état local). |
-| `--lang <code>` | Force la langue (`fr`, `en`). |
+| `--lang <code>` | Langue des messages affichés (`fr`, `en` ; par défaut celle de Windows). La sortie `--json` reste en anglais. |
+| `--no-elevate` | Ne demande jamais les droits d'administrateur : une opération sur une installation « pour tous les utilisateurs » échoue (code `9`) au lieu de se relancer élevée ([05 §12](05-installer.md#12-scope-machine)). |
 | `--scope user\|machine` | Force le scope. |
 | `--version`, `-v` | Version du moteur. |
 | `--help`, `-h` | Aide. |
@@ -52,7 +53,7 @@ cyinstall modify    --app <id> [--options <fichier.json>] [--set clé=valeur]...
                     [--payload <zip|URL>] [--sha256 <hash>] [--interactive] [--all-options]
 cyinstall verify    --app <id> [--json]
 cyinstall repair    --app <id> [--payload <zip|URL>] [--sha256 <hash>] [--full] [--reset-options] [--reset-config]
-                    [--interactive]
+                    [--interactive] [--dir <dossier d'installation>]   # --dir : reçu perdu (05 §7)
 cyinstall uninstall --app <id> [--clean] [--keep config,data] [--include user_files]
 cyinstall rollback  --app <id>
 cyinstall resume    --app <id>              # reprise après redémarrage
@@ -90,12 +91,15 @@ cyinstall options --app <id> --export-defaults | --schema    # idem, d'après le
 
 ```powershell
 cyinstall check     --app <id> [--channel <c>] [--auto] [--json]
-cyinstall update    --app <id> [--version <x.y.z>] [--download-only] [--apply]
+cyinstall update    --app <id> [--version <x.y.z> [--allow-downgrade]] [--download-only] [--apply]
                     [--wait-pid <pid>] [--relaunch [--relaunch-args "..."]] [--json]
 cyinstall update ui --app <id> [--wait-pid <pid>] [--relaunch] [--mandatory-blocks]
                                             # (UI) fenêtre de mise à jour complète ;
                                             # --mandatory-blocks : masque « Plus tard » si la mise à jour est obligatoire
 cyinstall skip      --app <id> --version <x.y.z>    # ignorer cette version (refusé si mandatory)
+cyinstall startup   --app <id>    # appelé par l'app au démarrage : code 103 si un retour arrière est conseillé
+cyinstall confirm   --app <id>    # appelé par l'app quand elle fonctionne après une mise à jour
+cyinstall-ui startup [--app <id>] [--wait-pid <pid>] [--relaunch]   # (UI) fenêtre « Revenir / Garder » après un code 103
 cyinstall config    --app <id> get|set <clé> [valeur]
 ```
 
@@ -117,6 +121,11 @@ Précisions sur le comportement :
   ce qui a été préparé (et télécharge ce qui manque).
 - `update` (sauf `--download-only`), `rollback`, `repair` et `uninstall` se relocalisent dans `%TEMP%` quand ils sont
   lancés depuis `_cyinstall\`.
+- `update --version <x.y.z>` plus ancienne que la version installée est refusée (code `2`) ; avec `--allow-downgrade`,
+  elle est installée comme une mise à jour (la version courante devient la version précédente, `rollback` possible).
+  Un setup plus ancien que l'installation propose aussi, comme choix explicite, d'installer sa version.
+- `startup` et `confirm` : voir [08 §3](08-updater.md#retour-arrière). Sans confirmation attendue, `startup` répond
+  `0` (`"status": "ok"`) sans rien faire : l'app peut l'appeler à chaque démarrage.
 - `install --repo <owner/repo> [--version x.y.z] [--channel beta]` lit `update.json`, `update.json.sig`,
   `cyinstaller.json` et le payload de la release. La clé publique est celle du manifeste de la release (confiance au
   premier usage), puis elle est figée dans le reçu.
@@ -141,11 +150,12 @@ cyinstall sign   <fichier> [--key <fichier de clé>]        # produit <fichier>.
 cyinstall pack   --manifest <cyinstaller.json> (--payload <zip> | --online) --version <x.y.z> --out <setup.exe>
                  [--channel stable] [--ui <cyinstall-ui.exe>] [--assets <dossier icône/licence>]
 cyinstall release-manifest --manifest <…> --changelog CHANGELOG.md --version <x.y.z> --assets <dossier>
-                           [--out update.json] [--history 20]
+                           [--out update.json] [--history 20] [--previous <update.json>] [--rotate-from <clé>]
 cyinstall release --manifest <cyinstaller.json> --changelog CHANGELOG.md --app-dir <dossier construit>
                   --version <x.y.z> --out <dossier de release> [--key <fichier>] [--platform win-x64]
                   [--hooks <dossier>] [--no-websetup] [--sign-command "<commande> {file}"]
                   [--previous <update.json précédent>] [--notes-file <notes.md>] [--history 20]
+                  [--rotate-from <ancienne clé secrète>]
 ```
 
 `release` fait **toute** la release en une commande (c'est ce que lance `package.yml`, [10](10-ci-pipeline.md)) :
@@ -162,6 +172,13 @@ cyinstall release --manifest <cyinstaller.json> --changelog CHANGELOG.md --app-d
 4. `cyinstaller.json`, setup hors ligne et (sauf `--no-websetup`) setup en ligne, chacun signé par `--sign-command`.
 5. `update.json`, `update.json.sig`, puis `SHA256SUMS.txt` sur tous les fichiers. `--notes-file` écrit la section
    du CHANGELOG pour le texte de la release GitHub.
+
+`--rotate-from` (ou la variable `CYINSTALLER_ROTATE_FROM_KEY`) change la clé de signature : l'ancienne clé secrète
+signe la nouvelle clé publique (`signing.publisher_key` du manifeste), et ce maillon est ajouté à `key_rotations` de
+`update.json` ([09 §3](09-security.md#rotation-de-clé)). La chaîne de la release précédente (`--previous`) est toujours
+recopiée. Si le `update.json.sig` précédent est présent à côté de `--previous`, `release` vérifie que la clé du manifeste
+est atteignable depuis la clé qui l'a signé : un changement de clé sans `--rotate-from` est refusé (code `4`), car les
+installations existantes refuseraient la mise à jour.
 
 `--sign-command` est lancée par `cmd.exe` pour chaque exe, `{file}` remplacé par son chemin entre guillemets ;
 un code de retour non nul fait échouer la release. Sans elle, rien n'est signé (Authenticode, [09 §4](09-security.md)).
@@ -183,7 +200,8 @@ Utilisées par le moteur lui-même ; documentées pour le diagnostic, non destin
 | `prereq-elevated --plan <f> --result <f>` | Processus élevé qui installe les prérequis déjà vérifiés ([06 §4](06-prerequisites.md#4-élévation)). |
 | `--relocated <chemin>` | Ajoutée par la relocalisation du moteur ([05 §11](05-installer.md#11-relocalisation-du-moteur)). |
 | `--delegated` | Ajoutée quand un moteur trop ancien délègue `update` au moteur de la release ([08 §4](08-updater.md#4-mises-à-jour-du-moteur-lui-même)). |
-| `confirm --app <id>` | *(prévu)* L'app confirme qu'elle a démarré correctement après une mise à jour ([08 §3](08-updater.md#3-déroulé-de-update---apply)). |
+| `--elevated-child --event-file <f>` | Copie élevée d'une commande sur une installation « pour tous les utilisateurs » : ses événements JSON sont écrits dans `<f>` et réaffichés par la copie non élevée ([05 §12](05-installer.md#12-scope-machine)). |
+| `--resume-install <f>` | (UI) L'assistant relancé avec les droits d'administrateur reprend les réponses de `<f>` et installe directement. |
 
 ## 4. Codes de retour
 
@@ -211,6 +229,7 @@ Utilisées par le moteur lui-même ; documentées pour le diagnostic, non destin
 | `100` | `UPDATE_AVAILABLE` | (`check`) Une mise à jour est disponible. |
 | `101` | `SUCCESS_REBOOT_REQUIRED` | Succès, redémarrage nécessaire. |
 | `102` | `UPDATE_READY` | (`update --download-only`) Mise à jour téléchargée et prête à appliquer. |
+| `103` | `ROLLBACK_SUGGESTED` | (`startup`) La version mise à jour a été lancée trop de fois sans confirmer son démarrage : un retour à la version précédente est conseillé. |
 
 Les codes ne changent jamais de sens. De nouveaux codes peuvent être ajoutés.
 
@@ -244,6 +263,12 @@ Identifiants d'étapes : `resolve`, `verify_manifest`, `prereq_check`, `prereq_d
 `legacy`, `close_processes`, `download`, `extract`, `hooks`, `apply`, `integrate`, `finalize`, `rollback`.
 
 Une ligne `result` est **toujours** la dernière ligne, y compris en cas d'erreur.
+
+**Langue.** Les textes du protocole (`label`, `message`) sont en **anglais**, stables d'une version à l'autre : une app
+peut les journaliser ou les afficher tels quels. Ce qu'une personne lit (sortie console sans `--json`, interface) est
+traduit à l'affichage par un catalogue de modèles (`src/core/src/messages.cpp`, `cyi::localize_message`) ; un message
+inconnu du catalogue s'affiche en anglais. `tools/check_messages.py` (test `messages`) vérifie que chaque message du
+moteur a sa version française.
 
 ### Résultat de `check`
 

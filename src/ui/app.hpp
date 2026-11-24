@@ -22,14 +22,14 @@ namespace cyi::ui {
 namespace fs = std::filesystem;
 using json   = nlohmann::json;
 
-enum class Mode { Install, Maintenance, Update };
+enum class Mode { Install, Maintenance, Update, Startup };
 
 enum class Page {
     Welcome, License, Prereqs, Folder, Components, Options, Summary, Progress, Finish,
-    Maintenance, Repair, Uninstall, Upgrade, UpdateCheck, UpdateOffer
+    Maintenance, Repair, Uninstall, Upgrade, UpdateCheck, UpdateOffer, StartupCheck
 };
 
-enum class Action { None, Install, Modify, Repair, Uninstall, Upgrade, Update };
+enum class Action { None, Install, Modify, Repair, Uninstall, Upgrade, Update, Rollback };
 
 // What the command line asked for.
 struct LaunchConfig {
@@ -54,6 +54,8 @@ struct LaunchConfig {
     std::string          relaunch_args;
     bool                 mandatory_blocks = false;
     Action               preselect        = Action::None;
+    nlohmann::json       startup;   // result of `startup` (code 103) for the startup check window
+    fs::path             resume_install;   // answers of the window that asked for administrator rights
     fs::path             relocation_dir;
 
     std::string lang;
@@ -111,6 +113,9 @@ private:
     std::vector<Page> install_flow() const;
     json run_install_task(OperationContext& ctx);
     std::string folder_error() const;
+    bool needs_elevation() const;
+    void relaunch_elevated_install();
+    void resume_install(const fs::path& answers);
 
     // --- maintenance (page_maintenance.cpp)
     void init_maintenance();
@@ -129,6 +134,13 @@ private:
     void page_update_check();
     void page_update_offer();
     json run_update_task(OperationContext& ctx);
+
+    // --- startup check after an update that never confirmed (page_update.cpp)
+    void init_startup();
+    void page_startup_check();
+    void keep_current_version();
+    void relaunch_installed_app();
+    json run_rollback_task(OperationContext& ctx);
 
     LaunchConfig cfg_;
     Host&        host_;
@@ -157,6 +169,7 @@ private:
     bool                    license_accepted_ = false;
     bool                    launch_after_ = true;
     uint64_t                install_size_ = 0;
+    std::string             elevation_error_;
 
     // Maintenance.
     std::optional<Receipt>  receipt_;

@@ -58,13 +58,32 @@ if(CYI_BUILD_UI)
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_MakeAvailable(cyui)
 
-    add_library(cyi_imgui_backends STATIC
-        "${cyui_SOURCE_DIR}/third_party/imgui/backends/imgui_impl_win32.cpp"
-        "${cyui_SOURCE_DIR}/third_party/imgui/backends/imgui_impl_dx11.cpp")
-    target_include_directories(cyi_imgui_backends SYSTEM PUBLIC "${cyui_SOURCE_DIR}/third_party/imgui/backends")
-    target_link_libraries(cyi_imgui_backends PUBLIC cyui_imgui d3d11 dxgi d3dcompiler dwmapi)
-    if(MSVC)
-        target_compile_options(cyi_imgui_backends PRIVATE /W0)
+    if(WIN32)   # Win32 + DirectX 11
+        add_library(cyi_imgui_backends STATIC
+            "${cyui_SOURCE_DIR}/third_party/imgui/backends/imgui_impl_win32.cpp"
+            "${cyui_SOURCE_DIR}/third_party/imgui/backends/imgui_impl_dx11.cpp")
+        target_include_directories(cyi_imgui_backends SYSTEM PUBLIC "${cyui_SOURCE_DIR}/third_party/imgui/backends")
+        target_link_libraries(cyi_imgui_backends PUBLIC cyui_imgui d3d11 dxgi d3dcompiler dwmapi)
+        if(MSVC)
+            target_compile_options(cyi_imgui_backends PRIVATE /W0)
+        endif()
+    else()      # SDL3 + its renderer (same SDL revision as CyUI's examples), linked statically
+        set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+        set(SDL_STATIC ON CACHE BOOL "" FORCE)
+        set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+        set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+        set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(cyi_sdl3
+            URL https://codeload.github.com/libsdl-org/SDL/tar.gz/fa2c02bb6e21974a89ea9824bc53c9932abe5f9c
+            URL_HASH SHA256=d246967187a4f37cc850608dbaf5cff9d1df4d731259903d25539755cdfcc657
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+        FetchContent_MakeAvailable(cyi_sdl3)
+        add_library(cyi_imgui_backends STATIC
+            "${cyui_SOURCE_DIR}/third_party/imgui-sdl3/imgui_impl_sdl3.cpp"
+            "${cyui_SOURCE_DIR}/third_party/imgui-sdl3/imgui_impl_sdlrenderer3.cpp")
+        target_include_directories(cyi_imgui_backends SYSTEM PUBLIC
+            "${cyui_SOURCE_DIR}/third_party/imgui-sdl3" "${cyui_SOURCE_DIR}/third_party/stb")
+        target_link_libraries(cyi_imgui_backends PUBLIC cyui_imgui SDL3::SDL3-static)
     endif()
 endif()
 

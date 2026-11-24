@@ -1,5 +1,5 @@
 # Publishes the engine on a tag vX.Y.Z: cyinstall-win-x64.zip (cyinstall.exe + cyinstall-ui.exe),
-# cyinstall-linux-x64.zip (cyinstall), the JSON schema of the manifest, the C++ client header and
+# cyinstall-linux-x64.zip (cyinstall + cyinstall-ui), the JSON schema of the manifest, the C++ client header and
 # SHA256SUMS.txt. The applications' package.yml downloads the engine from these releases (version pinned).
 name: Release
 
@@ -59,14 +59,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build libcurl4-openssl-dev
+        # SDL3 (interface) is linked statically and loads X11/Wayland at run time; its build needs their headers.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build libcurl4-openssl-dev xvfb \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libdrm-dev libgbm-dev
       - name: Configure, build and test
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build
           ctest --test-dir build --output-on-failure
       - name: Engine archive (keeps the executable bit)
-        run: cd build/bin && zip -X ../../cyinstall-linux-x64.zip cyinstall
+        run: cd build/bin && zip -X ../../cyinstall-linux-x64.zip cyinstall cyinstall-ui
       - uses: actions/upload-artifact@v4
         with:
           name: engine-linux-x64

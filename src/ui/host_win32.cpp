@@ -6,13 +6,20 @@
 
 #include <d3d11.h>
 #include <dwmapi.h>
+#include <shellapi.h>
+#include <shobjidl.h>
 #include <wincodec.h>
 
 #include <vector>
 
+#include <cyi/text.hpp>
+
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 namespace cyi::ui {
+
+namespace fs = std::filesystem;
+
 namespace {
 
 ID3D11Device*           g_device    = nullptr;
@@ -106,6 +113,7 @@ LRESULT WINAPI window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 bool Host::create(const HostOptions& o)
 {
     g_host = this;
+    HWND hwnd_ = nullptr;
     ImGui_ImplWin32_EnableDpiAwareness();
 
     HINSTANCE   inst = GetModuleHandleW(nullptr);
@@ -132,6 +140,7 @@ bool Host::create(const HostOptions& o)
     const int x = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - w) / 2;
     const int y = mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top - h) / 2;
     hwnd_ = CreateWindowExW(0, wc.lpszClassName, o.title.c_str(), style, x, y, w, h, nullptr, nullptr, inst, nullptr);
+    window_ = hwnd_;
     if (!hwnd_ || !create_device(hwnd_)) {
         release_device();
         return false;
@@ -164,14 +173,14 @@ bool Host::create(const HostOptions& o)
 
 void Host::destroy()
 {
-    if (!hwnd_) return;
+    if (!static_cast<HWND>(window_)) return;
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
     release_device();
-    DestroyWindow(hwnd_);
+    DestroyWindow(static_cast<HWND>(window_));
     UnregisterClassW(L"CyInstallerWindow", GetModuleHandleW(nullptr));
-    hwnd_ = nullptr;
+    window_ = nullptr;
 }
 
 bool Host::begin_frame()
@@ -206,7 +215,7 @@ void Host::end_frame()
     g_swapchain->Present(1, 0);
 }
 
-void Host::set_title(const std::wstring& title) { SetWindowTextW(hwnd_, title.c_str()); }
+void Host::set_title(const std::wstring& title) { SetWindowTextW(static_cast<HWND>(window_), title.c_str()); }
 
 bool Host::capture_png(const std::filesystem::path& file)
 {
@@ -265,6 +274,48 @@ bool Host::capture_png(const std::filesystem::path& file)
     if (stream) stream->Release();
     factory->Release();
     return ok;
+}
+
+std::optional<fs::path> pick_folder(const fs::path& start)
+{
+    IFileOpenDialog* dlg = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return std::nullopt;
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    // Start in the nearest existing parent.
+    fs::path existing = start;
+    std::error_code ec;
+    while (!existing.empty() && !fs::exists(existing, ec) && existing != existing.parent_path()) existing = existing.parent_path();
+    IShellItem* folder = nullptr;
+    if (!existing.empty() && SUCCEEDED(SHCreateItemFromParsingName(existing.c_str(), nullptr, IID_PPV_ARGS(&folder)))) {
+        dlg->SetFolder(folder);
+        folder->Release();
+    }
+    std::optional<fs::path> out;
+    if (SUCCEEDED(dlg->Show(GetActiveWindow()))) {
+        IShellItem* item = nullptr;
+        if (SUCCEEDED(dlg->GetResult(&item))) {
+            PWSTR path = nullptr;
+            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                out = fs::path(path);
+                CoTaskMemFree(path);
+            }
+            item->Release();
+        }
+    }
+    dlg->Release();
+    return out;
+}
+
+void open_path(const std::string& path_or_url)
+{
+    ShellExecuteW(nullptr, L"open", widen(path_or_url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void show_message(const std::wstring& text, MessageIcon icon)
+{
+    MessageBoxW(nullptr, text.c_str(), L"CyInstaller", MB_OK | (icon == MessageIcon::error ? MB_ICONERROR : MB_ICONINFORMATION));
 }
 
 } // namespace cyi::ui

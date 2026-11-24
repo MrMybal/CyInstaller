@@ -405,7 +405,7 @@ std::vector<PrereqItem> evaluate_prerequisites(const Manifest& m, const json& op
         }
         const std::string a = req.arch.empty() ? arch : req.arch;
         if (!def.platforms.empty() &&
-            std::find(def.platforms.begin(), def.platforms.end(), "win-" + a) == def.platforms.end())
+            std::find(def.platforms.begin(), def.platforms.end(), os_name() + "-" + a) == def.platforms.end())
             continue;   // not applicable to this platform
 
         PrereqItem item{req, std::move(def), prereq_variables(req, a), "", "", ""};

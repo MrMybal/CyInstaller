@@ -19,10 +19,6 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
-# Linux is in progress (docs/11-roadmap.md, phase 7): the engine and cyinstall, without the interface.
-if(NOT WIN32)
-    set(CYI_BUILD_UI OFF)
-endif()
 
 include(cmake/CompilerOptions.cmake)
 include(cmake/Dependencies.cmake)

@@ -1,6 +1,5 @@
-add_executable(cyinstall-ui WIN32
+add_executable(cyinstall-ui
     main.cpp
-    host.cpp
     bridge.cpp
     strings.cpp
     widgets.cpp
@@ -8,12 +7,17 @@ add_executable(cyinstall-ui WIN32
     page_install.cpp
     page_maintenance.cpp
     page_update.cpp
-    cyinstall-ui.rc
 )
+if(WIN32)
+    set_target_properties(cyinstall-ui PROPERTIES WIN32_EXECUTABLE TRUE)
+    target_sources(cyinstall-ui PRIVATE host_win32.cpp cyinstall-ui.rc)
+    target_link_libraries(cyinstall-ui PRIVATE windowscodecs ole32 shell32 shlwapi)
+else()
+    target_sources(cyinstall-ui PRIVATE host_sdl3.cpp)
+endif()
 
 target_link_libraries(cyinstall-ui PRIVATE
-    cyinstall_core cyi_cli11 cyi_imgui_backends CyUI::Core CyUI::DocumentViews
-    windowscodecs ole32 shell32 shlwapi)
+    cyinstall_core cyi_cli11 cyi_imgui_backends CyUI::Core CyUI::DocumentViews)
 # Internal helpers of the engine (default options, components...).
 target_include_directories(cyinstall-ui PRIVATE "${PROJECT_SOURCE_DIR}/src/core/src")
 target_compile_definitions(cyinstall-ui PRIVATE

@@ -98,8 +98,11 @@ def main():
           f'the package keeps the Unix permissions {oct(modes.get("bin/tool", 0))}')
     check('_hooks/post-install.sh' in modes, 'hooks in _hooks/')
     with zipfile.ZipFile(v100 / 'cyinstall-linux-x64.zip') as z:
-        check([i.filename for i in z.infolist()] == ['cyinstall'] and (z.infolist()[0].external_attr >> 16) & 0o111,
-              'engine archive: cyinstall, executable')
+        files = [i.filename for i in z.infolist()]
+        ui_built = (cli.parent / 'cyinstall-ui').exists()
+        check(files == (['cyinstall', 'cyinstall-ui'] if ui_built else ['cyinstall'])
+              and all((i.external_attr >> 16) & 0o111 for i in z.infolist()),
+              'engine archive: ' + ', '.join(files) + ', executable')
     u = json.loads((v100 / 'update.json').read_text())
     check(u['assets']['linux-x64']['setup']['file'] == 'ToolApp-1.0.0-linux-x64-setup.run', 'update.json lists the Linux setup')
     sums = dict(line.split('  ')[::-1] for line in (v100 / 'SHA256SUMS.txt').read_text().splitlines())

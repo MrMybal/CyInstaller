@@ -202,4 +202,9 @@ EmbeddedSetup extract_embedded_setup(const fs::path& dir)
     return s;
 }
 
+EmbeddedSetup open_extracted_setup(const fs::path&)
+{
+    throw Error(ExitCode::InvalidArgs, "this program is not a setup");   // Windows setups carry resources
+}
+
 } // namespace cyi

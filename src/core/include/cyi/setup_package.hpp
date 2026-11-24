@@ -52,4 +52,8 @@ std::optional<nlohmann::json> embedded_setup_info();
 // Writes the embedded files into `dir`.
 EmbeddedSetup extract_embedded_setup(const fs::path& dir);
 
+// Linux: the files of a setup already extracted by it (`files` holds setup.json, cyinstaller.json,
+// the package, engine/ and license.txt); the interface is started on them (--setup-dir).
+EmbeddedSetup open_extracted_setup(const fs::path& files);
+
 } // namespace cyi

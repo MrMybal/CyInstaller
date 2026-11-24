@@ -55,7 +55,9 @@ void App::page_maintenance()
 {
     const auto& r = *receipt_;
     cyui::heading((manifest_->app.name + " " + r.version).c_str(), 2);
+    ImGui::PushTextWrapPos(0.0f);
     cyui::textDim("%s %s", T("is installed in"), narrow(r.install_dir.wstring()).c_str());
+    ImGui::PopTextWrapPos();
     cyui::space(10);
 
     struct Choice {
@@ -172,7 +174,9 @@ void App::page_uninstall()
         ImGui::EndTable();
     }
     cyui::space(6);
+    ImGui::PushTextWrapPos(0.0f);
     cyui::textFaint("%s", T("Prerequisites (runtimes...) are never removed: other software may use them."));
+    ImGui::PopTextWrapPos();
 }
 
 void App::page_upgrade()

@@ -139,7 +139,8 @@ json build_release(const ReleaseRequest& request, EventSink& ev)
         pack.manifest_file = req.manifest_file;
         pack.payload_file  = payload;
         pack.version       = v;
-        pack.ui_exe        = work / L"engine" / exe_name("cyinstall-ui");
+        pack.ui_exe        = std::find(engine_files.begin(), engine_files.end(), exe_name("cyinstall-ui")) != engine_files.end()
+                                 ? work / L"engine" / exe_name("cyinstall-ui") : fs::path();
         pack.cli_exe       = work / L"engine" / exe_name("cyinstall");
         pack.out_file      = req.out_dir / widen(m.app.file_name + "-" + v + "-" + req.platform + "-setup" + setup_ext);
         pack_setup(pack);

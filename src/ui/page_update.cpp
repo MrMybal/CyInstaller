@@ -127,8 +127,11 @@ void App::page_update_offer()
     }
     if (!mandatory) {
         ImGui::SameLine();
-        cyui::alignRight(cyui::dp(150));
-        if (cyui::ghostButton(T("Skip this version"), cyui::dp(150, 0))) {
+        // Wide enough for its text in every font (DejaVu Sans on Linux is wider than Segoe UI).
+        const char* skip  = T("Skip this version");
+        const float width = std::max(cyui::dp(150), ImGui::CalcTextSize(skip).x + ImGui::GetStyle().FramePadding.x * 2 + cyui::dp(8));
+        cyui::alignRight(width);
+        if (cyui::ghostButton(skip, ImVec2(width, 0))) {
             try {
                 run_skip(receipt_->app_id, receipt_->scope, c.value("latest_version", ""));
             } catch (const std::exception&) {
@@ -142,7 +145,8 @@ void App::page_update_offer()
     }
     if (machine_needs_rights()) {
         cyui::space(4);
-        cyui::callout(cyui::Tone::info, T("This application is installed for all users: Windows will ask for administrator rights to update it."));
+        cyui::callout(cyui::Tone::info, T(CYI_OS_TEXT("This application is installed for all users: Windows will ask for administrator rights to update it.",
+                                       "This application is installed for all users: the system will ask for administrator rights to update it.")));
     }
     if (!update_message_.empty()) {
         cyui::space(4);
@@ -209,7 +213,8 @@ void App::page_startup_check()
     cyui::callout(cyui::Tone::info, text);
     if (machine_needs_rights()) {
         cyui::space(4);
-        cyui::callout(cyui::Tone::info, T("This application is installed for all users: Windows will ask for administrator rights to go back."));
+        cyui::callout(cyui::Tone::info, T(CYI_OS_TEXT("This application is installed for all users: Windows will ask for administrator rights to go back.",
+                                       "This application is installed for all users: the system will ask for administrator rights to go back.")));
     }
     if (!update_message_.empty()) {
         cyui::space(4);

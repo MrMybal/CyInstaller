@@ -26,6 +26,7 @@
 #include <csignal>
 #endif
 
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -363,8 +364,19 @@ bool has_command(const std::vector<std::string>& args)
         "info", "list", "manifest", "install", "uninstall", "verify", "repair", "modify", "options", "check", "update",
         "prereq", "prereq-elevated", "rollback", "skip", "config", "keygen", "sign", "pack", "release", "release-manifest",
         "startup", "confirm"};
+    // Options followed by a value: global ones, and those a setup accepts (`--choice modify` is no command).
+    static const std::set<std::string> with_value = {"--log",     "--lang", "--scope",  "--relocated", "--event-file", "--dir",
+                                                     "--options", "--set",  "--choice", "--capture-dir", "--setup-dir"};
     for (size_t i = 1; i < args.size(); ++i)
-        if (commands.count(args[i]) || args[i] == "--help" || args[i] == "-h" || args[i] == "--version" || args[i] == "-v") return true;
+        if (args[i] == "--help" || args[i] == "-h" || args[i] == "--version" || args[i] == "-v") return true;
+    for (size_t i = 1; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        if (a.rfind("-", 0) == 0) {
+            if (with_value.count(a)) ++i;   // its value
+            continue;
+        }
+        return commands.count(a) > 0;   // the first positional argument is the command
+    }
     return false;
 }
 
@@ -381,7 +393,7 @@ struct SetupRun {
 
     std::vector<std::string> arguments(const json& info, const std::vector<std::string>& args)
     {
-        dir                  = create_unique_directory(fs::temp_directory_path(), L"cyinstall-setup-");
+        if (dir.empty()) dir = create_unique_directory(fs::temp_directory_path(), L"cyinstall-setup-");
         const EmbeddedSetup s = extract_embedded_setup(dir);
         g_setup_engine_dir   = s.engine_dir;
 
@@ -389,7 +401,7 @@ struct SetupRun {
         std::vector<std::string> user;
         for (size_t i = 1; i < args.size(); ++i) {
             if (args[i] == "--silent") silent = true;
-            else user.push_back(args[i]);
+            else if (args[i] != "--console") user.push_back(args[i]);
         }
         const std::string id = info.value("app_id", ""), version = info.value("version", "");
         const bool        online    = info.value("online", false);
@@ -447,7 +459,26 @@ int main(int argc, char** cargv)
     SetupRun setup_run;
     if (!has_command(args)) {
         try {
-            if (auto info = embedded_setup_info()) args = setup_run.arguments(*info, args);
+            if (auto info = embedded_setup_info()) {
+                // With a display and the interface inside, the setup opens the wizard (like on Windows);
+                // --silent, --json and --console keep it in the terminal.
+                const bool console = std::any_of(args.begin() + 1, args.end(), [](const std::string& a) {
+                    return a == "--silent" || a == "--json" || a == "--console";
+                });
+                const bool display = !env_var("DISPLAY").value_or("").empty() || !env_var("WAYLAND_DISPLAY").value_or("").empty();
+                if (!console && display) {
+                    setup_run.dir         = create_unique_directory(fs::temp_directory_path(), L"cyinstall-setup-");
+                    const EmbeddedSetup s = extract_embedded_setup(setup_run.dir);
+                    const fs::path      ui = s.engine_dir / exe_name("cyinstall-ui");
+                    std::error_code     ec;
+                    if (fs::exists(ui, ec)) {
+                        std::wstring line = L"--setup-dir " + quote_argument(s.dir.wstring());
+                        for (size_t i = 1; i < args.size(); ++i) line += L" " + quote_argument(widen(args[i]));
+                        return run_and_wait(ui, line, s.dir);
+                    }
+                }
+                args = setup_run.arguments(*info, args);
+            }
         } catch (const std::exception& e) {
             std::cerr << "error: " << e.what() << "\n";
             return static_cast<int>(ExitCode::IntegrityFailed);
@@ -939,7 +970,7 @@ int main(int argc, char** cargv)
             if (!pack_payload.empty()) pack_req.payload_file = fs::absolute(path_from_utf8(pack_payload));
             pack_req.out_file   = fs::absolute(path_from_utf8(pack_out));
             pack_req.cli_exe    = current_executable();
-            pack_req.ui_exe     = pack_ui.empty() ? current_executable().parent_path() / L"cyinstall-ui.exe"
+            pack_req.ui_exe     = pack_ui.empty() ? current_executable().parent_path() / exe_name("cyinstall-ui")
                                                   : fs::absolute(path_from_utf8(pack_ui));
             if (!pack_assets.empty()) pack_req.assets_dir = fs::absolute(path_from_utf8(pack_assets));
             json r       = pack_setup(pack_req);

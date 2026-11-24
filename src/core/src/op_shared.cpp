@@ -128,7 +128,7 @@ json validated_options(const Manifest& m, const json& base, const json& values)
 std::string release_payload_url(const Manifest& m, const std::string& version, const std::string& arch)
 {
     return "https://github.com/" + m.github + "/releases/download/v" + version + "/" + m.app.file_name + "-" + version +
-           "-win-" + arch + ".zip";
+           "-" + os_name() + "-" + arch + ".zip";   // win-x64, linux-x64...
 }
 
 fs::path obtain_payload(const PayloadSource& src, const Manifest& m, Scope scope, const std::string& version,

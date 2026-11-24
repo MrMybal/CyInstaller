@@ -199,7 +199,18 @@ void App::draw_steps()
     for (size_t i = 0; i < flow_.size(); ++i) {
         const bool current = i == index_;
         const bool past    = i < index_;
-        const char* mark   = past ? (cyui::iconsAvailable() ? cyui::icon::check : "v") : current ? ">" : " ";
+        const bool  drawn  = past && !cyui::iconsAvailable();
+        const char* mark   = past ? (drawn ? "   " : cyui::icon::check) : current ? ">" : " ";
+        if (drawn) {   // no icon font (Linux): a check mark of lines
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            const float  h  = ImGui::GetTextLineHeight();
+            const float  x  = at.x + ImGui::CalcTextSize(" ").x;
+            const float  s  = h * 0.55f;
+            const float  y  = at.y + h * 0.55f;
+            const float  t  = cyui::dp(1.6f);
+            ImGui::GetWindowDrawList()->AddLine({x, y}, {x + s * 0.35f, y + s * 0.35f}, p.textDim, t);
+            ImGui::GetWindowDrawList()->AddLine({x + s * 0.35f, y + s * 0.35f}, {x + s, y - s * 0.4f}, p.textDim, t);
+        }
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(current ? p.accent : past ? p.textDim : p.textFaint));
         {
             cyui::ScopedFont f(current ? cyui::boldFont() : nullptr);

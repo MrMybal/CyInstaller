@@ -17,6 +17,13 @@
 #include <string>
 #include <vector>
 
+// A text naming the system: Windows, or the other systems (Linux).
+#ifdef _WIN32
+#define CYI_OS_TEXT(windows, other) windows
+#else
+#define CYI_OS_TEXT(windows, other) other
+#endif
+
 namespace cyi::ui {
 
 namespace fs = std::filesystem;
@@ -200,10 +207,8 @@ private:
 std::string human_size(uint64_t bytes);
 bool        input_text(const char* id, std::string& value, bool multiline = false, float width = -1.0f);
 bool        option_widget(const OptionDef& o, OptionEditor& ed, const std::string& lang);
-std::optional<fs::path> pick_folder(HWND owner, const fs::path& start);
 void        native_path_options(const Manifest& m, json& values);   // "C:/x" -> "C:\x" for display
 uint64_t    folder_size(const fs::path& dir);
-void        open_path(const std::string& path_or_url);
 const char* T(const char* english);   // translated text (CyUI catalog)
 
 // Registers the French strings of the interface (strings.cpp).

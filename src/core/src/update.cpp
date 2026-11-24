@@ -355,7 +355,7 @@ json build_update_json(const ReleaseManifestInput& in)
     }
     if (assets.empty())
         throw Error(ExitCode::InvalidManifest, "no package found in " + path_to_utf8(in.assets_dir) + " (expected " +
-                                                   m.app.file_name + "-" + v + "-win-<arch>.zip)");
+                                                   m.app.file_name + "-" + v + "-<win|linux>-<arch>.zip)");
 
     const std::string manifest_sha = sha256_file(in.manifest_file);
     const fs::path    published    = in.assets_dir / L"cyinstaller.json";

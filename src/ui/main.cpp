@@ -22,8 +22,10 @@
 #include <CLI11.hpp>
 #include "cyui_include.hpp"
 
+#ifdef _WIN32
 #include <objbase.h>
 #include <shellapi.h>
+#endif
 
 using namespace cyi;
 using namespace cyi::ui;
@@ -57,8 +59,14 @@ json collect_options(const std::string& file, const std::vector<std::string>& se
 }
 
 // Maintenance and update replace or delete the engine copy this program may run from.
+// (Windows only: on Linux a running program can be replaced or deleted.)
 bool relocate_if_inside(const fs::path& install_dir, const std::wstring& extra_args)
 {
+#ifndef _WIN32
+    (void)install_dir;
+    (void)extra_args;
+    return false;
+#else
     const fs::path self = current_executable();
     if (!path_is_within(self, install_dir)) return false;
     const fs::path dir = create_unique_directory(fs::temp_directory_path(), L"cyinstall-");
@@ -68,11 +76,12 @@ bool relocate_if_inside(const fs::path& install_dir, const std::wstring& extra_a
     }
     launch_detached(dir / L"cyinstall-ui.exe", current_arguments() + extra_args + L" --relocated " + quote_argument(dir.wstring()), dir);
     return true;
+#endif
 }
 
-int message(const std::wstring& text, UINT icon)
+int message(const std::wstring& text, MessageIcon icon)
 {
-    MessageBoxW(nullptr, text.c_str(), L"CyInstaller", MB_OK | icon);
+    show_message(text, icon);
     return 2;
 }
 
@@ -87,6 +96,7 @@ bool elevate_for(const std::optional<Receipt>& r)
 
 } // namespace
 
+#ifdef _WIN32
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -96,6 +106,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     std::vector<std::string> args;
     for (int i = 0; i < argc; ++i) args.push_back(narrow(wargv[i]));
     LocalFree(wargv);
+#else
+int main(int argc, char** cargv)
+{
+    std::vector<std::string> args(cargv, cargv + argc);
+#endif
     std::vector<const char*> argv;
     for (const auto& a : args) argv.push_back(a.c_str());
 
@@ -111,6 +126,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     app.add_option("--scope", scope);
     app.add_option("--relocated", relocated);
     app.add_option("--capture-dir", capture_dir);
+    std::string setup_files;
+    app.add_option("--setup-dir", setup_files);   // Linux: the files of a .run setup, extracted by it
     app.add_option("--choice", cfg.choice);
     app.add_flag("--silent", silent);
     app.add_option("--log", log_file);
@@ -161,7 +178,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     try {
         app.parse(static_cast<int>(argv.size()), argv.data());
     } catch (const CLI::ParseError& e) {
-        return message(widen(std::string("Invalid arguments: ") + e.what()), MB_ICONERROR);
+        return message(widen(std::string("Invalid arguments: ") + e.what()), MessageIcon::error);
     }
 
     if (!scope.empty()) cfg.scope = scope_from_string(scope);
@@ -187,15 +204,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         if (*install) {
             cfg.mode = Mode::Install;
             if (cfg.repo.empty() && (cfg.manifest_file.empty() || cfg.payload.empty() || cfg.version.empty()))
-                return message(L"install needs --manifest, --payload and --version, or --repo", MB_ICONERROR);
+                return message(L"install needs --manifest, --payload and --version, or --repo", MessageIcon::error);
             if (!cfg.repo.empty() && cfg.manifest_file.empty())
-                return message(L"install --repo needs --manifest (the window shows the application before downloading)", MB_ICONERROR);
+                return message(L"install --repo needs --manifest (the window shows the application before downloading)", MessageIcon::error);
             cfg.manifest_file = fs::absolute(cfg.manifest_file);
         } else if (*startup) {
             bool inferred = false;
             if (cfg.app_id.empty()) {
                 const auto id = app_id_of_engine(current_executable());
-                if (!id) return message(L"--app <id> is required", MB_ICONERROR);
+                if (!id) return message(L"--app <id> is required", MessageIcon::error);
                 cfg.app_id = *id;
                 inferred   = true;
             }
@@ -212,7 +229,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             bool inferred = false;
             if (cfg.app_id.empty()) {   // run from an application's _cyinstall folder
                 const auto id = app_id_of_engine(current_executable());
-                if (!id) return message(L"--app <id> is required", MB_ICONERROR);
+                if (!id) return message(L"--app <id> is required", MessageIcon::error);
                 cfg.app_id = *id;
                 inferred   = true;
             }
@@ -220,10 +237,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             if (!*update && elevate_for(r)) return 0;
             if (r && relocated.empty() && relocate_if_inside(r->install_dir, inferred ? L" --app " + quote_argument(widen(cfg.app_id)) : L""))
                 return 0;   // the relocated copy takes over
-        } else if (auto info = embedded_setup_info()) {
-            // This program is a setup.
-            setup_dir           = create_unique_directory(fs::temp_directory_path(), L"cyinstall-setup-");
-            EmbeddedSetup setup = extract_embedded_setup(setup_dir);
+        } else if (auto info = !setup_files.empty() ? std::optional<json>(read_json_file(path_from_utf8(setup_files) / "setup.json"))
+                                                    : embedded_setup_info()) {
+            // This program is a setup (Windows), or was started by one (Linux: --setup-dir).
+            EmbeddedSetup setup;
+            if (!setup_files.empty()) {
+                setup = open_extracted_setup(path_from_utf8(setup_files));
+            } else {
+                setup_dir = create_unique_directory(fs::temp_directory_path(), L"cyinstall-setup-");
+                setup     = extract_embedded_setup(setup_dir);
+            }
             cfg.manifest_file   = setup.manifest;
             cfg.version         = info->value("version", "");
             cfg.engine_dir      = setup.engine_dir;
@@ -290,10 +313,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         } else {
             return message(L"CyInstaller " + widen(kEngineVersion) +
                                L"\n\nThis is the installation interface. Run a setup, or use cyinstall.exe on the command line.",
-                           MB_ICONINFORMATION);
+                           MessageIcon::info);
         }
     } catch (const std::exception& e) {
-        return message(widen(e.what()), MB_ICONERROR);
+        return message(widen(e.what()), MessageIcon::error);
     }
 
     register_translations();
@@ -301,7 +324,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     HostOptions ho;
     ho.title  = L"CyInstaller";
     ho.hidden = !cfg.capture_dir.empty();
-    if (!host.create(ho)) return message(L"Cannot create the window (DirectX 11).", MB_ICONERROR);
+    if (!host.create(ho)) return message(L"Cannot create the window.", MessageIcon::error);
     cyui::setLocale(cfg.lang.c_str());
     if (!cfg.capture_dir.empty()) fs::create_directories(cfg.capture_dir);
 
@@ -320,6 +343,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         remove_tree(setup_dir, errors);
     }
     if (!cfg.relocation_dir.empty()) schedule_delayed_delete({{cfg.relocation_dir, true}});
+#ifdef _WIN32
     CoUninitialize();
+#endif
     return code;
 }

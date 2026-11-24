@@ -207,7 +207,7 @@ const Template kFrench[] = {
     {"missing prerequisites: {} (install them, or run again with --install-prereqs)",
      "prérequis manquants : {} (installez-les, ou relancez avec --install-prereqs)"},
     {"no matching file in the latest release of {}", "aucun fichier correspondant dans la dernière version de {}"},
-    {"no package found in {} (expected {}-{}-win-<arch>.zip)", "aucun paquet trouvé dans {} (attendu : {}-{}-win-<arch>.zip)"},
+    {"no package found in {} (expected {}-{}-<win|linux>-<arch>.zip)", "aucun paquet trouvé dans {} (attendu : {}-{}-<win|linux>-<arch>.zip)"},
     {"no previous version of {} is kept: nothing to roll back to", "aucune version précédente de {} n'est conservée : retour arrière impossible"},
     {"no publisher key: updates cannot be verified", "pas de clé d'éditeur : les mises à jour ne peuvent pas être vérifiées"},
     {"no release published for {}", "aucune version publiée pour {}"},

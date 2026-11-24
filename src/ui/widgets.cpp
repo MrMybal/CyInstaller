@@ -5,9 +5,6 @@
 
 #include "cyui_include.hpp"
 
-#include <shellapi.h>
-#include <shobjidl.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -63,38 +60,6 @@ bool input_text(const char* id, std::string& value, bool multiline, float width)
     return ImGui::InputText(id, value.data(), value.capacity() + 1, flags, resize_callback, &value);
 }
 
-std::optional<fs::path> pick_folder(HWND owner, const fs::path& start)
-{
-    IFileOpenDialog* dlg = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return std::nullopt;
-    DWORD opts = 0;
-    dlg->GetOptions(&opts);
-    dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-    // Start in the nearest existing parent.
-    fs::path existing = start;
-    std::error_code ec;
-    while (!existing.empty() && !fs::exists(existing, ec) && existing != existing.parent_path()) existing = existing.parent_path();
-    IShellItem* folder = nullptr;
-    if (!existing.empty() && SUCCEEDED(SHCreateItemFromParsingName(existing.c_str(), nullptr, IID_PPV_ARGS(&folder)))) {
-        dlg->SetFolder(folder);
-        folder->Release();
-    }
-    std::optional<fs::path> out;
-    if (SUCCEEDED(dlg->Show(owner))) {
-        IShellItem* item = nullptr;
-        if (SUCCEEDED(dlg->GetResult(&item))) {
-            PWSTR path = nullptr;
-            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-                out = fs::path(path);
-                CoTaskMemFree(path);
-            }
-            item->Release();
-        }
-    }
-    dlg->Release();
-    return out;
-}
-
 void native_path_options(const Manifest& m, json& values)
 {
     for (const auto& o : m.options) {
@@ -117,10 +82,6 @@ uint64_t folder_size(const fs::path& dir)
     return total;
 }
 
-void open_path(const std::string& path_or_url)
-{
-    ShellExecuteW(nullptr, L"open", widen(path_or_url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-}
 
 bool option_widget(const OptionDef& o, OptionEditor& ed, const std::string& lang)
 {
@@ -210,7 +171,7 @@ bool option_widget(const OptionDef& o, OptionEditor& ed, const std::string& lang
             changed |= input_text(id.c_str(), text, false, -browse);
             ImGui::SameLine();
             if (cyui::button((std::string(T("Browse...")) + "##b" + o.id).c_str())) {
-                if (auto p = pick_folder(GetActiveWindow(), path_from_utf8(text))) {
+                if (auto p = pick_folder(path_from_utf8(text))) {
                     text    = narrow(p->wstring());
                     changed = true;
                 }

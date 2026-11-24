@@ -5,7 +5,7 @@
 //   setup.json         what the setup installs (same fields as the CYI_SETUP resource on Windows)
 //   cyinstaller.json   the manifest
 //   <package>.zip      the package (offline setups)
-//   engine/cyinstall   a clean copy of the engine, copied into _cyinstall
+//   engine/cyinstall   a clean copy of the engine, copied into _cyinstall (with engine/cyinstall-ui when built)
 //   license.txt        the license to accept, if the manifest has one
 
 #include "cyi/setup_package.hpp"
@@ -109,6 +109,7 @@ json pack_setup(const PackRequest& req)
     write_json_atomic(work / "setup.json", info);
     std::vector<std::pair<std::string, fs::path>> entries = {
         {"setup.json", work / "setup.json"}, {"cyinstaller.json", req.manifest_file}, {"engine/cyinstall", req.cli_exe}};
+    if (!req.ui_exe.empty() && fs::is_regular_file(req.ui_exe, ec)) entries.emplace_back("engine/cyinstall-ui", req.ui_exe);
     if (!req.online) entries.emplace_back(path_to_utf8(req.payload_file.filename()), req.payload_file);
     const fs::path assets = req.assets_dir.empty() ? req.manifest_file.parent_path() : req.assets_dir;
     if (!m.app.license.empty()) {
@@ -117,7 +118,7 @@ json pack_setup(const PackRequest& req)
         entries.emplace_back("license.txt", lic);
     }
     const fs::path zip = work / "setup.zip";
-    create_archive(zip, entries, {"engine/cyinstall"});
+    create_archive(zip, entries, {"engine/cyinstall", "engine/cyinstall-ui"});
 
     // The engine, the zip, then the trailer.
     fs::create_directories(fs::absolute(req.out_file).parent_path());
@@ -164,14 +165,19 @@ std::optional<json> embedded_setup_info()
 
 EmbeddedSetup extract_embedded_setup(const fs::path& dir)
 {
-    EmbeddedSetup s;
-    s.dir = dir;
     fs::create_directories(dir);
     copy_appended_zip(dir / "setup.zip");
     extract_archive(dir / "setup.zip", dir / "files");
     std::error_code ec;
     fs::remove(dir / "setup.zip", ec);
-    const fs::path files = dir / "files";
+    return open_extracted_setup(dir / "files");
+}
+
+EmbeddedSetup open_extracted_setup(const fs::path& files)
+{
+    EmbeddedSetup s;
+    s.dir = files;
+    std::error_code ec;
     s.info       = read_json_file(files / "setup.json");
     s.manifest   = files / "cyinstaller.json";
     s.engine_dir = files / "engine";

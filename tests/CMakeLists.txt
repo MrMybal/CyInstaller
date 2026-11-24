@@ -39,6 +39,17 @@ if(NOT WIN32)
                 --work-dir "${CMAKE_CURRENT_BINARY_DIR}/e2e_linux_release")
     add_test(NAME portable COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_portable.py")
     add_test(NAME messages COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_messages.py")
+    # Interface: every page in a virtual display (xvfb-run, package xvfb), screenshots in the work folder.
+    find_program(CYI_XVFB_RUN xvfb-run)
+    if(CYI_BUILD_UI AND CYI_XVFB_RUN)
+        add_test(NAME ui_linux
+            COMMAND "${CYI_XVFB_RUN}" -a -s "-screen 0 1280x1024x24"
+                    "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/ui/capture_linux.py"
+                    --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"
+                    --work-dir "${CMAKE_CURRENT_BINARY_DIR}/ui_linux")
+    elseif(CYI_BUILD_UI)
+        message(STATUS "xvfb-run not found: the ui_linux test is skipped")
+    endif()
     return()
 endif()
 

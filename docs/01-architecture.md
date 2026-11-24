@@ -64,7 +64,8 @@ Au lancement, le setup extrait ces fichiers dans `%TEMP%\cyinstall-setup-<aléa>
 
 ### `cyinstall-ui.exe`
 
-Interface Win32 + DirectX 11 (repli logiciel WARP sans carte graphique) + Dear ImGui + **CyUI** (thème `mid-grey`,
+Interface Win32 + DirectX 11 (repli logiciel WARP sans carte graphique) sous Windows (`host_win32.cpp`), SDL3 et son
+moteur de rendu (OpenGL, ou logiciel) sous Linux (`host_sdl3.cpp`), + Dear ImGui + **CyUI** (thème `mid-grey`,
 densité `comfortable`, français/anglais selon la langue de Windows, `--lang` pour forcer). Les opérations du moteur
 tournent dans un thread ; leurs questions (`Prompt`) s'affichent en fenêtre modale. Commandes :
 
@@ -123,9 +124,10 @@ CyInstaller/
 │  │     │                     raccourcis, processus, élévation, scripts, environnement),
 │  │     │                     cyi/http.hpp (WinHTTP) et de l'empaquetage des setups (ressources PE)
 │  │     └─ *_linux.cpp        dossiers XDG, raccourcis .desktop, registre émulé (registry.json), /proc et
-│  │                           signaux, posix_spawn, pkexec, libcurl ; setup ELF à venir
+│  │                           signaux, posix_spawn, pkexec, libcurl, setup .run
 │  ├─ cli/                     cyinstall.exe
-│  └─ ui/                      cyinstall-ui.exe (CyUI + backend DirectX 11)
+│  └─ ui/                      cyinstall-ui(.exe) : pages CyUI communes, host_win32.cpp (DirectX 11),
+│                              host_sdl3.cpp (Linux)
 ├─ catalog/
 │  └─ prerequisites.json       catalogue des prérequis courants
 ├─ schema/
@@ -202,7 +204,7 @@ interface CyUI. Seuls `IEventSink` et `IPrompt` changent.
 | SHA-256 | **BCrypt** (Windows) ; implémentation portable plus tard | Fourni par l'OS. |
 | Signature | **Monocypher** (ed25519) | Un seul fichier, portable, sans dépendance. |
 | Arguments CLI | **CLI11** | Sous-commandes, aide générée. |
-| Interface | **CyUI** (Dear ImGui) + DirectX 11 ; SDL3 + OpenGL plus tard | Bibliothèque maison multiplateforme. Rendu Markdown du changelog déjà disponible (MD4C). |
+| Interface | **CyUI** (Dear ImGui) + DirectX 11 sous Windows, SDL3 (statique) sous Linux | Bibliothèque maison multiplateforme. Rendu Markdown du changelog déjà disponible (MD4C). |
 | Tests | **doctest** | Léger. Tests d'intégration dans des dossiers temporaires. |
 | Architecture | x64 en premier ; arm64 prévu dans les noms de fichiers | |
 

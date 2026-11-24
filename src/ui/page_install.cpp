@@ -223,7 +223,8 @@ void App::page_prereqs()
     if (any_optional_missing) cyui::toggleSwitch(T("Also install the optional software"), &install_optional_);
     if (any_admin) {
         cyui::space(4);
-        cyui::callout(cyui::Tone::info, T("Windows will ask for administrator rights once, to install them."));
+        cyui::callout(cyui::Tone::info, T(CYI_OS_TEXT("Windows will ask for administrator rights once, to install them.",
+                                       "The system will ask for administrator rights once, to install them.")));
     }
 }
 
@@ -246,7 +247,7 @@ void App::page_folder()
         input_text("##dir", dir_, false, -browse);
         ImGui::SameLine();
         if (cyui::button(T("Browse..."))) {
-            if (auto p = pick_folder(host_.hwnd(), path_from_utf8(dir_))) {
+            if (auto p = pick_folder(path_from_utf8(dir_))) {
                 fs::path chosen = *p;
                 // Picking a parent folder (e.g. "D:\Apps") installs into a subfolder named after the app.
                 const std::string leaf = to_lower_ascii(narrow(chosen.filename().wstring()));
@@ -273,7 +274,8 @@ void App::page_folder()
         cyui::callout(cyui::Tone::warning, err.c_str());
     } else if (needs_elevation()) {
         cyui::space(6);
-        cyui::callout(cyui::Tone::info, T("Installing for all users needs administrator rights: Windows will ask for them when the installation starts."));
+        cyui::callout(cyui::Tone::info, T(CYI_OS_TEXT("Installing for all users needs administrator rights: Windows will ask for them when the installation starts.",
+                                       "Installing for all users needs administrator rights: the system will ask for them when the installation starts.")));
     }
 }
 
@@ -311,7 +313,8 @@ void App::page_options()
 {
     const auto& m = *manifest_;
     cyui::heading(T("Settings"), 2);
-    cyui::textDim("%s", T("You can change them later from Apps & features (Modify)."));
+    cyui::textDim("%s", T(CYI_OS_TEXT("You can change them later from Apps & features (Modify).",
+                                       "You can change them later by running the setup again (Modify).")));
     cyui::space(8);
 
     // Pages in manifest order; the undeclared ones ("general", engine options) first.
@@ -388,7 +391,8 @@ void App::page_summary()
     }
     if (mode_ == Mode::Install && needs_elevation()) {
         cyui::space(8);
-        cyui::callout(cyui::Tone::info, T("Windows will ask for administrator rights, then the installation continues in a new window."));
+        cyui::callout(cyui::Tone::info, T(CYI_OS_TEXT("Windows will ask for administrator rights, then the installation continues in a new window.",
+                                       "The system will ask for administrator rights, then the installation continues in a new window.")));
     }
     if (!elevation_error_.empty()) {
         cyui::space(6);
@@ -480,7 +484,8 @@ void App::page_finish()
     }
     if (code == 101 || result_.value("reboot_required", false)) {
         cyui::space(8);
-        cyui::callout(cyui::Tone::warning, T("Restart Windows to finish installing the prerequisites."));
+        cyui::callout(cyui::Tone::warning, T(CYI_OS_TEXT("Restart Windows to finish installing the prerequisites.",
+                                       "Restart the computer to finish installing the prerequisites.")));
     }
     const auto snap = runner_.sink().snapshot();
     if (!snap.warnings.empty()) {

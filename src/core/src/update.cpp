@@ -403,7 +403,7 @@ UpdateSettings UpdateSettings::from_json(const json& j)
 
 UpdateSettings load_update_settings(Scope scope, std::string_view app_id)
 {
-    const fs::path file = app_state_dir(scope, app_id) / L"settings.json";
+    const fs::path file = app_user_state_dir(scope, app_id) / L"settings.json";
     std::error_code ec;
     if (!fs::exists(file, ec)) return {};
     try {
@@ -415,7 +415,7 @@ UpdateSettings load_update_settings(Scope scope, std::string_view app_id)
 
 void save_update_settings(Scope scope, std::string_view app_id, const UpdateSettings& s)
 {
-    write_json_atomic(app_state_dir(scope, app_id) / L"settings.json", s.to_json());
+    write_json_atomic(app_user_state_dir(scope, app_id) / L"settings.json", s.to_json());
 }
 
 json PendingConfirmation::to_json() const
@@ -437,7 +437,7 @@ PendingConfirmation PendingConfirmation::from_json(const json& j)
 
 std::optional<PendingConfirmation> load_pending_confirmation(Scope scope, std::string_view app_id)
 {
-    const fs::path file = app_state_dir(scope, app_id) / L"startup.json";
+    const fs::path file = app_user_state_dir(scope, app_id) / L"startup.json";
     std::error_code ec;
     if (!fs::exists(file, ec)) return std::nullopt;
     try {
@@ -449,13 +449,13 @@ std::optional<PendingConfirmation> load_pending_confirmation(Scope scope, std::s
 
 void save_pending_confirmation(Scope scope, std::string_view app_id, const PendingConfirmation& p)
 {
-    write_json_atomic(app_state_dir(scope, app_id) / L"startup.json", p.to_json());
+    write_json_atomic(app_user_state_dir(scope, app_id) / L"startup.json", p.to_json());
 }
 
 void clear_pending_confirmation(Scope scope, std::string_view app_id)
 {
     std::error_code ec;
-    fs::remove(app_state_dir(scope, app_id) / L"startup.json", ec);
+    fs::remove(app_user_state_dir(scope, app_id) / L"startup.json", ec);
 }
 
 } // namespace cyi

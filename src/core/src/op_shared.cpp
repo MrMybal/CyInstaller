@@ -356,11 +356,11 @@ json current_options(const Manifest& m, const Receipt& r)
     return merge_option_values(m, defaults, known, ignored);
 }
 
-Opened open_installation(const std::string& app_id, std::optional<Scope> scope)
+Opened open_installation(const std::string& app_id, std::optional<Scope> scope, bool require_admin)
 {
     auto r = find_installed(app_id, scope);
     if (!r) throw Error(ExitCode::NotInstalled, app_id + " is not installed");
-    if (r->scope == Scope::Machine && !has_admin_rights_for_machine())
+    if (require_admin && r->scope == Scope::Machine && !has_admin_rights_for_machine())
         throw ElevationRequired("this machine-wide installation needs administrator rights: run from an elevated prompt");
     auto m = load_installed_manifest(*r);
     if (!m)

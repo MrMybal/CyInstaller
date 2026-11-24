@@ -30,8 +30,10 @@
 - Prérequis : la demande UAC réelle, l'exécution des vrais installeurs Microsoft (à faire sur une VM vierge), le repli
   `winget` (absent de cette machine) et la reprise après redémarrage (`RunOnce`, non implémentée) ne sont pas testés.
 - Élévation : la vraie fenêtre UAC n'est pas testée automatiquement (simulée en bac à sable). Les questions ne
-  peuvent pas être posées par la copie élevée de la console (passer `--yes`). `check` d'une app `machine` lancé par un
-  utilisateur non administrateur ne peut pas écrire son cache dans `%ProgramData%` (à traiter).
+  peuvent pas être posées par la copie élevée de la console (passer `--yes`).
+- Installations `machine` : la protection de `%ProgramData%\CyInstaller` (droits NTFS) n'est appliquée que hors bac à
+  sable, donc pas couverte par les tests automatiques. La fenêtre de mise à jour demande l'élévation dès son ouverture
+  (la vérification seule n'en a pourtant pas besoin).
 - Rotation de clé : une clé perdue ne peut pas être remplacée (réinstallation), et un setup hors ligne signé par une
   nouvelle clé ne met pas à jour une installation de l'ancienne clé (la mise à jour par `update` le fait).
 - Reçu reconstruit : les dossiers créés par les options et les intégrations d'avant la perte ne sont plus suivis

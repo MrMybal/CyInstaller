@@ -262,10 +262,13 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
 
     // Local state: settings.json survives a standard uninstallation (docs/05-installer.md §5).
     lock.reset();
-    const fs::path  state         = app_state_dir(r.scope, r.app_id);
     const bool      keep_settings = !req.clean || !req.keep.empty();
     std::error_code ec;
-    if (fs::exists(state, ec)) {
+    // The per-user part (machine-wide installations) is that of the user who uninstalls.
+    std::vector<fs::path> states = {app_state_dir(r.scope, r.app_id)};
+    if (app_user_state_dir(r.scope, r.app_id) != states.front()) states.push_back(app_user_state_dir(r.scope, r.app_id));
+    for (const fs::path& state : states) {
+        if (!fs::exists(state, ec)) continue;
         std::vector<std::string> errors;
         if (keep_settings && fs::exists(state / L"settings.json", ec)) {
             for (const auto& entry : fs::directory_iterator(state, ec))

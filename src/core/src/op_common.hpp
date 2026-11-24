@@ -157,7 +157,8 @@ struct Opened {
     Manifest manifest;
 };
 // The receipt and the manifest copy of an installation. Throws NotInstalled / ElevationDenied / InvalidManifest.
-Opened open_installation(const std::string& app_id, std::optional<Scope> scope);
+// `require_admin` = false: the operation only reads the installation (update --download-only).
+Opened open_installation(const std::string& app_id, std::optional<Scope> scope, bool require_admin = true);
 
 // Backup folders that could not be deleted (a running engine) are deleted after exit.
 void schedule_leftover_backups(const Receipt& r);

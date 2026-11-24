@@ -149,6 +149,8 @@ const Template kFrench[] = {
     {"the previous operation could not be fully undone: run repair", "l'opération précédente n'a pas pu être entièrement annulée : lancez une réparation"},
     {"the publisher's signing key changed (rotation): new key trusted", "la clé de signature de l'éditeur a changé (rotation) : nouvelle clé acceptée"},
     {"the receipt of {} was lost: rebuilt from {}", "le reçu de {} était perdu : reconstruit depuis {}"},
+    {"the package downloaded beforehand does not match update.json: downloading it again",
+     "le paquet téléchargé auparavant ne correspond pas à update.json : nouveau téléchargement"},
     {"unknown integration type \"{}\" left in place", "type d'intégration inconnu « {} » laissé en place"},
     {"unreadable transaction journal: {}", "journal de transaction illisible : {}"},
     {"URL scheme \"{}:\" is already registered by another application: skipped", "le protocole « {}: » est déjà utilisé par une autre application : ignoré"},

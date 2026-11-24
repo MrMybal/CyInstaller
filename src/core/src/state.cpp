@@ -1,8 +1,12 @@
 #include "cyi/state.hpp"
 
 #include "cyi/fs_util.hpp"
+#include "cyi/platform.hpp"
 #include "cyi/text.hpp"
 #include "win_util.hpp"
+
+#include <aclapi.h>
+#include <sddl.h>
 
 #include <algorithm>
 
@@ -140,6 +144,35 @@ fs::path state_root(Scope scope) { return known_folders(scope).cyi_state; }
 
 fs::path app_state_dir(Scope scope, std::string_view app_id) { return state_root(scope) / L"apps" / widen(app_id); }
 
+fs::path app_user_state_dir(Scope scope, std::string_view app_id)
+{
+    if (scope == Scope::User) return app_state_dir(scope, app_id);
+    return state_root(Scope::User) / L"machine-apps" / widen(app_id);
+}
+
+void secure_machine_state_root()
+{
+    static bool done = false;
+    if (done || sandbox_root() || !is_elevated()) return;
+    done = true;
+    const fs::path root = state_root(Scope::Machine);
+    std::error_code ec;
+    fs::create_directories(root, ec);
+    // SYSTEM and Administrators: full control; Users: read and execute. Inherited by everything below.
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)",
+                                                              SDDL_REVISION_1, &sd, nullptr))
+        return;
+    BOOL present = FALSE, defaulted = FALSE;
+    PACL dacl    = nullptr;
+    if (GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) && present) {
+        std::wstring path = root.wstring();
+        SetNamedSecurityInfoW(path.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                              nullptr, nullptr, dacl, nullptr);
+    }
+    LocalFree(sd);
+}
+
 fs::path receipt_path(Scope scope, std::string_view app_id) { return app_state_dir(scope, app_id) / L"receipt.json"; }
 
 std::optional<Receipt> load_receipt(Scope scope, std::string_view app_id)
@@ -152,6 +185,7 @@ std::optional<Receipt> load_receipt(Scope scope, std::string_view app_id)
 
 void save_receipt(const Receipt& receipt)
 {
+    if (receipt.scope == Scope::Machine) secure_machine_state_root();
     write_json_atomic(receipt_path(receipt.scope, receipt.app_id), receipt.to_json());
 }
 
@@ -196,6 +230,7 @@ std::optional<std::string> app_id_of_engine(const fs::path& exe)
 
 OperationLock::OperationLock(Scope scope, std::string_view app_id, std::string_view operation)
 {
+    if (scope == Scope::Machine) secure_machine_state_root();
     const fs::path dir = app_state_dir(scope, app_id);
     fs::create_directories(dir);
     const fs::path file = dir / L"lock";

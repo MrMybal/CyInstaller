@@ -215,6 +215,31 @@ Check ($r.Code -eq 0 -and $r.Result.status -eq 'ok' -and (Get-MachineReceipt).sc
 Check ($r.Output -match 'asking Windows for administrator rights' -and $r.Output -match '"type":"step"') "the events of the elevated copy are shown by the first one"
 Check (@(Get-ChildItem $env:TEMP -Directory -Filter 'cyinstall-elevated-*').Count -eq 0) "no event file left"
 
+# Without rights, checking and downloading only write to the user's profile (never to ProgramData).
+$userState   = Join-Path $sandbox "LocalAppData\CyInstaller\machine-apps\$appId"
+$machineFile = Join-Path $machineState 'cache'
+$r = Invoke-Cli @('--json', 'check', '--app', $appId)
+Check ($r.Code -eq 100 -and $r.Output -notmatch 'administrator rights') "check of an all-users installation without rights (code $($r.Code))"
+Check ((Test-Path (Join-Path $userState 'cache\update.json')) -and -not (Test-Path $machineFile)) "its cache is in the user's profile"
+$r = Invoke-Cli @('--json', 'config', '--app', $appId, 'set', 'auto_download', 'false')
+Check ($r.Code -eq 0 -and (Test-Path (Join-Path $userState 'settings.json'))) "update settings without rights, per user (code $($r.Code))"
+$before = @(Get-ChildItem $machineState -Recurse -File | ForEach-Object FullName)
+$r = Invoke-Cli @('--json', 'update', '--app', $appId, '--download-only')
+$after = @(Get-ChildItem $machineState -Recurse -File | ForEach-Object FullName)
+$userPayload = Join-Path $userState 'cache\Steady-1.3.0-win-x64.zip'
+Check ($r.Code -eq 102 -and $r.Output -notmatch 'administrator rights' -and (Test-Path $userPayload)) "download without rights, into the user's cache (code $($r.Code))"
+Check (($before -join '|') -eq ($after -join '|')) "nothing written into ProgramData by the download"
+# A user-level program changes the downloaded package: the elevated update must not install it.
+$bytes = [IO.File]::ReadAllBytes($userPayload); $bytes[[int]($bytes.Length / 2)] = $bytes[[int]($bytes.Length / 2)] -bxor 0xFF
+[IO.File]::WriteAllBytes($userPayload, $bytes)
+$r = Invoke-Cli @('--json', 'update', '--app', $appId, '--apply')
+Check ($r.Code -eq 0 -and $r.Output -match 'does not match update.json' -and (Get-MachineReceipt).version -eq '1.3.0') "the elevated update re-checks the package from the user's cache and downloads it again (code $($r.Code))"
+Check ((Get-Content (Join-Path $machineDir 'readme.txt')) -eq 'v1.3.0') "the genuine 1.3.0 is installed"
+$r = Invoke-Cli @('--json', 'startup', '--app', $appId)
+Check ($r.Code -eq 0 -and $r.Result.status -eq 'pending') "startup confirmation without rights, per user (code $($r.Code))"
+$r = Invoke-Cli @('--json', 'confirm', '--app', $appId)
+Check ($r.Code -eq 0 -and $r.Result.status -eq 'confirmed') "confirm without rights"
+
 Remove-Item (Join-Path $machineDir 'readme.txt')
 $p = Start-Process -FilePath $engineUi.Replace($installDir, $machineDir) -ArgumentList @('maintenance', '--capture-dir', (Join-Path $shots 'machine-repair'), '--choice', 'repair') -PassThru -Wait
 Wait-Gui

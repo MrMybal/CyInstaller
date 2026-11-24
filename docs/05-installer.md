@@ -40,8 +40,9 @@ exige une confirmation (rétrogradation).
 ├─ apps\
 │  └─ mrmybal.monapp\
 │     ├─ receipt.json          reçu d'installation (source de vérité)
-│     ├─ settings.json         réglages de mise à jour (canal, versions ignorées…)
-│     ├─ cache\                update.json, payloads téléchargés
+│     ├─ settings.json         réglages de mise à jour (canal, versions ignorées…)    ┐ scope user ;
+│     ├─ startup.json          confirmation de démarrage attendue (08 §3)             │ en scope machine :
+│     ├─ cache\                update.json, payloads téléchargés                      ┘ dossier par utilisateur
 │     ├─ logs\                 un journal par opération : 2026-11-24T10-00-00_update.log
 │     ├─ transaction.json      journal de l'opération en cours (présent seulement pendant une opération)
 │     └─ lock                  verrou d'opération
@@ -56,6 +57,15 @@ exige une confirmation (rétrogradation).
 <install_dir>.cy-backup\       fichiers remplacés pendant une transaction (temporaire)
 <install_dir>.cy-rollback\     version écartée pendant un rollback (temporaire)
 ```
+
+**Installation `machine` : ce que chaque utilisateur fait sans droits d'administrateur** (`check`,
+`update --download-only`, `config`, `skip`, `startup`, `confirm`) n'écrit que dans son profil :
+`%LOCALAPPDATA%\CyInstaller\machine-apps\<id>\` (`cache\`, `settings.json`, `startup.json`). Les réglages de mise à
+jour d'une app `machine` sont donc propres à chaque utilisateur. `%ProgramData%\CyInstaller` est réservé aux opérations
+élevées : à sa première écriture élevée, le moteur le protège (SYSTEM et Administrateurs : contrôle total ;
+Utilisateurs : lecture seule), pour que rien de ce qu'une opération élevée utilise ne puisse être déposé ou modifié par
+un utilisateur. Un paquet téléchargé sans droits est **recopié dans le cache protégé et son SHA-256 recalculé** avant
+d'être installé ; s'il ne correspond plus à `update.json`, il est téléchargé de nouveau.
 
 **Lister les apps installées = lister `{cyi_state}\apps\*\receipt.json`.** C'est ce que fait
 `cyinstall list`, et ce que CyHub peut lire.

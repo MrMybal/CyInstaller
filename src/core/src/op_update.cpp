@@ -38,7 +38,19 @@ int64_t now_unix() { return static_cast<int64_t>(std::time(nullptr)); }
 
 std::string platform_of(const Receipt& r) { return "win-" + r.arch; }
 
-fs::path cache_dir(const Receipt& r) { return app_state_dir(r.scope, r.app_id) / L"cache"; }
+// Downloads go to the per-user cache, except for an elevated operation on a machine-wide
+// installation: it uses the protected cache of %ProgramData% and never trusts a file a user could
+// have changed (see adopt_user_download).
+fs::path user_cache_dir(const Receipt& r) { return app_user_state_dir(r.scope, r.app_id) / L"cache"; }
+
+bool uses_protected_cache(const Receipt& r) { return r.scope == Scope::Machine && has_admin_rights_for_machine(); }
+
+fs::path cache_dir(const Receipt& r)
+{
+    if (!uses_protected_cache(r)) return user_cache_dir(r);
+    secure_machine_state_root();
+    return app_state_dir(r.scope, r.app_id) / L"cache";
+}
 
 DownloadOptions progress_options(std::string_view step, OperationContext& ctx, EventSink& ev)
 {
@@ -113,15 +125,18 @@ Fetched fetch_update(ReleaseSource& src, const Receipt& r, const std::string& ch
 
 std::optional<Fetched> cached_update(const Receipt& r)
 {
-    const fs::path cache = cache_dir(r);
-    std::error_code ec;
-    if (!fs::exists(cache / L"update.json", ec) || !fs::exists(cache / L"update.json.sig", ec)) return std::nullopt;
-    try {
-        Fetched f{verify_update_file(cache / L"update.json", cache / L"update.json.sig", r.publisher_key, r.app_id), true};
-        return f;
-    } catch (const Error&) {
-        return std::nullopt;   // a damaged cache is ignored
+    // The per-user cache is fine too: update.json is checked with its signature on every read.
+    for (const fs::path& cache : {cache_dir(r), user_cache_dir(r)}) {
+        std::error_code ec;
+        if (!fs::exists(cache / L"update.json", ec) || !fs::exists(cache / L"update.json.sig", ec)) continue;
+        try {
+            Fetched f{verify_update_file(cache / L"update.json", cache / L"update.json.sig", r.publisher_key, r.app_id), true};
+            return f;
+        } catch (const Error&) {
+            // a damaged cache is ignored
+        }
     }
+    return std::nullopt;
 }
 
 std::string effective_channel(const Receipt& r, const UpdateSettings& s, const std::string& requested)
@@ -144,12 +159,33 @@ bool payload_ready(const Receipt& r, const AssetRef& a)
     return iequals(std::string(bytes.begin(), bytes.end()), a.sha256);
 }
 
+// Elevated, machine-wide: a package a user downloaded beforehand (update --download-only without
+// rights) is copied into the protected cache and its SHA-256 computed again on that copy.
+bool adopt_user_download(const Receipt& r, const AssetRef& a, EventSink& ev)
+{
+    if (!uses_protected_cache(r)) return false;
+    const fs::path from = user_cache_dir(r) / widen(a.file);
+    const fs::path to   = cached_payload(r, a);
+    std::error_code ec;
+    if (!fs::exists(from, ec) || fs::file_size(from, ec) != a.size) return false;
+    fs::create_directories(to.parent_path());
+    fs::remove(sibling(to, L".verified"), ec);
+    if (!fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec)) return false;
+    if (!iequals(sha256_file(to), a.sha256) || fs::file_size(to) != a.size) {
+        fs::remove(to, ec);
+        ev.log(LogLevel::Warn, "the package downloaded beforehand does not match update.json: downloading it again");
+        return false;
+    }
+    write_text_atomic(sibling(to, L".verified"), a.sha256);
+    return true;
+}
+
 // Downloads (or reuses) a verified asset of the release.
 fs::path obtain_asset(ReleaseSource& src, const Receipt& r, const UpdateManifest& um, const AssetRef& a,
                       std::string_view step, OperationContext& ctx, EventSink& ev)
 {
     const fs::path file = cached_payload(r, a);
-    if (payload_ready(r, a)) return file;
+    if (payload_ready(r, a) || adopt_user_download(r, a, ev)) return file;
     ev.step(step, StepStatus::Start, "Downloading " + a.file);
     src.fetch("v" + um.version.to_string(), a.file, file, progress_options(step, ctx, ev));
     ev.step(step, StepStatus::Done);
@@ -631,14 +667,22 @@ json run_check(const CheckRequest& req, OperationContext& ctx)
 
 json run_update(const UpdateRequest& req, OperationContext& ctx)
 {
-    detail::Opened o = detail::open_installation(req.app_id, req.scope);
+    // Downloading only reads the installation: no administrator rights for a machine-wide one.
+    detail::Opened o = detail::open_installation(req.app_id, req.scope, !req.download_only);
     Receipt&       r = o.receipt;
 
-    OperationLock        lock(r.scope, r.app_id, "update");
-    detail::OperationLog oplog(ctx.events, detail::operation_log_path(r.scope, r.app_id, "update"));
-    EventSink&           ev = oplog.events();
+    // Without rights (machine-wide, download only), nothing is written into %ProgramData%: no lock,
+    // no operation log, no recovery; the download goes to the per-user cache.
+    const bool                          download_without_rights = r.scope == Scope::Machine && !has_admin_rights_for_machine();
+    std::optional<OperationLock>        lock;
+    std::optional<detail::OperationLog> oplog;
+    if (!download_without_rights) {
+        lock.emplace(r.scope, r.app_id, "update");
+        oplog.emplace(ctx.events, detail::operation_log_path(r.scope, r.app_id, "update"));
+    }
+    EventSink& ev = oplog ? oplog->events() : ctx.events;
     ev.start("update", r.app_id);
-    Transaction::recover(r.scope, r.app_id, ev);
+    if (!download_without_rights) Transaction::recover(r.scope, r.app_id, ev);
 
     UpdateSettings    s       = load_update_settings(r.scope, r.app_id);
     const std::string channel = effective_channel(r, s, req.channel);
@@ -665,7 +709,7 @@ json run_update(const UpdateRequest& req, OperationContext& ctx)
     if (downgrade) ev.log(LogLevel::Warn, "downgrading " + r.name + " from " + r.version + " to " + um.version.to_string());
 
     if (um.engine_min_protocol > kProtocol) {
-        lock.release();
+        if (lock) lock->release();
         return delegate_to_release_engine(*src, r, um, req, ctx, ev);
     }
 
@@ -687,8 +731,8 @@ json run_update(const UpdateRequest& req, OperationContext& ctx)
         ev.step("wait", StepStatus::Done);
     }
 
-    json result   = apply_update(*src, o, um, payload, req, ctx, ev);
-    result["log"] = path_to_utf8(oplog.path());
+    json result = apply_update(*src, o, um, payload, req, ctx, ev);
+    if (oplog) result["log"] = path_to_utf8(oplog->path());
     return result;
 }
 

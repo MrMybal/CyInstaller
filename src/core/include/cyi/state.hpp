@@ -71,6 +71,17 @@ struct Receipt {
 
 fs::path state_root(Scope scope);
 fs::path app_state_dir(Scope scope, std::string_view app_id);
+
+// The per-user part of an application's state: update cache, update settings, startup
+// confirmation. For a "user" installation it is app_state_dir; for a "machine" installation it is
+// %LOCALAPPDATA%\CyInstaller\machine-apps\<id>, so that what a person without administrator
+// rights does (check, download, settings, confirm) never writes into %ProgramData% (docs/05 §2).
+fs::path app_user_state_dir(Scope scope, std::string_view app_id);
+
+// Restricts %ProgramData%\CyInstaller to SYSTEM and Administrators (users can only read), so that
+// nothing an elevated operation relies on can be planted or changed by a user. Once per process;
+// does nothing without administrator rights or in a sandbox.
+void secure_machine_state_root();
 fs::path receipt_path(Scope scope, std::string_view app_id);
 
 std::optional<Receipt> load_receipt(Scope scope, std::string_view app_id);

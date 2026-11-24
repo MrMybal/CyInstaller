@@ -103,7 +103,8 @@ cyinstall-ui startup [--app <id>] [--wait-pid <pid>] [--relaunch]   # (UI) fenê
 cyinstall config    --app <id> get|set <clé> [valeur]
 ```
 
-Clés de `config` (stockées dans `settings.json`) :
+Clés de `config` (stockées dans `settings.json` ; pour une installation `machine`, dans le profil de l'utilisateur,
+[05 §2](05-installer.md#2-état-local)) :
 
 | Clé | Valeurs | Défaut |
 |-----|---------|--------|

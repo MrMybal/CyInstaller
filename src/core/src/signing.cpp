@@ -6,8 +6,7 @@
 #include <monocypher-ed25519.h>
 #include <monocypher.h>
 
-#include <windows.h>
-#include <bcrypt.h>
+#include "sys.hpp"
 
 #include <array>
 #include <fstream>
@@ -95,8 +94,7 @@ std::vector<uint8_t> base64_decode(std::string_view text)
 KeyPair generate_key_pair()
 {
     std::array<uint8_t, 32> seed{};
-    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, seed.data(), static_cast<ULONG>(seed.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
-        throw Error(ExitCode::Error, "cannot generate random bytes");
+    sys::random_bytes(seed.data(), seed.size());
     uint8_t secret[64], pub[32];
     expand_secret(seed, secret, pub);
     KeyPair kp{std::string(kPublicPrefix) + base64_encode(pub), std::string(kSecretPrefix) + base64_encode(seed)};

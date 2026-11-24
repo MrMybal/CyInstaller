@@ -12,8 +12,6 @@
 #include "cyi/update.hpp"
 #include "cyi/version.hpp"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <fstream>
 
@@ -30,12 +28,11 @@ void sign_exe(const std::string& command, const fs::path& exe, EventSink& ev)
     std::string cmd = command;
     const std::string quoted = "\"" + narrow(exe.wstring()) + "\"";
     for (size_t pos; (pos = cmd.find("{file}")) != std::string::npos;) cmd.replace(pos, 6, quoted);
-    wchar_t sys[MAX_PATH];
-    GetSystemDirectoryW(sys, MAX_PATH);
     RunOptions opts;
     opts.timeout   = std::chrono::seconds(300);
     opts.on_output = [&](const std::string& l) { ev.log(LogLevel::Debug, "  [sign] " + l); };
-    const RunResult r = run_captured(fs::path(sys) / L"cmd.exe", L"/d /s /c \"" + widen(cmd) + L"\"", opts);
+    const auto [shell, args] = shell_command(widen(cmd));
+    const RunResult r        = run_captured(shell, args, opts);
     if (r.timed_out || r.exit_code != 0)
         throw Error(ExitCode::Error, "the signing command failed for " + path_to_utf8(exe.filename()) + " (exit code " +
                                          std::to_string(r.exit_code) + ")");

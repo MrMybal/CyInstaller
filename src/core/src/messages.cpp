@@ -183,6 +183,8 @@ const Template kFrench[] = {
     {"cannot read {}", "impossible de lire {}"},
     {"cannot update the cache in {}", "impossible de mettre à jour le cache dans {}"},
     {"cannot write {}", "impossible d'écrire {}"},
+    {"cannot replace {}", "impossible de remplacer {}"},
+    {"cannot move {} to {} (different volumes)", "impossible de déplacer {} vers {} (volumes différents)"},
     {"CHANGELOG has no section for version {}", "le CHANGELOG n'a pas de section pour la version {}"},
     {"channel \"{}\" is not offered by this application", "le canal « {} » n'est pas proposé par cette application"},
     {"checksum mismatch for {}", "somme de contrôle incorrecte pour {}"},

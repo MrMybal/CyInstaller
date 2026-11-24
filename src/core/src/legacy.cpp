@@ -5,7 +5,7 @@
 #include "cyi/fs_util.hpp"
 #include "cyi/platform.hpp"
 #include "cyi/text.hpp"
-#include "win_util.hpp"
+#include "sys.hpp"
 
 #include <algorithm>
 
@@ -64,7 +64,12 @@ void migrate(const LegacyAction& a, const Variables& vars, const ProtectedFolder
         }
         if (fs::exists(to, ec)) fs::remove(to);
         fs::create_directories(to.parent_path());
-        if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH)) {
+        bool moved = false;
+        try {
+            moved = sys::rename_path(from, to, false);
+        } catch (const Error&) {   // anything else: copy below
+        }
+        if (moved) {
             events.log(LogLevel::Info, "migrated " + path_to_utf8(from) + " -> " + path_to_utf8(to));
             return;
         }
@@ -135,7 +140,9 @@ void delete_shortcut(const LegacyAction& a, const Variables& vars, EventSink& ev
     const fs::path    p   = vars.resolve_path(a.path);
     const std::string ext = to_lower_ascii(narrow(p.extension().wstring()));
     if (ext != ".lnk" && ext != ".url") throw Error(ExitCode::InvalidManifest, "not a shortcut: " + path_to_utf8(p));
-    if (DeleteFileW(p.c_str())) events.log(LogLevel::Info, "deleted " + path_to_utf8(p));
+    std::error_code ec;
+    std::string     error;
+    if (fs::exists(p, ec) && sys::delete_file(p, error)) events.log(LogLevel::Info, "deleted " + path_to_utf8(p));
 }
 
 void delete_registry(const LegacyAction& a, const Variables& vars, EventSink& events)

@@ -20,8 +20,6 @@
 #include "cyi/version.hpp"
 #include "op_common.hpp"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <map>
 #include <set>

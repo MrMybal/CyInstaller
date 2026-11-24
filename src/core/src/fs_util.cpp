@@ -1,6 +1,8 @@
 #include "cyi/fs_util.hpp"
 
-#include "win_util.hpp"
+#include "cyi/error.hpp"
+#include "cyi/text.hpp"
+#include "sys.hpp"
 
 #include <fstream>
 #include <random>
@@ -20,8 +22,7 @@ void write_text_atomic(const fs::path& file, const std::string& content)
         out.flush();
         if (!out) throw Error(ExitCode::Error, "cannot write " + path_to_utf8(tmp));
     }
-    if (!MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        win::throw_error("cannot replace " + path_to_utf8(file));
+    if (!sys::rename_path(tmp, file, true)) throw Error(ExitCode::Error, "cannot replace " + path_to_utf8(file));
 }
 
 void write_json_atomic(const fs::path& file, const nlohmann::json& value)
@@ -42,20 +43,13 @@ nlohmann::json read_json_file(const fs::path& file)
 
 void move_path(const fs::path& from, const fs::path& to)
 {
-    if (!MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH))
-        win::throw_error("cannot move " + path_to_utf8(from) + " to " + path_to_utf8(to));
+    if (!sys::rename_path(from, to, false))
+        throw Error(ExitCode::Error, "cannot move " + path_to_utf8(from) + " to " + path_to_utf8(to) + " (different volumes)");
 }
 
 uint64_t free_disk_space(const fs::path& p)
 {
-    fs::path existing = p;
-    while (!existing.empty() && GetFileAttributesW(existing.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        if (existing == existing.parent_path()) break;
-        existing = existing.parent_path();
-    }
-    ULARGE_INTEGER available{};
-    if (!GetDiskFreeSpaceExW(existing.c_str(), &available, nullptr, nullptr)) return UINT64_MAX;
-    return available.QuadPart;
+    return sys::free_space(p);
 }
 
 bool is_directory_empty(const fs::path& dir)
@@ -72,8 +66,7 @@ fs::path create_unique_directory(const fs::path& parent, const std::wstring& pre
         std::wstringstream name;
         name << prefix << std::hex << rd() << rd();
         const fs::path dir = parent / name.str();
-        if (CreateDirectoryW(dir.c_str(), nullptr)) return dir;
-        if (GetLastError() != ERROR_ALREADY_EXISTS) win::throw_error("cannot create " + path_to_utf8(dir));
+        if (sys::create_new_directory(dir)) return dir;
     }
     throw Error(ExitCode::Error, "cannot create a unique directory in " + path_to_utf8(parent));
 }

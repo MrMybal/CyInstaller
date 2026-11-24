@@ -4,7 +4,6 @@
 #include "cyi/fs_util.hpp"
 #include "cyi/platform.hpp"
 #include "cyi/text.hpp"
-#include "win_util.hpp"
 
 #include <fstream>
 
@@ -13,13 +12,6 @@ namespace cyi::detail {
 using json = nlohmann::json;
 
 namespace {
-
-fs::path system_dir()
-{
-    wchar_t buf[MAX_PATH];
-    GetSystemDirectoryW(buf, MAX_PATH);
-    return fs::path(buf);
-}
 
 std::vector<std::pair<std::wstring, std::wstring>> hook_environment(const HookContext& hc, const fs::path& options_file)
 {
@@ -41,41 +33,13 @@ std::vector<std::pair<std::wstring, std::wstring>> hook_environment(const HookCo
     return env;
 }
 
-// Program + arguments for a hook file, depending on its extension.
+// Program + arguments for a hook file, depending on its extension (platform: script_command).
 std::pair<fs::path, std::wstring> hook_command(const fs::path& file, const std::vector<std::string>& args,
                                                const Variables& vars)
 {
     std::wstring extra;
-    for (const auto& a : args) extra += L" " + quote_argument(widen(vars.resolve(a)));
-
-    const std::string ext = to_lower_ascii(narrow(file.extension().wstring()));
-    if (ext == ".ps1") {
-        return {system_dir() / L"WindowsPowerShell" / L"v1.0" / L"powershell.exe",
-                L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + quote_argument(file.wstring()) + extra};
-    }
-    if (ext == ".cmd" || ext == ".bat") {
-        return {system_dir() / L"cmd.exe", L"/d /s /c \"" + quote_argument(file.wstring()) + extra + L"\""};
-    }
-    return {file, extra.empty() ? L"" : extra.substr(1)};
-}
-
-// Elevated processes do not inherit our environment: a wrapper script sets it, then runs the hook.
-fs::path write_elevated_wrapper(const fs::path& dir, const fs::path& exe, const std::wstring& args,
-                                const fs::path& working_dir,
-                                const std::vector<std::pair<std::wstring, std::wstring>>& env)
-{
-    const fs::path file = dir / L"run-elevated.cmd";
-    std::string    script = "@echo off\r\nchcp 65001 >nul\r\n";
-    for (const auto& [k, v] : env) {
-        std::string value = narrow(v);
-        std::string escaped;
-        for (char c : value) escaped += (c == '%') ? std::string("%%") : std::string(1, c);
-        script += "set \"" + narrow(k) + "=" + escaped + "\"\r\n";
-    }
-    if (!working_dir.empty()) script += "cd /d \"" + narrow(working_dir.wstring()) + "\"\r\n";
-    script += narrow(quote_argument(exe.wstring())) + " " + narrow(args) + "\r\nexit /b %errorlevel%\r\n";
-    write_text_atomic(file, script);
-    return file;
+    for (const auto& a : args) extra += (extra.empty() ? L"" : L" ") + quote_argument(widen(vars.resolve(a)));
+    return script_command(file, extra);
 }
 
 } // namespace
@@ -107,9 +71,9 @@ void run_hook_def(std::string_view label, const HookDef& hook, const Variables& 
     RunResult result;
     try {
         if (hook.elevated) {
-            const fs::path wrapper = write_elevated_wrapper(tmp, exe, args, working_dir, env);
-            result = run_elevated(system_dir() / L"cmd.exe", L"/d /c " + quote_argument(wrapper.wstring()), working_dir,
-                                  std::chrono::seconds(hook.timeout_s), hook.hidden);
+            // An elevated process does not inherit our environment: a wrapper script sets it.
+            const auto [wrapper, wrapper_args] = environment_wrapper(tmp, exe, args, working_dir, env);
+            result = run_elevated(wrapper, wrapper_args, working_dir, std::chrono::seconds(hook.timeout_s), hook.hidden);
         } else {
             RunOptions opts;
             opts.working_dir = working_dir;

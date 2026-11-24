@@ -1,4 +1,5 @@
-add_library(cyinstall_core STATIC
+# Portable sources: no direct call to the operating system (docs/01-architecture.md §3).
+set(CYI_CORE_PORTABLE
     src/error.cpp
     src/text.cpp
     src/version.cpp
@@ -10,16 +11,12 @@ add_library(cyinstall_core STATIC
     src/archive.cpp
     src/fs_safety.cpp
     src/fs_util.cpp
-    src/http_winhttp.cpp
-    src/platform_windows.cpp
-    src/process_windows.cpp
     src/events.cpp
     src/state.cpp
     src/context.cpp
     src/glob.cpp
     src/transaction.cpp
     src/integration.cpp
-    src/process_run_windows.cpp
     src/hooks.cpp
     src/legacy.cpp
     src/op_shared.cpp
@@ -30,12 +27,32 @@ add_library(cyinstall_core STATIC
     src/releases.cpp
     src/update.cpp
     src/op_update.cpp
-    src/platform_query_windows.cpp
     src/prereq.cpp
     src/op_prereq.cpp
-    src/setup_package.cpp
     src/release.cpp
     src/messages.cpp
+)
+
+# One implementation of the system layer (sys.hpp, cyi/platform.hpp, cyi/http.hpp, setup packaging)
+# per operating system.
+if(WIN32)
+    set(CYI_CORE_SYSTEM
+        src/sys_windows.cpp
+        src/platform_windows.cpp
+        src/platform_query_windows.cpp
+        src/process_windows.cpp
+        src/process_run_windows.cpp
+        src/http_winhttp.cpp
+        src/setup_package_windows.cpp
+    )
+    set(CYI_CORE_SYSTEM_LIBS wintrust crypt32 version winhttp ole32 shell32 shlwapi uuid advapi32 user32 rstrtmgr bcrypt)
+else()
+    message(FATAL_ERROR "CyInstaller: only Windows is implemented yet (Linux: docs/11-roadmap.md, phase 7)")
+endif()
+
+add_library(cyinstall_core STATIC
+    ${CYI_CORE_PORTABLE}
+    ${CYI_CORE_SYSTEM}
     "${CMAKE_CURRENT_BINARY_DIR}/catalog_prerequisites.cpp"
 )
 
@@ -54,6 +71,6 @@ target_compile_definitions(cyinstall_core PUBLIC
 
 target_link_libraries(cyinstall_core
     PUBLIC  nlohmann_json::nlohmann_json
-    PRIVATE cyi_miniz cyi_monocypher wintrust crypt32 version winhttp bcrypt ole32 shell32 shlwapi uuid advapi32 user32 rstrtmgr)
+    PRIVATE cyi_miniz cyi_monocypher ${CYI_CORE_SYSTEM_LIBS})
 
 cyi_apply_compile_options(cyinstall_core)

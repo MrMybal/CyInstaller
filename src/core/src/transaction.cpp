@@ -7,7 +7,7 @@
 #include "cyi/platform.hpp"
 #include "cyi/state.hpp"
 #include "cyi/text.hpp"
-#include "win_util.hpp"
+#include "sys.hpp"
 
 namespace cyi {
 
@@ -28,9 +28,7 @@ public:
 void move_anywhere(const fs::path& from, const fs::path& to)
 {
     fs::create_directories(to.parent_path());
-    if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return;
-    const DWORD err = GetLastError();
-    if (err != ERROR_NOT_SAME_DEVICE) win::throw_error("cannot move " + path_to_utf8(from), err);
+    if (sys::rename_path(from, to, true)) return;   // false: another volume
     fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
     std::vector<std::string> errors;
     remove_tree(from, errors);
@@ -44,11 +42,10 @@ void execute(const json& a, EventSink& events)
         remove_tree(path_from_utf8(a.at("path").get<std::string>()), errors);
     } else if (kind == "delete_file") {
         const fs::path p = path_from_utf8(a.at("path").get<std::string>());
-        SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL);
-        if (!DeleteFileW(p.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
-            errors.push_back(path_to_utf8(p) + ": " + win::format_error(GetLastError()));
+        std::string error;
+        if (!sys::delete_file(p, error)) errors.push_back(path_to_utf8(p) + ": " + error);
     } else if (kind == "remove_dir_if_empty") {
-        RemoveDirectoryW(path_from_utf8(a.at("path").get<std::string>()).c_str());
+        sys::remove_empty_directory(path_from_utf8(a.at("path").get<std::string>()));
     } else if (kind == "move") {
         const fs::path from = path_from_utf8(a.at("from").get<std::string>());
         const fs::path to   = path_from_utf8(a.at("to").get<std::string>());
@@ -127,7 +124,7 @@ void Transaction::save()
     for (const auto& r : backup_roots_) roots.push_back(path_to_utf8(r));
     write_json_atomic(file_, {{"schema_version", 1},
                               {"operation", operation_},
-                              {"pid", static_cast<int>(GetCurrentProcessId())},
+                              {"pid", static_cast<int>(current_process_id())},
                               {"started_at", utc_now_iso8601()},
                               {"backup_roots", roots},
                               {"actions", actions_}});
@@ -166,7 +163,7 @@ void Transaction::backup_and_remove(const fs::path& target, const fs::path& back
     if (!fs::exists(target, ec) && !fs::is_symlink(target, ec)) return;
     if (backup_roots_.insert(backup_root).second) save();   // recorded before anything is moved there
     const fs::path backup = backup_root / std::to_wstring(++backup_counter_);
-    SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_NORMAL);
+    sys::clear_readonly(target);
     move_anywhere(target, backup);
     push({{"kind", "move"}, {"from", path_to_utf8(backup)}, {"to", path_to_utf8(target)}});
 }

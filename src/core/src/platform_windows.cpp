@@ -498,4 +498,30 @@ void registry_value_restore(const RegistryLocation& loc, std::string_view name, 
                    data.empty() ? nullptr : data.data(), static_cast<DWORD>(data.size()));
 }
 
+// --- Environment ----------------------------------------------------------------------------------
+
+std::optional<std::string> env_var(std::string_view name)
+{
+    wchar_t* value = nullptr;
+    size_t   len   = 0;
+    if (_wdupenv_s(&value, &len, widen(name).c_str()) != 0 || !value) return std::nullopt;
+    std::string out = narrow(value);
+    std::free(value);
+    return out;
+}
+
+void set_env_var(std::string_view name, const std::optional<std::string>& value)
+{
+    SetEnvironmentVariableW(widen(name).c_str(), value ? widen(*value).c_str() : nullptr);
+}
+
+uint32_t current_process_id() { return GetCurrentProcessId(); }
+
+fs::path system_directory()
+{
+    wchar_t buf[MAX_PATH];
+    GetSystemDirectoryW(buf, MAX_PATH);
+    return fs::path(buf);
+}
+
 } // namespace cyi

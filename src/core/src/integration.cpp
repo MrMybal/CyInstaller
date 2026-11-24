@@ -6,7 +6,7 @@
 #include "cyi/text.hpp"
 #include "cyi/transaction.hpp"
 #include "op_common.hpp"
-#include "win_util.hpp"
+#include "sys.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -242,7 +242,8 @@ void remove_integration(const json& r, EventSink& events)
     const std::string type = r.value("type", "");
     if (type == "shortcut") {
         const fs::path link = path_from_utf8(r.value("path", ""));
-        if (!DeleteFileW(link.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
+        std::string error;
+        if (!sys::delete_file(link, error))
             events.log(LogLevel::Warn, "cannot delete shortcut " + path_to_utf8(link));
     } else if (type == "registry_key") {
         delete_registry_key(loc_of(r));

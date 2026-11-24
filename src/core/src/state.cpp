@@ -1,12 +1,10 @@
 #include "cyi/state.hpp"
 
+#include "cyi/error.hpp"
 #include "cyi/fs_util.hpp"
 #include "cyi/platform.hpp"
 #include "cyi/text.hpp"
-#include "win_util.hpp"
-
-#include <aclapi.h>
-#include <sddl.h>
+#include "sys.hpp"
 
 #include <algorithm>
 
@@ -158,19 +156,7 @@ void secure_machine_state_root()
     const fs::path root = state_root(Scope::Machine);
     std::error_code ec;
     fs::create_directories(root, ec);
-    // SYSTEM and Administrators: full control; Users: read and execute. Inherited by everything below.
-    PSECURITY_DESCRIPTOR sd = nullptr;
-    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)",
-                                                              SDDL_REVISION_1, &sd, nullptr))
-        return;
-    BOOL present = FALSE, defaulted = FALSE;
-    PACL dacl    = nullptr;
-    if (GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) && present) {
-        std::wstring path = root.wstring();
-        SetNamedSecurityInfoW(path.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                              nullptr, nullptr, dacl, nullptr);
-    }
-    LocalFree(sd);
+    sys::restrict_to_administrators(root);
 }
 
 fs::path receipt_path(Scope scope, std::string_view app_id) { return app_state_dir(scope, app_id) / L"receipt.json"; }
@@ -235,31 +221,20 @@ OperationLock::OperationLock(Scope scope, std::string_view app_id, std::string_v
     fs::create_directories(dir);
     const fs::path file = dir / L"lock";
 
-    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0 /* exclusive */, nullptr, CREATE_ALWAYS,
-                           FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
-        const DWORD err = GetLastError();
-        if (err == ERROR_SHARING_VIOLATION || err == ERROR_ACCESS_DENIED)
-            throw Error(ExitCode::Locked, "another operation is already running on " + std::string(app_id));
-        win::throw_error("cannot create lock file " + path_to_utf8(file), err);
-    }
-    const std::string info = json{{"pid", static_cast<int>(GetCurrentProcessId())},
+    const std::string info = json{{"pid", static_cast<int>(current_process_id())},
                                   {"operation", operation},
                                   {"started_at", utc_now_iso8601()}}
                                  .dump();
-    DWORD written = 0;
-    WriteFile(h, info.data(), static_cast<DWORD>(info.size()), &written, nullptr);
-    handle_ = h;
+    handle_ = sys::lock_file(file, info);
+    if (!handle_) throw Error(ExitCode::Locked, "another operation is already running on " + std::string(app_id));
 }
 
 OperationLock::~OperationLock() { release(); }
 
 void OperationLock::release() noexcept
 {
-    if (handle_) {
-        CloseHandle(static_cast<HANDLE>(handle_));
-        handle_ = nullptr;
-    }
+    sys::unlock_file(handle_);
+    handle_ = nullptr;
 }
 
 } // namespace cyi

@@ -7,7 +7,6 @@
 #include "cyi/platform.hpp"
 #include "cyi/sha256.hpp"
 #include "cyi/text.hpp"
-#include "win_util.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -240,12 +239,6 @@ const PrereqDefinition* find_catalog_prereq(std::string_view id)
 
 namespace {
 
-fs::path system_dir()
-{
-    wchar_t buf[MAX_PATH];
-    GetSystemDirectoryW(buf, MAX_PATH);
-    return fs::path(buf);
-}
 
 std::vector<RegistryView> views_of(const std::string& v)
 {
@@ -351,7 +344,7 @@ Variables prereq_variables(const PrereqRequirement& req, const std::string& arch
             v.set("channel", std::to_string(parts[0]) + "." + std::to_string(parts.size() > 1 ? parts[1] : 0));
     }
     const KnownFolders k = known_folders(Scope::User);
-    v.set_path("system", system_dir());
+    v.set_path("system", system_directory());
     v.set_path("windows", k.windows);
     v.set_path("programfiles", known_folders(Scope::Machine).programfiles);
     v.set_path("localappdata", k.localappdata);
@@ -579,10 +572,10 @@ Execution execute_installer(const fs::path& file, const std::vector<std::string>
     std::wstring line = extra.empty() ? L"" : extra.substr(1);
     const std::string ext = to_lower_ascii(narrow(file.extension().wstring()));
     if (msi || ext == ".msi") {
-        exe  = system_dir() / L"msiexec.exe";
+        exe  = system_directory() / L"msiexec.exe";
         line = L"/i " + quote_argument(file.wstring()) + extra;
     } else if (ext == ".cmd" || ext == ".bat") {
-        exe  = system_dir() / L"cmd.exe";
+        exe  = system_directory() / L"cmd.exe";
         line = L"/d /s /c \"" + quote_argument(file.wstring()) + extra + L"\"";
     }
     RunOptions opts;
@@ -625,12 +618,7 @@ json plan_item(const PrereqItem& item, const fs::path& file, bool interactive)
 bool test_mode_without_elevation()
 {
     if (!sandbox_root()) return false;
-    wchar_t* value = nullptr;
-    size_t   len   = 0;
-    if (_wdupenv_s(&value, &len, L"CYI_TEST_NO_ELEVATION") != 0 || !value) return false;
-    const bool on = std::wstring(value) == L"1";
-    std::free(value);
-    return on;
+    return env_var("CYI_TEST_NO_ELEVATION").value_or("") == "1";
 }
 
 // Runs the plan elevated (one UAC prompt for all the installers that need it).

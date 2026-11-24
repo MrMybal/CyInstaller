@@ -1,5 +1,6 @@
 #include "cyi/platform.hpp"
 
+#include "cyi/fs_util.hpp"
 #include "cyi/text.hpp"
 #include "win_util.hpp"
 
@@ -222,16 +223,7 @@ RunResult run_elevated(const fs::path& exe, const std::wstring& args, const fs::
 
 namespace {
 
-bool sandbox_env_flag(const wchar_t* name)
-{
-    if (!sandbox_root()) return false;
-    wchar_t* value = nullptr;
-    size_t   len   = 0;
-    if (_wdupenv_s(&value, &len, name) != 0 || !value) return false;
-    const bool on = std::wstring(value) == L"1";
-    std::free(value);
-    return on;
-}
+bool sandbox_env_flag(const wchar_t* name) { return sandbox_root() && env_var(narrow(name)).value_or("") == "1"; }
 
 } // namespace
 
@@ -280,6 +272,45 @@ int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path
     DWORD code = 1;
     GetExitCodeProcess(process.get(), &code);
     return static_cast<int>(code);
+}
+
+// --- Scripts --------------------------------------------------------------------------------------
+
+std::pair<fs::path, std::wstring> script_command(const fs::path& file, const std::wstring& args)
+{
+    const std::wstring extra = args.empty() ? L"" : L" " + args;
+    const std::string  ext   = to_lower_ascii(narrow(file.extension().wstring()));
+    if (ext == ".ps1") {
+        return {system_directory() / L"WindowsPowerShell" / L"v1.0" / L"powershell.exe",
+                L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + quote_argument(file.wstring()) + extra};
+    }
+    if (ext == ".cmd" || ext == ".bat") {
+        return {system_directory() / L"cmd.exe", L"/d /s /c \"" + quote_argument(file.wstring()) + extra + L"\""};
+    }
+    return {file, args};
+}
+
+std::pair<fs::path, std::wstring> shell_command(const std::wstring& command_line)
+{
+    return {system_directory() / L"cmd.exe", L"/d /s /c \"" + command_line + L"\""};
+}
+
+std::pair<fs::path, std::wstring> environment_wrapper(const fs::path& dir, const fs::path& exe, const std::wstring& args,
+                                                      const fs::path& working_dir,
+                                                      const std::vector<std::pair<std::wstring, std::wstring>>& env)
+{
+    const fs::path file = dir / L"run-elevated.cmd";
+    std::string    script = "@echo off\r\nchcp 65001 >nul\r\n";
+    for (const auto& [k, v] : env) {
+        std::string value = narrow(v);
+        std::string escaped;
+        for (char c : value) escaped += (c == '%') ? std::string("%%") : std::string(1, c);
+        script += "set \"" + narrow(k) + "=" + escaped + "\"\r\n";
+    }
+    if (!working_dir.empty()) script += "cd /d \"" + narrow(working_dir.wstring()) + "\"\r\n";
+    script += narrow(quote_argument(exe.wstring())) + " " + narrow(args) + "\r\nexit /b %errorlevel%\r\n";
+    write_text_atomic(file, script);
+    return {system_directory() / L"cmd.exe", L"/d /c " + quote_argument(file.wstring())};
 }
 
 } // namespace cyi

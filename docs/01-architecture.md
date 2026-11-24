@@ -104,22 +104,17 @@ CyInstaller/
 ├─ cmake/                      modules CMake (options, dépendances, flags)
 ├─ src/
 │  ├─ core/                    libcyinstall
-│  │  ├─ manifest/             lecture, validation, variables {xxx}
-│  │  ├─ update/               update.json, comparaison de versions, importance
-│  │  ├─ net/                  IHttpClient (+ impl WinHTTP)
-│  │  ├─ crypto/               SHA-256, ed25519
-│  │  ├─ archive/              extraction zip sécurisée (miniz)
-│  │  ├─ fs/                   opérations fichiers, transactions, règles de suppression
-│  │  ├─ state/                reçus, état local, verrous
-│  │  ├─ prereq/               catalogue, détection, résolveurs, installation
-│  │  ├─ ops/                  install, uninstall, repair, verify, modify, update, rollback
-│  │  ├─ events/               IEventSink (progression, logs, résultat)
-│  │  ├─ prompt/               IPrompt (questions : console ou pages UI)
-│  │  └─ platform/
-│  │     ├─ platform.hpp       IPlatform : dossiers connus, intégrations, processus, élévation
-│  │     ├─ windows/           registre, raccourcis .lnk, Restart Manager, UAC…
-│  │     ├─ linux/             (plus tard) XDG, .desktop
-│  │     └─ macos/             (plus tard)
+│  │  ├─ include/cyi/          en-têtes publics (manifeste, opérations, événements, platform.hpp…)
+│  │  └─ src/
+│  │     ├─ *.cpp              code portable (liste CYI_CORE_PORTABLE du CMakeLists) : manifeste,
+│  │     │                     options, update.json, SHA-256, ed25519, zip, transactions, reçus,
+│  │     │                     prérequis, opérations… Aucun appel direct au système.
+│  │     ├─ sys.hpp            primitives système privées : déplacement atomique, suppression sans
+│  │     │                     suivre les liens, verrou, espace disque, aléa, droits d'un dossier
+│  │     ├─ *_windows.cpp      implémentation Windows de sys.hpp, cyi/platform.hpp (dossiers, registre,
+│  │     │                     raccourcis, processus, élévation, scripts, environnement),
+│  │     │                     cyi/http.hpp (WinHTTP) et de l'empaquetage des setups (ressources PE)
+│  │     └─ *_linux.cpp        (phase 7) XDG, .desktop, /proc, pkexec, libcurl, setup ELF
 │  ├─ cli/                     cyinstall.exe
 │  └─ ui/                      cyinstall-ui.exe (CyUI + backend DirectX 11)
 ├─ catalog/
@@ -133,6 +128,13 @@ CyInstaller/
 ├─ tests/
 └─ docs/
 ```
+
+**Séparation portable / système.** Le code portable ne parle au système qu'à travers `sys.hpp`
+(primitives privées) et `cyi/platform.hpp` / `cyi/http.hpp` (services publics). CMake compile une
+implémentation par système (`CYI_CORE_SYSTEM`). Seules de petites différences triviales restent dans le
+code portable sous `#ifdef _WIN32` (encodage des chemins, casse des noms de fichiers dans `text.cpp`).
+`tools/check_portable.py` (test `portable`) vérifie qu'aucun fichier portable n'appelle Windows
+directement. SHA-256 est implémenté dans le moteur, SHA-512 vient de Monocypher : plus de BCrypt.
 
 ### Interfaces principales du moteur
 

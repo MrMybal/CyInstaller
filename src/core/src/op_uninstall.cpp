@@ -8,7 +8,7 @@
 #include "cyi/transaction.hpp"
 #include "op_common.hpp"
 
-#include <windows.h>
+#include "sys.hpp"
 
 #include <algorithm>
 #include <set>
@@ -84,8 +84,8 @@ size_t remove_installed_files(const Receipt& r, const UninstallRequest& req, con
     for (const auto& f : r.files) {
         const fs::path p = r.install_dir / path_from_utf8(f.path);
         if (!path_is_within(p, r.install_dir)) continue;   // never trust a receipt blindly
-        SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL);
-        if (DeleteFileW(p.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND) {
+        std::string error;
+        if (sys::delete_file(p, error)) {
             for (fs::path d = p.parent_path(); path_is_within(d, r.install_dir) && !path_equals(d, r.install_dir);
                  d = d.parent_path())
                 dirs.insert(d);
@@ -99,7 +99,7 @@ size_t remove_installed_files(const Receipt& r, const UninstallRequest& req, con
     std::sort(ordered.begin(), ordered.end(), [](const fs::path& a, const fs::path& b) {
         return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
     });
-    for (const auto& d : ordered) RemoveDirectoryW(d.c_str());
+    for (const auto& d : ordered) sys::remove_empty_directory(d);
 
     // Engine folder: the original engine executable may still be running (it waits for its relocated copy).
     const fs::path           engine = r.install_dir / kEngineFolder;
@@ -129,7 +129,7 @@ size_t remove_installed_files(const Receipt& r, const UninstallRequest& req, con
             ev.log(LogLevel::Info, std::to_string(leftovers) + " file(s) not installed by the setup were kept in " +
                                        narrow(r.install_dir.wstring()));
         }
-        if (!RemoveDirectoryW(r.install_dir.c_str()) && fs::exists(r.install_dir, ec))
+        if (!sys::remove_empty_directory(r.install_dir) && fs::exists(r.install_dir, ec))
             deferred.push_back({r.install_dir, false});   // removed later if it becomes empty
     }
     ev.step("remove_files", StepStatus::Done);
@@ -246,7 +246,7 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
     }
     for (const auto& d : r.created_dirs) {
         std::error_code ec;
-        if (fs::exists(d, ec) && is_directory_empty(d)) RemoveDirectoryW(d.c_str());
+        if (fs::exists(d, ec) && is_directory_empty(d)) sys::remove_empty_directory(d);
     }
     if (req.clean && m && !m->legacy.empty()) detail::clean_legacy_leftovers(*m, *vars, pf, r.identity(), ev);
     ev.step("remove_data", StepStatus::Done);

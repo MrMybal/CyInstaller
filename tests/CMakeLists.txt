@@ -10,6 +10,7 @@ add_executable(cyinstall_tests
     test_phase3.cpp
     test_phase4.cpp
     test_phase7.cpp
+    test_portable.cpp
 )
 target_link_libraries(cyinstall_tests PRIVATE cyinstall_core cyi_doctest cyi_miniz)
 # Internal headers of the engine (detail:: helpers).
@@ -56,6 +57,8 @@ set(_cyi_serial_tests e2e e2e_phase2 e2e_phase3 e2e_phase4)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(NAME messages COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_messages.py")
+    # The portable sources call no operating system API directly (tools/check_portable.py).
+    add_test(NAME portable COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_portable.py")
 endif()
 if(CYI_BUILD_UI)
     # Publication: `cyinstall release` (needs cyinstall-ui.exe for the setups), then the client header.

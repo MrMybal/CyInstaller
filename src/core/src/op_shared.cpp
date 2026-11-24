@@ -11,7 +11,6 @@
 #include "cyi/sha256.hpp"
 #include "cyi/transaction.hpp"
 #include "cyi/version.hpp"
-#include "win_util.hpp"
 
 #include <algorithm>
 #include <set>

@@ -139,13 +139,8 @@ private:
 std::unique_ptr<ReleaseSource> make_release_source(const std::string& github_repo)
 {
     if (sandbox_root()) {
-        wchar_t* value = nullptr;
-        size_t   len   = 0;
-        if (_wdupenv_s(&value, &len, L"CYI_RELEASES_DIR") == 0 && value) {
-            const std::wstring dir(value);
-            std::free(value);
-            if (!dir.empty()) return std::make_unique<FolderSource>(fs::path(dir), github_repo);
-        }
+        if (auto dir = env_var("CYI_RELEASES_DIR"); dir && !dir->empty())
+            return std::make_unique<FolderSource>(path_from_utf8(*dir), github_repo);
     }
     return std::make_unique<GitHubSource>(github_repo);
 }

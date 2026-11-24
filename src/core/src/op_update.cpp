@@ -18,7 +18,7 @@
 #include "cyi/update.hpp"
 #include "op_common.hpp"
 
-#include <windows.h>
+#include "sys.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -117,7 +117,7 @@ Fetched fetch_update(ReleaseSource& src, const Receipt& r, const std::string& ch
     // Verified: becomes the cached copy.
     for (const wchar_t* name : {L"update.json", L"update.json.sig"}) {
         const fs::path dst = cache / name;
-        if (!MoveFileExW((incoming / name).c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING))
+        if (!sys::rename_path(incoming / name, dst, true))
             throw Error(ExitCode::Error, "cannot update the cache in " + path_to_utf8(cache));
     }
     return f;

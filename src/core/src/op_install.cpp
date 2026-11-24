@@ -13,8 +13,6 @@
 #include "cyi/version.hpp"
 #include "op_common.hpp"
 
-#include <windows.h>
-
 #include <algorithm>
 
 namespace cyi {

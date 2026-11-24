@@ -199,6 +199,29 @@ void launch_detached(const fs::path& exe, const std::wstring& args, const fs::pa
 // Otherwise the same as launch_detached.
 void launch_as_desktop_user(const fs::path& exe, const std::wstring& args, const fs::path& working_dir);
 
+// --- Environment and scripts ----------------------------------------------------------------------
+
+std::optional<std::string> env_var(std::string_view name);   // UTF-8; nullopt if not set
+void                       set_env_var(std::string_view name, const std::optional<std::string>& value);
+uint32_t                   current_process_id();
+
+// Folder of the system programs: System32 on Windows, /usr/bin elsewhere.
+fs::path system_directory();
+
+// How to run a script file followed by `args` (already quoted), chosen by extension: .ps1 with
+// Windows PowerShell and .cmd/.bat with cmd.exe on Windows, .sh with /bin/sh elsewhere; any other
+// file is run directly.
+std::pair<fs::path, std::wstring> script_command(const fs::path& file, const std::wstring& args);
+
+// A command line run by the system shell (cmd.exe /d /s /c on Windows, /bin/sh -c elsewhere).
+std::pair<fs::path, std::wstring> shell_command(const std::wstring& command_line);
+
+// An elevated program does not inherit our environment: writes into `dir` a script that sets `env`,
+// goes to `working_dir` and runs exe + args, and returns how to run that script.
+std::pair<fs::path, std::wstring> environment_wrapper(const fs::path& dir, const fs::path& exe, const std::wstring& args,
+                                                      const fs::path& working_dir,
+                                                      const std::vector<std::pair<std::wstring, std::wstring>>& env);
+
 // The arguments of the current process (without the program), quoted again.
 std::wstring current_arguments();
 

@@ -5,7 +5,7 @@
 #include "cyi/text.hpp"
 #include "cyi/version.hpp"
 
-#include <windows.h>
+#include "cyi/platform.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -168,7 +168,7 @@ void replay_json_events(std::istream& in, EventSink& sink)
 void JsonEventSink::start(std::string_view operation, std::string_view app_id)
 {
     std::lock_guard lock(mutex_);
-    emit({{"type", "start"}, {"operation", operation}, {"app_id", app_id}, {"pid", static_cast<int>(GetCurrentProcessId())}});
+    emit({{"type", "start"}, {"operation", operation}, {"app_id", app_id}, {"pid", static_cast<int>(current_process_id())}});
 }
 
 void JsonEventSink::step(std::string_view step, StepStatus status, std::string_view label)

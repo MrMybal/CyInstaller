@@ -123,8 +123,10 @@ En v1 (Windows seul), `package` publie directement.
   vérifie les workflows et le schéma (`tools/check_schema.py`), puis le test d'interface (informatif sur les
   runners hébergés, captures gardées 7 jours).
 - `release.yml` : sur tag `vX.Y.Z` (qui doit correspondre à `VERSION` du `CMakeLists.txt`), compile et teste sous
-  Windows et sous Linux (Ubuntu 22.04, glibc plus ancienne), puis publie dans une seule release
-  `cyinstall-win-x64.zip` (`cyinstall.exe` + `cyinstall-ui.exe`), `cyinstall-linux-x64.zip` (`cyinstall`),
+  Windows et sous Linux (dans un conteneur AlmaLinux 8, glibc 2.28, `tools/build_linux_portable.sh`, puis essai sur
+  Debian 12, Fedora et Arch avec `tests/distros/run.py`), puis publie dans une seule release
+  `cyinstall-win-x64.zip` (`cyinstall.exe` + `cyinstall-ui.exe`), `cyinstall-linux-x64.zip` (`cyinstall` +
+  `cyinstall-ui`),
   `cyinstaller.schema.json`, `cyinstall_client.hpp` et `SHA256SUMS.txt`.
 - `package.yml` : le workflow réutilisable décrit ici. Les apps l'appellent par tag majeur (`@v1`) : le tag `v1`
   doit être déplacé sur chaque release compatible de CyInstaller.

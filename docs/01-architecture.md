@@ -198,7 +198,7 @@ interface CyUI. Seuls `IEventSink` et `IPrompt` changent.
 | Langage | **C++20** | CyUI est en C++ ; exe autonome ; même code pour les 3 OS. |
 | Build | **CMake ≥ 3.24** + `FetchContent` | Intégration de CyUI et des dépendances sans gestionnaire de paquets. |
 | Runtime C++ | **lié statiquement (`/MT`)** | L'installeur ne doit dépendre d'aucun runtime installé (pas de VC++ Redist requis pour lui-même). |
-| HTTP | **WinHTTP** (Windows) ; libcurl plus tard (Linux/macOS) | Fourni par l'OS, gère proxy système et HTTPS. Caché derrière `IHttpClient`. |
+| HTTP | **WinHTTP** (Windows) ; libcurl de la distribution, chargée à l'exécution (Linux) | Fourni par l'OS, gère proxy système et HTTPS. Caché derrière `IHttpClient`. |
 | JSON | **nlohmann/json** | Simple, en-tête unique. |
 | Zip | **miniz** | Déjà utilisé par CyUI. |
 | SHA-256 | **BCrypt** (Windows) ; implémentation portable plus tard | Fourni par l'OS. |

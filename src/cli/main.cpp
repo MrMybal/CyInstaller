@@ -394,7 +394,9 @@ struct SetupRun {
     std::vector<std::string> arguments(const json& info, const std::vector<std::string>& args)
     {
         if (dir.empty()) dir = create_unique_directory(fs::temp_directory_path(), L"cyinstall-setup-");
-        const EmbeddedSetup s = extract_embedded_setup(dir);
+        std::error_code     ec;   // already extracted for a window that could not open: used as is
+        const EmbeddedSetup s = fs::exists(dir / L"files" / L"setup.json", ec) ? open_extracted_setup(dir / L"files")
+                                                                              : extract_embedded_setup(dir);
         g_setup_engine_dir   = s.engine_dir;
 
         bool                     silent = false;
@@ -479,7 +481,10 @@ int main(int argc, char** cargv)
                     if (fs::exists(ui, ec)) {
                         std::wstring line = L"--setup-dir " + quote_argument(s.dir.wstring());
                         for (size_t i = 1; i < args.size(); ++i) line += L" " + quote_argument(widen(args[i]));
-                        return run_and_wait(ui, line, s.dir);
+                        const int code = run_and_wait(ui, line, s.dir);
+                        if (code != kSetupWindowUnavailable) return code;
+                        // No window (display libraries missing, display unreachable): the terminal then.
+                        std::cerr << "no window could be opened: the setup continues in the terminal\n";
                     }
                 }
                 args = setup_run.arguments(*info, args);

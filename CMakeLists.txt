@@ -16,6 +16,12 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # The installer must not depend on any installed C++ runtime.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# Linux: same for libstdc++ and libgcc, whose versions differ between distributions. Only glibc
+# stays shared: the oldest one the build machine has sets the oldest distribution supported
+# (tools/build_linux_portable.sh builds on glibc 2.28).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_link_options(-static-libstdc++ -static-libgcc)
+endif()
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 

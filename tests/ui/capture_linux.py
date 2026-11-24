@@ -198,6 +198,16 @@ def main():
     code, _ = run(setup100, '--silent', '--set', 'theme=light')
     check(code == 0 and (install_dir / 'bin/demo').exists(), f'--silent installs in the terminal, without a window (code {code})')
     run(cli, '--json', 'uninstall', '--app', app_id, '--clean', '--yes')
+
+    print('no window')
+    saved = dict(env)
+    env['DISPLAY'] = ':9876'   # no server there: the window cannot open
+    env.pop('WAYLAND_DISPLAY', None)
+    code, _ = run(setup100)
+    env.clear()
+    env.update(saved)
+    check(code == 0 and (install_dir / 'bin/demo').exists(), f'a window that cannot open: the setup goes on in the terminal (code {code})')
+    run(cli, '--json', 'uninstall', '--app', app_id, '--clean', '--yes')
     leftovers = [p for p in Path('/tmp').glob('cyinstall-setup*') if p.is_dir()]
     check(not leftovers, 'no extraction folder left')
 

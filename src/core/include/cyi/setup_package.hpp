@@ -37,6 +37,10 @@ struct PackRequest {
 // Builds the setup. Returns a summary (file, size, sha256...). Throws cyi::Error.
 nlohmann::json pack_setup(const PackRequest& request);
 
+// Exit code of cyinstall-ui started by a Linux setup (--setup-dir) that could not open its window (no
+// display libraries, display unreachable): the setup goes on in the terminal. Internal, never shown.
+constexpr int kSetupWindowUnavailable = 120;
+
 struct EmbeddedSetup {
     nlohmann::json info;
     fs::path       dir;          // extraction folder

@@ -111,6 +111,8 @@ const Template kFrench[] = {
      "un redémarrage de l'ordinateur est nécessaire pour terminer l'installation des prérequis"},
     {"prerequisites installed: restart the computer to finish", "prérequis installés : redémarrez l'ordinateur pour terminer"},
     {"installing {} with {}", "installation de {} avec {}"},
+    {"libcurl is not installed: install the curl package of the distribution (libcurl4, libcurl)",
+     "libcurl n'est pas installée : installez le paquet curl de la distribution (libcurl4, libcurl)"},
     {"reading the package lists again (apt-get update)", "nouvelle lecture des listes de paquets (apt-get update)"},
     {"{}: installed by the package manager of the system, nothing to download",
      "{} : installé par le gestionnaire de paquets du système, rien à télécharger"},

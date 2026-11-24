@@ -1,5 +1,10 @@
 // HTTP client on libcurl (Linux), same rules as the WinHTTP one: HTTPS only, TLS 1.2 or later,
 // redirects followed by hand so that every hop is checked against the allowed hosts.
+//
+// libcurl is loaded when the first request is made (dlopen), not linked: distributions version its
+// symbols differently (CURL_OPENSSL_4 on Debian and Ubuntu, none on Fedora or Arch), so a linked
+// engine would only start on the family it was built on. The few constants used are those of the
+// libcurl ABI, stable since libcurl 7 (checked against curl.h 8.5).
 
 #include "cyi/http.hpp"
 
@@ -8,7 +13,7 @@
 #include "cyi/version.hpp"
 #include "sys.hpp"
 
-#include <curl/curl.h>
+#include <dlfcn.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -17,6 +22,79 @@
 namespace cyi {
 
 namespace {
+
+// --- libcurl, loaded at run time ------------------------------------------------------------------
+
+using CURL     = void;
+using CURLcode = int;
+struct curl_slist;
+
+constexpr int  CURLE_OK                 = 0;
+constexpr int  CURLOPT_WRITEDATA        = 10001;
+constexpr int  CURLOPT_URL              = 10002;
+constexpr int  CURLOPT_LOW_SPEED_LIMIT  = 19;
+constexpr int  CURLOPT_LOW_SPEED_TIME   = 20;
+constexpr int  CURLOPT_USERAGENT        = 10018;
+constexpr int  CURLOPT_HTTPHEADER       = 10023;
+constexpr int  CURLOPT_HEADERDATA       = 10029;
+constexpr int  CURLOPT_SSLVERSION       = 32;
+constexpr int  CURLOPT_FOLLOWLOCATION   = 52;
+constexpr int  CURLOPT_CONNECTTIMEOUT   = 78;
+constexpr int  CURLOPT_NOSIGNAL         = 99;
+constexpr int  CURLOPT_PROTOCOLS        = 181;     // before libcurl 7.85
+constexpr int  CURLOPT_PROTOCOLS_STR    = 10318;   // libcurl 7.85 and later
+constexpr int  CURLOPT_WRITEFUNCTION    = 20011;
+constexpr int  CURLOPT_HEADERFUNCTION   = 20079;
+constexpr long CURLPROTO_HTTPS          = 2;
+constexpr long CURL_SSLVERSION_TLSv1_2  = 6;
+constexpr long CURL_GLOBAL_DEFAULT      = 3;
+
+struct CurlApi {
+    CURLcode (*global_init)(long)                          = nullptr;
+    CURL* (*easy_init)()                                   = nullptr;
+    CURLcode (*easy_setopt)(CURL*, int, ...)               = nullptr;
+    CURLcode (*easy_perform)(CURL*)                        = nullptr;
+    void (*easy_cleanup)(CURL*)                            = nullptr;
+    const char* (*easy_strerror)(CURLcode)                 = nullptr;
+    curl_slist* (*slist_append)(curl_slist*, const char*)  = nullptr;
+    void (*slist_free_all)(curl_slist*)                    = nullptr;
+};
+
+template <class F>
+bool bind(void* lib, const char* name, F& fn)
+{
+    fn = reinterpret_cast<F>(::dlsym(lib, name));
+    return fn != nullptr;
+}
+
+// The libcurl of the system: OpenSSL build first, then the GnuTLS and NSS ones (Debian names).
+const CurlApi& curl()
+{
+    static CurlApi    api;
+    static bool       ok = false;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        for (const char* name : {"libcurl.so.4", "libcurl-gnutls.so.4", "libcurl-nss.so.4", "libcurl.so"}) {
+            void* lib = ::dlopen(name, RTLD_NOW | RTLD_LOCAL);
+            if (!lib) continue;
+            CurlApi a;
+            if (bind(lib, "curl_global_init", a.global_init) && bind(lib, "curl_easy_init", a.easy_init) &&
+                bind(lib, "curl_easy_setopt", a.easy_setopt) && bind(lib, "curl_easy_perform", a.easy_perform) &&
+                bind(lib, "curl_easy_cleanup", a.easy_cleanup) && bind(lib, "curl_easy_strerror", a.easy_strerror) &&
+                bind(lib, "curl_slist_append", a.slist_append) && bind(lib, "curl_slist_free_all", a.slist_free_all)) {
+                a.global_init(CURL_GLOBAL_DEFAULT);
+                api = a;
+                ok  = true;
+                return;   // the library stays loaded for the life of the process
+            }
+            ::dlclose(lib);
+        }
+    });
+    if (!ok)
+        throw Error(ExitCode::NetworkError,
+                    "libcurl is not installed: install the curl package of the distribution (libcurl4, libcurl)");
+    return api;
+}
 
 struct Transfer {
     long        status = 0;
@@ -84,11 +162,7 @@ size_t on_body(char* data, size_t size, size_t n, void* user)
 
 class CurlHttpClient final : public HttpClient {
 public:
-    CurlHttpClient()
-    {
-        static std::once_flag once;
-        std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
-    }
+    CurlHttpClient() = default;
 
     void download(const std::string& url, const fs::path& destination, const DownloadOptions& options) override
     {
@@ -150,33 +224,36 @@ private:
                 std::none_of(options.allowed_hosts.begin(), options.allowed_hosts.end(), [&](const std::string& h) { return iequals(h, host); }))
                 throw Error(ExitCode::NetworkError, "refusing download from untrusted host: " + host);
 
-            CURL* curl = curl_easy_init();
-            if (!curl) throw Error(ExitCode::NetworkError, "cannot reach " + host);
+            const CurlApi& c    = curl();
+            CURL*          easy = c.easy_init();
+            if (!easy) throw Error(ExitCode::NetworkError, "cannot reach " + host);
             curl_slist* list = nullptr;
             if (hop == 0)   // headers (If-None-Match, Accept) are for the first host only
-                for (const auto& [k, v] : headers) list = curl_slist_append(list, (k + ": " + v).c_str());
+                for (const auto& [k, v] : headers) list = c.slist_append(list, (k + ": " + v).c_str());
             const std::string agent = "CyInstaller/" + std::string(kEngineVersion);
-            curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-            curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
-            curl_easy_setopt(curl, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_2);
-            curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);   // redirects are validated by hand
-            curl_easy_setopt(curl, CURLOPT_USERAGENT, agent.c_str());
-            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, list);
-            curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
-            curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
-            curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 60L);
-            curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, on_header);
-            curl_easy_setopt(curl, CURLOPT_HEADERDATA, &t);
-            curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, on_body);
-            curl_easy_setopt(curl, CURLOPT_WRITEDATA, &t);
-            const CURLcode rc = curl_easy_perform(curl);
-            curl_slist_free_all(list);
-            curl_easy_cleanup(curl);
+            using HeaderFn = size_t (*)(char*, size_t, size_t, void*);
+            c.easy_setopt(easy, CURLOPT_URL, url.c_str());
+            if (c.easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https") != CURLE_OK)   // older libcurl
+                c.easy_setopt(easy, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+            c.easy_setopt(easy, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_2);
+            c.easy_setopt(easy, CURLOPT_FOLLOWLOCATION, 0L);   // redirects are validated by hand
+            c.easy_setopt(easy, CURLOPT_USERAGENT, agent.c_str());
+            c.easy_setopt(easy, CURLOPT_HTTPHEADER, list);
+            c.easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 15L);
+            c.easy_setopt(easy, CURLOPT_LOW_SPEED_LIMIT, 1L);
+            c.easy_setopt(easy, CURLOPT_LOW_SPEED_TIME, 60L);
+            c.easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
+            c.easy_setopt(easy, CURLOPT_HEADERFUNCTION, static_cast<HeaderFn>(on_header));
+            c.easy_setopt(easy, CURLOPT_HEADERDATA, static_cast<void*>(&t));
+            c.easy_setopt(easy, CURLOPT_WRITEFUNCTION, static_cast<HeaderFn>(on_body));
+            c.easy_setopt(easy, CURLOPT_WRITEDATA, static_cast<void*>(&t));
+            const CURLcode rc = c.easy_perform(easy);
+            c.slist_free_all(list);
+            c.easy_cleanup(easy);
 
             if (t.cancelled) throw Error(ExitCode::Cancelled, "download cancelled");
             if (rc != CURLE_OK && !t.too_large)
-                throw Error(ExitCode::NetworkError, "request failed for " + url + ": " + curl_easy_strerror(rc));
+                throw Error(ExitCode::NetworkError, "request failed for " + url + ": " + c.easy_strerror(rc));
             if (is_redirect(t.status)) {
                 std::string location = t.location;
                 if (location.empty()) throw Error(ExitCode::NetworkError, "redirect without location from " + url);

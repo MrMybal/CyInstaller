@@ -333,7 +333,10 @@ int main(int argc, char** cargv)
     HostOptions ho;
     ho.title  = L"CyInstaller";
     ho.hidden = !cfg.capture_dir.empty();
-    if (!host.create(ho)) return message(L"Cannot create the window.", MessageIcon::error);
+    if (!host.create(ho)) {
+        if (!setup_files.empty()) return kSetupWindowUnavailable;   // the .run setup goes on in the terminal
+        return message(L"Cannot create the window.", MessageIcon::error);
+    }
     cyui::setLocale(cfg.lang.c_str());
     if (!cfg.capture_dir.empty()) fs::create_directories(cfg.capture_dir);
 

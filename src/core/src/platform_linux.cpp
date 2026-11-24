@@ -18,6 +18,7 @@
 #include "sys.hpp"
 
 #include <dirent.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <pwd.h>
@@ -162,9 +163,24 @@ pid_t spawn(const fs::path& exe, const std::wstring& args, const fs::path& worki
     for (auto& s : env) envp.push_back(s.data());
     envp.push_back(nullptr);
 
+    // posix_spawn_file_actions_addchdir_np exists from glibc 2.29: looked up at run time, so that the
+    // engine built on glibc 2.28 uses it where it exists. Without it, /bin/sh changes the folder.
+    using AddChdir           = int (*)(posix_spawn_file_actions_t*, const char*);
+    static const auto add_chdir = reinterpret_cast<AddChdir>(::dlsym(RTLD_DEFAULT, "posix_spawn_file_actions_addchdir_np"));
+    fs::path          program   = exe;
+    if (!working_dir.empty() && !add_chdir) {
+        std::vector<std::string> wrapped = {"/bin/sh", "-c", "cd -- \"$1\" || exit 127; shift; exec \"$@\"", "sh", working_dir.string()};
+        wrapped.insert(wrapped.end(), argv.storage.begin(), argv.storage.end());
+        argv.storage = std::move(wrapped);
+        argv.ptrs.clear();
+        for (auto& a : argv.storage) argv.ptrs.push_back(a.data());
+        argv.ptrs.push_back(nullptr);
+        program = "/bin/sh";
+    }
+
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
-    if (!working_dir.empty()) posix_spawn_file_actions_addchdir_np(&actions, working_dir.c_str());
+    if (!working_dir.empty() && add_chdir) add_chdir(&actions, working_dir.c_str());
     if (stdout_fd >= 0) {
         posix_spawn_file_actions_adddup2(&actions, stdout_fd, STDOUT_FILENO);
         posix_spawn_file_actions_adddup2(&actions, stdout_fd, STDERR_FILENO);
@@ -178,7 +194,7 @@ pid_t spawn(const fs::path& exe, const std::wstring& args, const fs::path& worki
     posix_spawnattr_setpgroup(&attr, 0);
 
     pid_t     pid = 0;
-    const int rc  = posix_spawn(&pid, exe.c_str(), &actions, &attr, argv.ptrs.data(), envp.data());
+    const int rc  = posix_spawn(&pid, program.c_str(), &actions, &attr, argv.ptrs.data(), envp.data());
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attr);
     if (rc != 0) throw_errno("cannot start " + path_to_utf8(exe), rc);

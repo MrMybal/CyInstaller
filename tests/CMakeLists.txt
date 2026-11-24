@@ -53,6 +53,19 @@ if(NOT WIN32)
     endif()
     add_test(NAME portable COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_portable.py")
     add_test(NAME messages COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_messages.py")
+    # The binaries only need glibc (no libstdc++, libgcc or libcurl); CYI_MAX_GLIBC also bounds its
+    # version (tools/build_linux_portable.sh sets 2.28).
+    set(CYI_MAX_GLIBC "" CACHE STRING "Linux: newest glibc version the binaries may need (empty: not checked)")
+    set(_cyi_binaries "$<TARGET_FILE:cyinstall>")
+    if(CYI_BUILD_UI)
+        list(APPEND _cyi_binaries "$<TARGET_FILE:cyinstall-ui>")
+    endif()
+    set(_cyi_glibc "")
+    if(CYI_MAX_GLIBC)
+        set(_cyi_glibc --max-glibc "${CYI_MAX_GLIBC}")
+    endif()
+    add_test(NAME linux_binary
+        COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_linux_binary.py" ${_cyi_glibc} ${_cyi_binaries})
     # Interface: every page in a virtual display (xvfb-run, package xvfb), screenshots in the work folder.
     find_program(CYI_XVFB_RUN xvfb-run)
     if(CYI_BUILD_UI AND CYI_XVFB_RUN)

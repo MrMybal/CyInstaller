@@ -54,24 +54,16 @@ jobs:
 
   linux:
     needs: check
-    runs-on: ubuntu-22.04   # an older glibc: the engine runs on more distributions
-    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - name: Tools
-        # SDL3 (interface) is linked statically and loads X11/Wayland at run time; its build needs their headers.
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build libcurl4-openssl-dev xvfb \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
-            libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libdrm-dev libgbm-dev libdecor-0-dev
-      - name: Configure, build and test
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build
-          ctest --test-dir build --output-on-failure
+      - name: Build on glibc 2.28 (AlmaLinux 8 container, tools/build_linux_portable.sh)
+        run: tools/build_linux_portable.sh build-portable
+      - name: Test on other distributions (containers, tests/distros/run.py)
+        run: python3 tests/distros/run.py --bin build-portable/bin --only debian12,fedora,arch
       - name: Engine archive (keeps the executable bit)
-        run: cd build/bin && zip -X ../../cyinstall-linux-x64.zip cyinstall cyinstall-ui
+        run: cd build-portable/bin && zip -X ../../cyinstall-linux-x64.zip cyinstall cyinstall-ui
       - uses: actions/upload-artifact@v4
         with:
           name: engine-linux-x64

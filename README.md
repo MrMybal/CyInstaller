@@ -19,9 +19,9 @@ ctest --test-dir build -C Release --output-on-failure
 Résultat : `build\bin\Release\cyinstall.exe` (ligne de commande) et `cyinstall-ui.exe` (interface CyUI), exe
 autonomes, runtime C++ lié statiquement. `-DCYI_BUILD_UI=OFF` construit sans l'interface.
 
-## Build (Linux, en cours)
+## Build (Linux)
 
-Prérequis : g++ ≥ 13 ou Clang, CMake ≥ 3.24, Ninja, libcurl (`libcurl4-openssl-dev`), Python 3 pour les tests ; pour
+Prérequis : g++ ≥ 13 ou Clang, CMake ≥ 3.24, Ninja, Python 3 pour les tests ; pour
 l'interface, les paquets de développement X11/Wayland que demande SDL3 (`libx11-dev libxext-dev libxrandr-dev
 libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols
 libegl1-mesa-dev libgl1-mesa-dev libdrm-dev libgbm-dev libdecor-0-dev`), et `xvfb` pour
@@ -36,6 +36,16 @@ ctest --test-dir build --output-on-failure
 Résultat : `build/bin/cyinstall` (ligne de commande) et `build/bin/cyinstall-ui` (interface). `cyinstall release` y
 construit les releases Linux, avec un setup `.run` : `./MonApp-1.0.0-linux-x64-setup.run` ouvre l'assistant graphique
 quand un affichage est disponible, sinon pose ses questions dans le terminal ; `--silent` installe sans question.
+
+Les binaires ne dépendent que de la glibc : libstdc++ et libgcc sont liées statiquement, libcurl est chargée à
+l'exécution (celle de la distribution), X11, Wayland et OpenGL sont chargés par SDL3. Ils tournent sur les
+distributions dont la glibc est au moins celle de la machine de build. Pour les livrer, construire sur la glibc 2.28
+(AlmaLinux 8, dans un conteneur podman ou docker) :
+
+```sh
+tools/build_linux_portable.sh build-portable        # vérifié par tools/check_linux_binary.py --max-glibc 2.28
+python3 tests/distros/run.py --bin build-portable/bin   # essai sur AlmaLinux 8, Debian 12, Ubuntu 22.04, Fedora, openSUSE Leap, Arch
+```
 
 ## Construire un setup
 

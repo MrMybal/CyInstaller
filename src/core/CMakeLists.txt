@@ -54,8 +54,8 @@ else()
         src/http_curl.cpp
         src/setup_package_linux.cpp
     )
-    find_package(CURL REQUIRED)
-    set(CYI_CORE_SYSTEM_LIBS CURL::libcurl)
+    # libcurl is loaded at run time (http_curl.cpp): nothing to link, no headers needed.
+    set(CYI_CORE_SYSTEM_LIBS ${CMAKE_DL_LIBS})
 endif()
 
 add_library(cyinstall_core STATIC
@@ -77,8 +77,12 @@ target_compile_definitions(cyinstall_core PUBLIC
     CYI_ENGINE_VERSION="${PROJECT_VERSION}"
     CYI_PROTOCOL=${CYI_PROTOCOL_VERSION})
 
+# Threads: with libstdc++ linked statically on a glibc before 2.34, std::thread and std::call_once
+# only work when the program is linked with libpthread ("Unknown error -1" otherwise).
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
 target_link_libraries(cyinstall_core
-    PUBLIC  nlohmann_json::nlohmann_json
+    PUBLIC  nlohmann_json::nlohmann_json Threads::Threads
     PRIVATE cyi_miniz cyi_monocypher ${CYI_CORE_SYSTEM_LIBS})
 
 cyi_apply_compile_options(cyinstall_core)

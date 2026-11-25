@@ -56,7 +56,6 @@ cyinstall repair    --app <id> [--payload <zip|URL>] [--sha256 <hash>] [--full] 
                     [--interactive] [--dir <dossier d'installation>]   # --dir : reçu perdu (05 §7)
 cyinstall uninstall --app <id> [--clean] [--keep config,data] [--include user_files]
 cyinstall rollback  --app <id>
-cyinstall resume    --app <id>              # reprise après redémarrage
 ```
 
 `--manifest` + `--payload` installe à partir de fichiers explicites (développement, tests, CI) : `--version` est
@@ -65,7 +64,8 @@ alors obligatoire, et `--sha256` aussi si le payload est une URL. C'est la seule
 
 Options d'installation :
 - `--interactive` : pose les questions dans la console (pages repliées ignorées, sauf `--all-options`) ;
-- `--options <fichier>` : lit les réponses ; les options absentes prennent leur valeur par défaut ;
+- `--options <fichier>` : lit les réponses (`schema/options.schema.json`) ; les options absentes prennent leur valeur
+  par défaut, et ses `components` servent si `--components` n'est pas donné ;
 - `--set clé=valeur` : fixe une option (répétable, prioritaire sur `--options`) ; `true`/`false` et les entiers sont
   convertis, le reste est une chaîne ;
 - `--defaults` : accepte toutes les valeurs par défaut sans question.

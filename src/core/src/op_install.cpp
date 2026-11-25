@@ -67,6 +67,8 @@ uint64_t check_archive(const fs::path& payload, const Manifest& m, const std::ve
 
 json run_install_from_release(const InstallRequest& req, OperationContext& ctx);   // op_update.cpp
 
+std::string resume_entry_name(std::string_view app_id) { return "CyInstaller " + std::string(app_id); }
+
 json run_install(const InstallRequest& req, OperationContext& ctx)
 {
     if (!req.repo.empty()) return run_install_from_release(req, ctx);
@@ -148,12 +150,35 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
     const PrereqOutcome prereqs =
         ensure_prerequisites(m, r.options, r.arch, {req.install_prereqs, req.install_optional_prereqs, req.prereqs_decided}, ctx, ev);
     r.prerequisites = prereqs.records;
-    if (prereqs.reboot_before_continue)
+    if (prereqs.reboot_before_continue) {
+        bool resumes = false;
+        if (req.resume_after_restart) {
+            try {
+                if (const auto command = req.resume_after_restart()) {
+                    run_once_at_next_login(r.scope, resume_entry_name(m.app.id), command->first, command->second);
+                    resumes = true;
+                    const std::string line = narrow(quote_argument(command->first.wstring()) + L" " + command->second);
+                    ev.log(LogLevel::Info, "after the restart, at the next sign-in: " + line);
+                }
+            } catch (const std::exception& e) {
+                ev.log(LogLevel::Warn, std::string("the installation cannot go on by itself after the restart: ") + e.what());
+            }
+        }
+        std::string message = "prerequisites installed: restart Windows, then run the installation of " + m.app.name + " again";
+        if (resumes)
+            message = "prerequisites installed: restart Windows, the installation of " + m.app.name + " goes on by itself when you sign in again";
         return {{"code", static_cast<int>(ExitCode::SuccessRebootRequired)},
                 {"status", "reboot_required"},
                 {"app_id", m.app.id},
                 {"installed", false},
-                {"message", "prerequisites installed: restart Windows, then run the installation of " + m.app.name + " again"}};
+                {"resumes_after_restart", resumes},
+                {"message", message}};
+    }
+    // Installed now (by hand, or this is the resumed run): the entry of an earlier restart has no use.
+    try {
+        cancel_run_once(r.scope, resume_entry_name(m.app.id));
+    } catch (const std::exception&) {
+    }
 
     detail::HookContext hc = detail::hook_context(r, "install", ctx);
     Transaction         tx(r.scope, m.app.id, "install");

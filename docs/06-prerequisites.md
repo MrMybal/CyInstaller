@@ -187,9 +187,18 @@ L'app est installée **sans droits admin** (scope `user`), mais la plupart des r
 
 - Un code « reboot » (3010, 1641) : l'installation de l'app continue ; le résultat a `"reboot_required": true` et le code
   de retour est `101` (`SUCCESS_REBOOT_REQUIRED`).
-- `"reboot_before_continue": true` : l'installation de l'app s'arrête après les prérequis avec le code `101` et le message
-  « redémarrez Windows puis relancez l'installation ». *(La reprise automatique après redémarrage via `RunOnce` est
-  prévue, pas encore implémentée.)*
+- `"reboot_before_continue": true` : l'installation de l'app s'arrête après les prérequis avec le code `101`, et elle
+  **reprend d'elle-même à la prochaine connexion** (`"resumes_after_restart": true`) :
+  - le programme lancé s'inscrit dans `RunOnce` (HKCU, ou HKLM pour une installation `machine`, valeur
+    `CyInstaller <app.id>`) ; Windows efface la valeur avant de la lancer. Une commande de plus de 259 caractères
+    (limite de `RunOnce`) passe par un script `{cyi_state}/resume/<nom>.cmd` qui s'efface lui-même ;
+  - console : la même commande, avec `--after-restart` ; setup (assistant) : le même setup avec
+    `--resume-install <réponses.json>` (dossier, options, composants donnés), qui passe directement à la
+    progression ; setup silencieux : les mêmes arguments avec `--after-restart` ;
+  - Linux : une entrée `~/.config/autostart` (ou `/etc/xdg/autostart`) qui lance un script et s'efface ;
+  - la reprise ne s'inscrit qu'une fois : si la copie relancée demande encore un redémarrage, le message demande de
+    relancer l'installation à la main (pas de boucle). Une installation faite à la main entre-temps retire
+    l'entrée. Un programme lancé depuis le dossier temporaire (qui peut disparaître) ne s'inscrit pas.
 
 ## 6. Mises à jour et prérequis
 

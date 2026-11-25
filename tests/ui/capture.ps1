@@ -192,6 +192,47 @@ $code = Run-Gui $setup @('--silent', '--install-prereqs', '--set', 'theme=light'
 Check ($code -eq 0 -and (Test-Path (Join-Path $installDir 'DemoApp.exe'))) "silent setup installs without a window (code $code)"
 & $Cli --json uninstall --app $appId --clean --yes | Out-Null
 
+# A prerequisite that needs a restart before the installation: the wizard stops, and the same setup
+# starts again at the next sign-in with the answers given, straight to the installation.
+Write-Host "restart before continuing"
+$tool2 = Join-Path $WorkDir 'tool2-setup.cmd'
+"@reg add `"HKCU\Software\CyInstaller-Sandbox\HKCU\Software\DemoTool2`" /v Version /d 1.0 /f >nul`r`n@exit /b 0" | Set-Content -Encoding ascii $tool2
+$doc = Get-Content $manifest -Raw | ConvertFrom-Json
+$doc.app.id = 'mrmybal.rebootdemo'
+$doc.app.name = 'Reboot Demo'
+$doc.app.PSObject.Properties.Remove('icon')
+$doc.app.PSObject.Properties.Remove('license')
+$p = $doc.prerequisites[0]
+$p.id = 'demo-tool2'
+$p.PSObject.Properties.Remove('min_version')
+$p.definition.name = 'Demo Tool 2'
+$p.definition.detect[0].key = 'HKCU/Software/DemoTool2'
+$p.definition.source.url = 'file:///' + ($tool2 -replace '\\', '/')
+$p.definition.verify.sha256 = (Get-FileHash $tool2 -Algorithm SHA256).Hash.ToLower()
+$p.definition.install | Add-Member -NotePropertyName 'reboot_before_continue' -NotePropertyValue $true
+$rebootManifest = Join-Path $cyi 'reboot.json'
+$doc | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8 $rebootManifest
+$rebootSetup = Join-Path $WorkDir 'RebootDemo-1.0.0-win-x64-setup.exe'
+& $Cli --json pack --manifest $rebootManifest --payload $zip100 --version 1.0.0 --out $rebootSetup | Out-Null
+$rebootDir = Join-Path $sandbox 'LocalAppData\Programs\Reboot Demo'
+$code = Run-Gui $rebootSetup @('--lang', $Lang, '--capture-dir', (Join-Path $shots '7-restart'))
+Check ($code -eq 101 -and -not (Test-Path $rebootDir)) "the wizard stops after the prerequisite that needs a restart (code $code)"
+$runOnce = 'HKCU:\Software\CyInstaller-Sandbox\HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+$command = (Get-ItemProperty $runOnce -ErrorAction SilentlyContinue).'CyInstaller mrmybal.rebootdemo'
+$answers = Join-Path $sandbox 'LocalAppData\CyInstaller\resume\mrmybal.rebootdemo\answers.json'
+$script  = Join-Path $sandbox 'LocalAppData\CyInstaller\resume\CyInstaller-mrmybal.rebootdemo.cmd'
+$started = if (Test-Path $script) { Get-Content $script -Raw } else { "$command" }
+Check ((Test-Path $answers) -and $started -like "*RebootDemo-1.0.0-win-x64-setup.exe*--resume-install*answers.json*") "RunOnce starts the same setup with the answers"
+Check ((Get-Content $answers -Raw | ConvertFrom-Json).after_restart -eq $true) "the answers say it is the run after the restart"
+Remove-ItemProperty $runOnce -Name 'CyInstaller mrmybal.rebootdemo' -ErrorAction SilentlyContinue   # done by Windows
+cmd /d /s /c "$command" | Out-Null
+$receipt = Join-Path $sandbox 'LocalAppData\CyInstaller\apps\mrmybal.rebootdemo\receipt.json'
+for ($i = 0; $i -lt 120 -and -not (Test-Path $receipt); $i++) { Start-Sleep -Milliseconds 500 }
+Get-Process | Where-Object { $_.Path -eq $rebootSetup } | Wait-Process -Timeout 60 -ErrorAction SilentlyContinue
+Check ((Test-Path (Join-Path $rebootDir 'DemoApp.exe')) -and (Test-Path $receipt)) "the setup started at sign-in installs the application"
+Check (-not (Test-Path (Split-Path $answers))) "the answers are deleted once used"
+& $Cli --json uninstall --app 'mrmybal.rebootdemo' --clean --yes | Out-Null
+
 Start-Sleep -Seconds 3
 if (Test-Path 'HKCU:\Software\CyInstaller-Sandbox') { Remove-Item 'HKCU:\Software\CyInstaller-Sandbox' -Recurse -Force }
 Remove-Item Env:\CYI_SANDBOX, Env:\CYI_TEST_NO_ELEVATION, Env:\CYI_RELEASES_DIR

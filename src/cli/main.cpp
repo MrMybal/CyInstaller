@@ -10,6 +10,7 @@
 #include <cyi/manifest.hpp>
 #include <cyi/operations.hpp>
 #include <cyi/platform.hpp>
+#include <cyi/prompt_relay.hpp>
 #include <cyi/release.hpp>
 #include <cyi/setup_package.hpp>
 #include <cyi/signing.hpp>
@@ -66,6 +67,7 @@ struct GlobalOptions {
     bool        delegated = false;   // internal
     bool        elevated_child = false;   // internal: started elevated by another cyinstall.exe
     std::string event_file;               // internal: JSON events go to this file (elevated child)
+    std::string prompt_dir;               // internal: questions go to the console that started it (elevated child)
     bool        no_elevate = false;
 };
 
@@ -95,7 +97,14 @@ json collect_options(const std::string& file, const std::vector<std::string>& se
     json values = json::object();
     if (!file.empty()) {
         const json doc = read_json_file(path_from_utf8(file));
-        values         = doc.contains("options") ? doc["options"] : doc;   // answer file or plain object
+        if (doc.is_object() && doc.contains("options")) {   // answer file (schema/options.schema.json)
+            for (const auto& [key, _] : doc.items())
+                if (key != "$schema" && key != "schema_version" && key != "app_id" && key != "options" && key != "components")
+                    throw Error(ExitCode::InvalidArgs, file + ": unknown key \"" + key + "\"");
+            if (doc.value("schema_version", 1) != 1)
+                throw Error(ExitCode::InvalidArgs, file + ": unknown schema_version " + doc["schema_version"].dump());
+        }
+        values = doc.is_object() && doc.contains("options") ? doc["options"] : doc;   // answer file or plain object
         if (!values.is_object()) throw Error(ExitCode::InvalidArgs, file + ": options must be a JSON object");
     }
     for (const auto& s : sets) {
@@ -118,10 +127,18 @@ json collect_options(const std::string& file, const std::vector<std::string>& se
     return values.empty() ? json() : values;
 }
 
-std::optional<std::vector<std::string>> component_list(const std::vector<std::string>& items, bool given)
+// --components wins; otherwise the "components" of an answer file (--options), if it has some.
+std::optional<std::vector<std::string>> component_list(const std::vector<std::string>& items, bool given,
+                                                       const std::string& options_file = {})
 {
-    if (!given) return std::nullopt;
-    return items;
+    if (given) return items;
+    if (options_file.empty()) return std::nullopt;
+    const json doc = read_json_file(path_from_utf8(options_file));
+    if (!doc.is_object() || !doc.contains("options") || !doc.contains("components")) return std::nullopt;
+    const json& list = doc["components"];
+    if (!list.is_array() || !std::all_of(list.begin(), list.end(), [](const json& c) { return c.is_string(); }))
+        throw Error(ExitCode::InvalidArgs, options_file + ": components must be a list of component ids");
+    return list.get<std::vector<std::string>>();
 }
 
 // Everything a command needs to report its progress and ask questions.
@@ -143,9 +160,12 @@ public:
             tee_.add(file_.get());
         }
 
-        interactive_ = g.event_file.empty() &&
-                       (force_interactive || (!g.json_output && !g.non_interactive && !g.quiet && cli::stdin_is_console()));
-        if (interactive_) prompt_ = std::make_unique<cli::ConsolePrompt>(g.lang.empty() ? ui_language() : g.lang);
+        // An elevated copy asks its questions through the console that started it (--prompt-dir).
+        interactive_ = !g.prompt_dir.empty() ||
+                       (g.event_file.empty() &&
+                        (force_interactive || (!g.json_output && !g.non_interactive && !g.quiet && cli::stdin_is_console())));
+        if (!g.prompt_dir.empty()) prompt_ = std::make_unique<RelayPrompt>(path_from_utf8(g.prompt_dir));
+        else if (interactive_) prompt_ = std::make_unique<cli::ConsolePrompt>(g.lang.empty() ? ui_language() : g.lang);
         else prompt_ = std::make_unique<NonInteractivePrompt>(g.yes);
 
         ctx_ = std::make_unique<OperationContext>(OperationContext{tee_, *prompt_, g_cancel, g.yes,
@@ -177,8 +197,9 @@ json receipt_summary(const Receipt& r)
 int report_error(EventSink& events, ExitCode code, const std::string& message);
 
 // Runs this command again in an elevated, hidden copy that writes its events to a file, then shows
-// them here as if they were ours (docs/05-installer.md §12). Questions cannot be asked over there:
-// the copy is non-interactive (--yes is passed along only if given).
+// them here as they come, as if they were ours (docs/05-installer.md §12). From an interactive console,
+// its questions are asked here (--prompt-dir, RelayPrompt); otherwise it is non-interactive (--yes is
+// passed along only if given).
 int run_elevated_copy(Session& session, const ElevationRequired& e)
 {
     EventSink& ev = session.events();
@@ -193,19 +214,42 @@ int run_elevated_copy(Session& session, const ElevationRequired& e)
             remove_tree(dir, errors);
         }
     } cleanup{dir};
-    const std::wstring args = current_arguments() + L" --elevated-child --non-interactive --event-file " + quote_argument(events.wstring());
-    int code = 0;
+    const bool         relay     = session.interactive();
+    const fs::path     questions = dir / L"questions";
+    if (relay) prepare_prompt_relay(questions);
+    const std::wstring args = current_arguments() + L" --elevated-child " +
+                              (relay ? L"--prompt-dir " + quote_argument(questions.wstring()) : std::wstring(L"--non-interactive")) +
+                              L" --event-file " + quote_argument(events.wstring());
+    // Its events are shown as they come (complete lines only), and its questions answered here.
+    bool        has_result = false;
+    std::string pending;
+    uint64_t    offset = 0;
+    const auto  show_events = [&] {
+        std::ifstream in(events, std::ios::binary);
+        if (!in) return;
+        in.seekg(static_cast<std::streamoff>(offset));
+        std::string more((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        offset += more.size();
+        pending += more;
+        const size_t end = pending.rfind('\n');
+        if (end == std::string::npos) return;
+        const std::string complete = pending.substr(0, end + 1);
+        pending.erase(0, end + 1);
+        has_result = has_result || complete.find("\"type\":\"result\"") != std::string::npos;
+        std::istringstream lines(complete);
+        replay_json_events(lines, ev);
+    };
+    int next_question = 0;
+    int code          = 0;
     try {
-        code = start_elevated(current_executable(), args, fs::current_path(), true, true);
+        code = start_elevated(current_executable(), args, fs::current_path(), true, true, [&] {
+            show_events();
+            if (relay) answer_relayed_questions(questions, session.ctx().prompt, next_question);
+        });
     } catch (const Error& denied) {
         return report_error(ev, denied.code(), denied.what());
     }
-    std::ifstream in(events, std::ios::binary);
-    bool          has_result = false;
-    std::string   all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    has_result = all.find("\"type\":\"result\"") != std::string::npos;
-    std::istringstream lines(all);
-    replay_json_events(lines, ev);
+    show_events();
     if (!has_result) return report_error(ev, ExitCode::Error, "the elevated copy ended without a result (exit code " + std::to_string(code) + ")");
     return code;
 }
@@ -366,7 +410,7 @@ bool has_command(const std::vector<std::string>& args)
         "startup", "confirm"};
     // Options followed by a value: global ones, and those a setup accepts (`--choice modify` is no command).
     static const std::set<std::string> with_value = {"--log",     "--lang", "--scope",  "--relocated", "--event-file", "--dir",
-                                                     "--options", "--set",  "--choice", "--capture-dir", "--setup-dir"};
+                                                     "--options", "--set",  "--choice", "--capture-dir", "--setup-dir", "--prompt-dir"};
     for (size_t i = 1; i < args.size(); ++i)
         if (args[i] == "--help" || args[i] == "-h" || args[i] == "--version" || args[i] == "-v") return true;
     for (size_t i = 1; i < args.size(); ++i) {
@@ -514,6 +558,7 @@ int main(int argc, char** cargv)
     app.add_flag("--delegated", g.delegated)->group("");      // internal, docs/08-updater.md §4
     app.add_flag("--elevated-child", g.elevated_child)->group("");   // internal, docs/05-installer.md §12
     app.add_option("--event-file", g.event_file)->group("");         // internal
+    app.add_option("--prompt-dir", g.prompt_dir)->group("");         // internal
     app.add_flag("--no-elevate", g.no_elevate, "Never ask for administrator rights (fail instead)");
 
     // info / list / manifest validate
@@ -549,6 +594,8 @@ int main(int argc, char** cargv)
     install->add_flag("--defaults", install_defaults, "Accept every default value");
     install->add_flag("--install-prereqs", install_req.install_prereqs, "Install missing required prerequisites");
     install->add_flag("--install-optional-prereqs", install_req.install_optional_prereqs, "Also install optional prerequisites");
+    bool install_after_restart = false;   // internal: started again at sign-in after a restart (no second time)
+    install->add_flag("--after-restart", install_after_restart)->group("");
 
     // uninstall
     UninstallRequest         uninstall_req;
@@ -787,10 +834,21 @@ int main(int argc, char** cargv)
             install_req.scope         = parse_scope(g.scope);
             if (!install_dir.empty()) install_req.install_dir = path_from_utf8(install_dir);
             install_req.options    = collect_options(install_options_file, install_sets);
-            install_req.components = component_list(install_components, install_comp_opt->count() > 0);
+            install_req.components = component_list(install_components, install_comp_opt->count() > 0, install_options_file);
             // Without --options/--set/--defaults, an interactive console gets the questions.
             install_req.ask = install_interactive ||
                               (session.interactive() && !install_defaults && install_req.options.is_null());
+            // A prerequisite that needs a restart first: the same command again at the next sign-in. A
+            // temporary copy of the engine would be gone by then.
+            if (!install_after_restart)
+                install_req.resume_after_restart = []() -> std::optional<std::pair<fs::path, std::wstring>> {
+                    const fs::path exe = current_executable();
+                    std::error_code ec;
+                    if (exe.empty() || path_is_within(normalize_path(exe), normalize_path(fs::temp_directory_path(ec))))
+                        return std::nullopt;
+                    const std::wstring args = current_arguments();
+                    return std::pair{exe, args + (args.empty() ? L"" : L" ") + L"--after-restart"};
+                };
             return finish(session, run_install(install_req, session.ctx()));
         }
 
@@ -829,7 +887,7 @@ int main(int argc, char** cargv)
         if (*modify) {
             modify_req.scope      = parse_scope(g.scope);
             modify_req.options    = collect_options(modify_options_file, modify_sets);
-            modify_req.components = component_list(modify_components, modify_comp_opt->count() > 0);
+            modify_req.components = component_list(modify_components, modify_comp_opt->count() > 0, modify_options_file);
             modify_req.ask        = modify_interactive || (session.interactive() && modify_req.options.is_null() &&
                                                     !modify_req.components);
             return finish(session, run_modify(modify_req, session.ctx()));
@@ -1007,8 +1065,8 @@ int main(int argc, char** cargv)
                                     {"message", "written " + path_to_utf8(out)}});
         }
     } catch (const ElevationRequired& e) {
-        // A machine-wide installation: the same command again, elevated, its events shown here.
-        if (g.elevated_child || g.no_elevate || force_interactive) return report_error(session.events(), e.code(), e.what());
+        // A machine-wide installation: the same command again, elevated, its events and questions here.
+        if (g.elevated_child || g.no_elevate) return report_error(session.events(), e.code(), e.what());
         return run_elevated_copy(session, e);
     } catch (const Error& e) {
         return report_error(session.events(), e.code(), e.what());

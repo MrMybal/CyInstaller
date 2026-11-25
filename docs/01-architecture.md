@@ -132,8 +132,8 @@ CyInstaller/
 │  └─ prerequisites.json       catalogue des prérequis courants
 ├─ schema/
 │  ├─ cyinstaller.schema.json  schéma JSON du manifeste
-│  ├─ update.schema.json      (prévu)
-│  └─ options.schema.json     (prévu)
+│  ├─ update.schema.json       schéma de update.json (04)
+│  └─ options.schema.json      schéma du fichier de réponses (03 §options)
 ├─ templates/                  modèles pour les repos d'apps (manifeste, workflow, CHANGELOG)
 ├─ .github/workflows/          build de CyInstaller + workflow réutilisable pour les apps
 ├─ tests/

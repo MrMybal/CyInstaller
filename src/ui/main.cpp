@@ -148,6 +148,7 @@ int main(int argc, char** cargv)
     bool        resume_rollback = false;
     app.add_option("--resume-update", resume_update);     // internal: the update window, elevated, installs this version
     app.add_flag("--resume-rollback", resume_rollback);   // internal: the startup window, elevated, goes back
+    app.add_flag("--after-restart", cfg.after_restart);   // internal: started again at sign-in after a restart
 
     auto* install = app.add_subcommand("install");
     install->add_option("--manifest", cfg.manifest_file);
@@ -196,6 +197,7 @@ int main(int argc, char** cargv)
     cfg.resume_install  = resume_install.empty() ? fs::path() : path_from_utf8(resume_install);
     cfg.resume_update   = resume_update;
     cfg.resume_rollback = resume_rollback;
+    cfg.launch_args     = launch_arguments();
 
     fs::path setup_dir;   // extracted setup files, deleted at the end
     int      code = 0;
@@ -297,6 +299,11 @@ int main(int argc, char** cargv)
                     r.engine_dir               = cfg.engine_dir;
                     r.install_prereqs          = install_prereqs;
                     r.install_optional_prereqs = install_optional;
+                    if (!cfg.after_restart)
+                        r.resume_after_restart = [args = cfg.launch_args]() -> std::optional<std::pair<fs::path, std::wstring>> {
+                            if (!restartable_executable()) return std::nullopt;
+                            return std::pair{current_executable(), args + (args.empty() ? L"" : L" ") + L"--after-restart"};
+                        };
                     TeeEventSink                   tee;
                     std::unique_ptr<FileEventSink> file;
                     if (!log_file.empty()) {

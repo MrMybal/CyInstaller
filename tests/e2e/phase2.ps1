@@ -219,8 +219,19 @@ Check (-not (Test-Path $deskLink)) "desktop shortcut removed"
 Check ((Get-Receipt).options.theme -eq 'light') "new option value saved"
 Check ((Get-Content $marker) -contains 'modify;2.0.0;silent;options-file=yes') "post_modify hook ran"
 
-$r = Invoke-Cli @('--json', 'modify', '--app', $appId, '--components', 'core,plugins', '--payload', $payload)
-Check ($r.Code -eq 0) "modify components succeeds (code $($r.Code))"
+# The components of an answer file (written by --show) are used when --components is not given.
+$current = Join-Path $WorkDir 'current.json'
+$r = Invoke-Cli @('--json', 'options', '--app', $appId, '--show', '--out', $current)
+$doc = Get-Content $current -Raw | ConvertFrom-Json
+$doc.components = @('core', 'plugins')
+$doc | Add-Member -NotePropertyName 'componets' -NotePropertyValue @('core')
+$doc | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 $current
+$r = Invoke-Cli @('--json', 'modify', '--app', $appId, '--options', $current, '--payload', $payload)
+Check ($r.Code -eq 2) "an answer file with an unknown key is refused (code $($r.Code))"
+$doc.PSObject.Properties.Remove('componets')
+$doc | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 $current
+$r = Invoke-Cli @('--json', 'modify', '--app', $appId, '--options', $current, '--payload', $payload)
+Check ($r.Code -eq 0) "modify components from an answer file succeeds (code $($r.Code))"
 Check (Test-Path (Join-Path $installDir 'plugins\extra.dll')) "component added"
 Check (-not (Test-Path (Join-Path $installDir 'examples'))) "component removed"
 Check ((((Get-Receipt).components) -join ',') -eq 'core,plugins') "receipt has the new components"

@@ -10,7 +10,9 @@ the schema and the engine cannot drift apart silently.
 import argparse
 import copy
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,6 +44,59 @@ def json_blocks(markdown_file):
         if isinstance(doc, dict) and "app" in doc and "schema_version" in doc:
             out.append(doc)
     return out
+
+
+FAKE_GH = r"""
+function gh {
+  $global:LASTEXITCODE = 0
+  if ($args[0] -eq 'release' -and $args[1] -eq 'list') { return @($env:FAKE_TAGS -split ',' | Where-Object { $_ }) }
+  if ($args[0] -eq 'release' -and $args[1] -eq 'download') { Add-Content $env:FAKE_LOG "download $($args[2])"; return }
+  throw "unexpected gh $args"
+}
+"""
+
+
+def read_text_any(path):
+    """Text written by PowerShell: UTF-16 for `>>` in Windows PowerShell 5.1, UTF-8 in PowerShell 7."""
+    data = path.read_bytes()
+    return data.decode("utf-16") if data[:2] in (b"\xff\xfe", b"\xfe\xff") else data.decode("utf-8-sig")
+
+
+def check_previous_release(package):
+    """Runs the step of package.yml that picks the previous release, with a fake `gh`, on version histories."""
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    if not shell:
+        print("  skip package.yml previous release: no PowerShell")
+        return
+    print("package.yml previous release")
+    step = next(s for s in package["jobs"]["package"]["steps"] if s.get("id") == "previous")
+    cases = [  # tags already published (any order), new version -> previous tag downloaded, marked Latest
+        ("", "1.0.0", None, "true"),
+        ("v1.0.0,v1.1.0", "1.2.0", "v1.1.0", "true"),
+        ("v1.2.4,v1.3.0,v1.2.3", "1.2.5", "v1.2.4", "false"),
+        ("v1.3.0,v1.2.4", "1.3.1", "v1.3.0", "true"),
+        ("v1.2.0,v1.3.0-beta.2,v1.3.0-beta.10", "1.3.0", "v1.3.0-beta.10", "true"),
+        ("v1.2.0,v1.3.0-beta.1", "1.2.1", "v1.2.0", "true"),
+        ("v1.2.0,v1.3.0", "1.3.0-beta.1", "v1.2.0", "false"),
+        ("v1.2.0,nightly,v1.10.0", "1.9.0", "v1.2.0", "false"),
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        for tags, version, expected_prev, expected_latest in cases:
+            work, out, log = Path(tmp) / "work", Path(tmp) / "out.txt", Path(tmp) / "log.txt"
+            for f in (out, log):
+                f.write_text("", encoding="utf-8")
+            script = step["run"].replace("${{ github.repository }}", "owner/app").replace(
+                "${{ steps.version.outputs.version }}", version)
+            ps1 = Path(tmp) / "step.ps1"
+            ps1.write_text(FAKE_GH + script, encoding="utf-8-sig")
+            env = dict(os.environ, FAKE_TAGS=tags, FAKE_LOG=str(log), GITHUB_OUTPUT=str(out), WORK=str(work))
+            r = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(ps1)], env=env, capture_output=True,
+                               text=True)
+            downloads = [line.split()[1] for line in read_text_any(log).splitlines() if line.strip()]
+            latest = dict(line.split("=", 1) for line in read_text_any(out).splitlines() if "=" in line).get("latest")
+            ok = r.returncode == 0 and downloads == ([expected_prev] if expected_prev else []) and latest == expected_latest
+            check(ok, f"[{tags}] then {version}: previous {expected_prev or 'none'}, latest={expected_latest}"
+                  + ("" if ok else f"\n         got previous {downloads}, latest={latest}, code {r.returncode} {r.stderr.strip()[:300]}"))
 
 
 def main():
@@ -78,6 +133,7 @@ def main():
     for key, spec in call["inputs"].items():
         if spec.get("required"):
             check(key in used["with"], f"the template passes the required input {key}")
+    check_previous_release(package)
 
     print("schema")
     schema = json.loads((ROOT / "schema/cyinstaller.schema.json").read_text(encoding="utf-8"))
@@ -132,8 +188,70 @@ def main():
         mutate(doc)
         check(bool(errors(doc)), f"rejected: {name}")
 
+    print("update.json schema")
+    update_schema = json.loads((ROOT / "schema/update.schema.json").read_text(encoding="utf-8"))
+    jsonschema.Draft202012Validator.check_schema(update_schema)
+    update_validator = jsonschema.Draft202012Validator(update_schema, format_checker=jsonschema.FormatChecker())
+    example = json.loads(re.findall(r"```json\n(.*?)```", (ROOT / "docs/04-update-manifest.md").read_text(encoding="utf-8"), re.S)[0])
+    example["manifest"]["sha256"] = "0" * 64   # the documentation shortens the hashes
+    for asset in example["assets"]["win-x64"].values():
+        asset["sha256"] = "0" * 64
+    updates = {"docs/04 example": example}
+    for f in sorted({*ROOT.glob("build/tests/**/update.json"), *ROOT.glob("build-*/tests/**/update.json")}):
+        updates[f.relative_to(ROOT).as_posix()] = json.loads(f.read_text(encoding="utf-8-sig"))
+    check(len(updates) > 1 or not (ROOT / "build/tests").exists(), f"update.json files written by the engine ({len(updates) - 1})")
+    for name, doc in updates.items():
+        errs = list(update_validator.iter_errors(doc))
+        check(not errs, f"accepted: {name}" + "".join(f"\n         {list(e.path)}: {e.message}" for e in errs[:3]))
+    update_mistakes = {
+        "uppercase sha256": lambda d: d["manifest"].update(sha256="A" * 64),
+        "file with a folder": lambda d: d["assets"]["win-x64"]["payload"].update(file="dir/App.zip"),
+        "payload without installed_size": lambda d: d["assets"]["win-x64"]["payload"].pop("installed_size"),
+        "unknown severity": lambda d: d.update(severity="urgent"),
+        "invalid version": lambda d: d.update(version="1.4"),
+        "unknown platform": lambda d: d["assets"].update({"win-ppc": d["assets"]["win-x64"]}),
+        "no assets": lambda d: d.update(assets={}),
+        "unknown key": lambda d: d.update(signature="x"),
+    }
+    for name, mutate in update_mistakes.items():
+        doc = copy.deepcopy(example)
+        mutate(doc)
+        check(bool(list(update_validator.iter_errors(doc))), f"rejected: {name}")
+
+    print("answer file schema")
+    options_schema = json.loads((ROOT / "schema/options.schema.json").read_text(encoding="utf-8"))
+    jsonschema.Draft202012Validator.check_schema(options_schema)
+    options_validator = jsonschema.Draft202012Validator(options_schema)
+    manifest_doc = (ROOT / "docs/03-manifest.md").read_text(encoding="utf-8")
+    answer = next(json.loads(b) for b in re.findall(r"```json\n(.*?)```", manifest_doc, re.S)
+                  if b.lstrip().startswith('{\n  "schema_version": 1,\n  "app_id"'))
+    answers = {"docs/03 answer file": answer}
+    for name, doc in answers.items():
+        errs = list(options_validator.iter_errors(doc))
+        check(not errs, f"accepted: {name}" + "".join(f"\n         {list(e.path)}: {e.message}" for e in errs[:3]))
+    answer_mistakes = {
+        "unknown key": lambda d: d.update(componets=["core"]),
+        "object value": lambda d: d["options"].update(theme={"value": "dark"}),
+        "components not a list": lambda d: d.update(components="core"),
+        "no options": lambda d: d.pop("options"),
+    }
+    for name, mutate in answer_mistakes.items():
+        doc = copy.deepcopy(answer)
+        mutate(doc)
+        check(bool(list(options_validator.iter_errors(doc))), f"rejected: {name}")
+
     if args.engine:
         print("engine agrees")
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, doc in valid.items():
+                f = Path(tmp) / "cyinstaller.json"
+                f.write_text(json.dumps(doc), encoding="utf-8")
+                r = subprocess.run([str(Path(args.engine).resolve()), "--json", "options", "--manifest", str(f), "--export-defaults"],
+                                   capture_output=True, text=True)
+                result = next((json.loads(line) for line in r.stdout.splitlines() if '"type":"result"' in line), {})
+                errs = list(options_validator.iter_errors(result.get("document", {})))
+                check(r.returncode == 0 and not errs, f"options --export-defaults matches the answer file schema: {name}"
+                      + "".join(f"\n         {list(e.path)}: {e.message}" for e in errs[:3]))
         with tempfile.TemporaryDirectory() as tmp:
             for name, doc in valid.items():
                 f = Path(tmp) / "cyinstaller.json"

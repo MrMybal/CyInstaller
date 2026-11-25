@@ -134,10 +134,45 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: update.json of the previous release
+        id: previous
         shell: pwsh
         run: |
-          $tag = gh release list --repo '${{ github.repository }}' --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName'
-          if ($tag -and $tag -ne '${{ steps.version.outputs.tag }}') {
+          # The previous release is the highest version below this one (SemVer), not the newest by date: a fix
+          # for an older branch (1.2.5 published after 1.3.0) follows 1.2.4. Such a fix must not become the
+          # "Latest" release either, or the stable channel of 1.3.0 installations would point at it.
+          function Compare-SemVer([string]$a, [string]$b) {
+            $pa = ($a -replace '^v', '' -replace '\+.*$', '') -split '-', 2
+            $pb = ($b -replace '^v', '' -replace '\+.*$', '') -split '-', 2
+            $na = [long[]]($pa[0] -split '\.'); $nb = [long[]]($pb[0] -split '\.')
+            for ($i = 0; $i -lt 3; $i++) { if ($na[$i] -ne $nb[$i]) { return [Math]::Sign($na[$i] - $nb[$i]) } }
+            $ra = if ($pa.Count -gt 1) { $pa[1] } else { '' }
+            $rb = if ($pb.Count -gt 1) { $pb[1] } else { '' }
+            if ($ra -ceq $rb) { return 0 }
+            if (-not $ra) { return 1 }
+            if (-not $rb) { return -1 }
+            $ia = $ra -split '\.'; $ib = $rb -split '\.'
+            for ($i = 0; $i -lt [Math]::Min($ia.Count, $ib.Count); $i++) {
+              $x = $ia[$i]; $y = $ib[$i]
+              $xn = $x -match '^\d+$'; $yn = $y -match '^\d+$'
+              if ($xn -and $yn) { if ([long]$x -ne [long]$y) { return [Math]::Sign([long]$x - [long]$y) } }
+              elseif ($xn) { return -1 }
+              elseif ($yn) { return 1 }
+              elseif ($x -cne $y) { return [Math]::Sign([string]::CompareOrdinal($x, $y)) }
+            }
+            return [Math]::Sign($ia.Count - $ib.Count)
+          }
+          $current = '${{ steps.version.outputs.version }}'
+          $tags = @(gh release list --repo '${{ github.repository }}' --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' |
+                    Where-Object { $_ -match '^v\d+\.\d+\.\d+([-+].*)?$' })
+          $tag = $null; $newest = $null
+          foreach ($t in $tags) {
+            if ((Compare-SemVer $t $current) -lt 0 -and (-not $tag -or (Compare-SemVer $t $tag) -gt 0)) { $tag = $t }
+            if ($t -notmatch '^v[^-+]+-' -and (-not $newest -or (Compare-SemVer $t $newest) -gt 0)) { $newest = $t }
+          }
+          $latest = if ($current -match '-' -or ($newest -and (Compare-SemVer $newest $current) -gt 0)) { 'false' } else { 'true' }
+          "latest=$latest" >> $env:GITHUB_OUTPUT
+          if ($latest -eq 'false' -and $current -notmatch '-') { Write-Host "$newest is newer: this release will not be marked Latest" }
+          if ($tag) {
             gh release download $tag --repo '${{ github.repository }}' --dir "$env:WORK/previous" --pattern 'update.json' --pattern 'update.json.sig'
             if ($LASTEXITCODE -ne 0) { Write-Host "::warning::the release $tag has no update.json" }
             else { Write-Host "previous release: $tag" }
@@ -201,6 +236,7 @@ jobs:
           $flags = @()
           if ($version -match '-') { $flags += '--prerelease' }
           if ('${{ inputs.draft }}' -eq 'true') { $flags += '--draft' }
+          if ('${{ steps.previous.outputs.latest }}' -eq 'false' -and $version -notmatch '-') { $flags += '--latest=false' }
           $files = (Get-ChildItem "$env:WORK/release" -File).FullName
           gh release create '${{ steps.version.outputs.tag }}' @files --repo '${{ github.repository }}' `
             --title "$($m.app.name) $version" --notes-file "$env:WORK/notes.md" --verify-tag @flags

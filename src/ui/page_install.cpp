@@ -124,6 +124,7 @@ void App::resume_install(const fs::path& answers)
     components_       = a.value("components", components_);
     install_optional_ = a.value("install_optional", true);
     launch_after_     = a.value("launch_after", true);
+    cfg_.after_restart = cfg_.after_restart || a.value("after_restart", false);
     license_accepted_ = true;   // accepted in the first window
     start(Action::Install);
 }
@@ -505,6 +506,24 @@ void App::page_finish()
     }
 }
 
+std::wstring launch_arguments()
+{
+    std::wstring a = current_arguments();
+    for (const wchar_t* internal : {L"--resume-install", L"--after-restart"}) {
+        const size_t at = a.find(internal);
+        if (at != std::wstring::npos && (at == 0 || a[at - 1] == L' ')) a.resize(at);
+    }
+    while (!a.empty() && a.back() == L' ') a.pop_back();
+    return a;
+}
+
+bool restartable_executable()
+{
+    const fs::path  exe = current_executable();
+    std::error_code ec;
+    return !exe.empty() && !path_is_within(normalize_path(exe), normalize_path(fs::temp_directory_path(ec)));
+}
+
 json App::run_install_task(OperationContext& ctx)
 {
     InstallRequest r;
@@ -525,6 +544,20 @@ json App::run_install_task(OperationContext& ctx)
     r.install_prereqs          = true;   // the Prerequisites page showed them; Next is the consent
     r.install_optional_prereqs = install_optional_;
     r.prereqs_decided          = true;
+    // After a restart the wizard is not shown again: this program starts at the next sign-in with the
+    // answers given here and goes straight to the installation (like the elevated copy, --resume-install).
+    if (!cfg_.after_restart) {
+        const json answers = {{"scope", to_string(scope_)}, {"dir", dir_}, {"options", options_.values}, {"components", components_},
+                              {"install_optional", install_optional_}, {"launch_after", launch_after_}, {"after_restart", true}};
+        r.resume_after_restart = [answers, scope = scope_, id = manifest_->app.id,
+                                  args = cfg_.launch_args]() -> std::optional<std::pair<fs::path, std::wstring>> {
+            if (!restartable_executable()) return std::nullopt;
+            const fs::path file = state_root(scope) / L"resume" / widen(id) / L"answers.json";
+            write_json_atomic(file, answers);
+            return std::pair{current_executable(),
+                             args + (args.empty() ? L"" : L" ") + L"--resume-install " + quote_argument(file.wstring())};
+        };
+    }
     return run_install(r, ctx);
 }
 

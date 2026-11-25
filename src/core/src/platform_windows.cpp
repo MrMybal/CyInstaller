@@ -1,5 +1,7 @@
 #include "cyi/platform.hpp"
 
+#include "cyi/error.hpp"
+#include "cyi/fs_util.hpp"
 #include "cyi/text.hpp"
 #include "win_util.hpp"
 
@@ -10,6 +12,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cwctype>
 
 namespace cyi {
 namespace {
@@ -547,5 +550,49 @@ std::optional<InvokingUser> invoking_user() { return std::nullopt; }
 void                        give_back_to_user(const fs::path&) {}
 void                        give_back_user_folders() {}
 void                        prepare_process() {}
+
+// --- Once at the next sign-in -------------------------------------------------------------------------
+
+namespace {
+
+RegistryLocation run_once_key(Scope scope) { return registry_location(scope, "Software/Microsoft/Windows/CurrentVersion/RunOnce"); }
+
+// Where a command too long for RunOnce is kept.
+fs::path run_once_script(Scope scope, const std::string& name)
+{
+    std::wstring id;
+    for (wchar_t c : widen(name)) id += iswalnum(c) || c == L'.' || c == L'-' ? c : L'-';
+    return known_folders(scope).cyi_state / L"resume" / (id + L".cmd");
+}
+
+} // namespace
+
+void run_once_at_next_login(Scope scope, const std::string& name, const fs::path& exe, const std::wstring& args)
+{
+    std::wstring command = quote_argument(exe.wstring()) + (args.empty() ? L"" : L" " + args);
+    // Windows ignores RunOnce commands longer than 259 characters (full paths add up quickly): a script
+    // starts the command, then deletes itself.
+    const fs::path script = run_once_script(scope, name);
+    std::error_code ec;
+    fs::remove(script, ec);
+    if (command.size() > 259) {
+        std::wstring escaped;   // % is special in a .cmd file
+        for (wchar_t c : command) escaped += c == L'%' ? std::wstring(L"%%") : std::wstring(1, c);
+        write_text_atomic(script, "@echo off\r\nchcp 65001 >nul\r\nstart \"\" " + narrow(escaped) + "\r\n(goto) 2>nul & del \"%~f0\"\r\n");
+        command = quote_argument((system_directory() / L"cmd.exe").wstring()) + L" /d /c " + quote_argument(script.wstring());
+        if (command.size() > 259)
+            throw Error(ExitCode::InvalidArgs, "the command to run after the restart is longer than 259 characters");
+    }
+    registry_set_string(run_once_key(scope), name, narrow(command));
+}
+
+void cancel_run_once(Scope scope, const std::string& name)
+{
+    if (registry_value_exists(run_once_key(scope), name)) registry_delete_value(run_once_key(scope), name);
+    std::error_code ec;
+    fs::remove(run_once_script(scope, name), ec);
+}
+
+bool run_once_registered(Scope scope, const std::string& name) { return registry_value_exists(run_once_key(scope), name); }
 
 } // namespace cyi

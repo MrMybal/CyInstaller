@@ -359,10 +359,13 @@ Pour l'appelant (app, CyHub, script), c'est transparent : il lance `_cyinstall\c
 - Le moteur n'exige pas l'élévation au lancement (pas de `requireAdministrator`) : il la demande **seulement quand une
   opération en a besoin** (installation, réparation, modification, mise à jour, retour arrière ou désinstallation d'une
   installation `machine`), avec une seule fenêtre UAC :
-  - **console** : la commande est relancée élevée, cachée, avec `--elevated-child --non-interactive --event-file <f>` ;
-    ses événements JSON sont réaffichés par la copie de départ (texte ou `--json`), qui rend son code de retour.
-    `--no-elevate` désactive ce comportement (code `9`). Les questions ne peuvent pas être posées dans la copie
-    élevée : passer `--yes` si une confirmation est nécessaire ;
+  - **console** : la commande est relancée élevée, cachée, avec `--elevated-child --event-file <f>` ; ses événements
+    JSON sont réaffichés au fur et à mesure par la copie de départ (texte ou `--json`), qui rend son code de retour.
+    `--no-elevate` désactive ce comportement (code `9`). Depuis une console interactive, les questions de la copie
+    élevée (options, composants, confirmations) sont posées par la console de départ : la copie reçoit
+    `--prompt-dir <d>`, écrit chaque question dans `d/question-<n>.json` et attend `d/answer-<n>.json` ; elle
+    s'arrête (annulée) si la console de départ disparaît. Sans console interactive, elle reçoit `--non-interactive`
+    (passer `--yes` si une confirmation est nécessaire) ;
   - **interface** : l'assistant d'installation garde les réponses de l'utilisateur ; au clic sur *Installer*, il se
     relance élevé avec `--resume-install <réponses.json>` et la nouvelle fenêtre passe directement à la progression.
     La maintenance se relance élevée dès l'ouverture (toutes ses actions en ont besoin). La fenêtre de mise à jour et

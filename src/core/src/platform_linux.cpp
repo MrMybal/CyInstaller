@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -201,10 +202,19 @@ pid_t spawn(const fs::path& exe, const std::wstring& args, const fs::path& worki
     return pid;
 }
 
-int wait_exit_code(pid_t pid)
+int wait_exit_code(pid_t pid, const std::function<void()>& while_waiting = {})
 {
     int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    if (while_waiting) {
+        for (;;) {
+            const pid_t r = ::waitpid(pid, &status, WNOHANG);
+            if (r == pid || (r < 0 && errno != EINTR)) break;
+            while_waiting();
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    } else {
+        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        }
     }
     if (WIFEXITED(status)) return WEXITSTATUS(status);
     if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
@@ -1126,7 +1136,8 @@ RunResult run_captured(const fs::path& exe, const std::wstring& args, const RunO
 namespace {
 
 // pkexec: 126 = authorization refused or dialog dismissed, 127 = not authorized / not found.
-int run_pkexec(const fs::path& exe, const std::wstring& args, const fs::path& working_dir, bool wait)
+int run_pkexec(const fs::path& exe, const std::wstring& args, const fs::path& working_dir, bool wait,
+               const std::function<void()>& while_waiting = {})
 {
     const fs::path pkexec = find_in_path("pkexec");
     if (pkexec.empty()) throw Error(ExitCode::ElevationDenied, "pkexec is not available: run the command with sudo");
@@ -1150,7 +1161,7 @@ int run_pkexec(const fs::path& exe, const std::wstring& args, const fs::path& wo
         launch_detached(pkexec, pk_args, "/");
         return 0;
     }
-    const int code = run_and_wait(pkexec, pk_args, "/");
+    const int code = wait_exit_code(spawn(pkexec, pk_args, "/", {}, -1, false), while_waiting);
     if (code == 126 || code == 127) throw Error(ExitCode::ElevationDenied, "administrator rights were refused");
     return code;
 }
@@ -1178,13 +1189,14 @@ bool has_admin_rights_for_machine()
     return !sandbox_flag("CYI_TEST_REQUIRE_ELEVATION") || sandbox_flag("CYI_TEST_ELEVATED");
 }
 
-int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path& working_dir, bool wait, bool hidden)
+int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path& working_dir, bool wait, bool hidden,
+                   const std::function<void()>& while_waiting)
 {
     if (sandbox_flag("CYI_TEST_NO_ELEVATION")) {   // tests: no prompt, the child believes it is elevated
         const pid_t pid = spawn(exe, args, working_dir, {{L"CYI_TEST_ELEVATED", L"1"}}, -1, !wait);
-        return wait ? wait_exit_code(pid) : 0;
+        return wait ? wait_exit_code(pid, while_waiting) : 0;
     }
-    return run_pkexec(exe, args, working_dir, wait);
+    return run_pkexec(exe, args, working_dir, wait, while_waiting);
 }
 
 void launch_detached(const fs::path& exe, const std::wstring& args, const fs::path& working_dir)
@@ -1226,6 +1238,53 @@ void launch_as_desktop_user(const fs::path& exe, const std::wstring& args, const
     launch_detached(runuser, L"-u " + quote_argument(widen(pw->pw_name)) + L" -- " + quote_argument(exe.wstring()) +
                                  (args.empty() ? L"" : L" " + args),
                     working_dir);
+}
+
+// --- Once at the next sign-in -------------------------------------------------------------------------
+
+namespace {
+
+struct RunOnceFiles {
+    fs::path desktop, script;
+};
+
+RunOnceFiles run_once_files(Scope scope, const std::string& name)
+{
+    std::string id;
+    for (char c : name) id += std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '-' ? c : '-';
+    const KnownFolders k = known_folders(scope);
+    return {k.startup / ("cyinstaller-resume-" + id + ".desktop"), k.cyi_state / "resume" / (id + ".sh")};
+}
+
+} // namespace
+
+// An autostart entry runs a small script that deletes the entry and itself, then starts the program.
+void run_once_at_next_login(Scope scope, const std::string& name, const fs::path& exe, const std::wstring& args)
+{
+    const RunOnceFiles f = run_once_files(scope, name);
+    std::string        command = "exec " + shell_quote(exe.string());
+    for (const auto& a : split_arguments(args)) command += " " + shell_quote(a);
+    write_text_atomic(f.script, "#!/bin/sh\nrm -f " + shell_quote(f.desktop.string()) + " \"$0\"\n" + command + "\n");
+    std::string exec;   // desktop entry Exec: inside double quotes, " ` $ and \ are escaped
+    for (char c : f.script.string()) exec += (c == '"' || c == '`' || c == '$' || c == '\\') ? std::string("\\") + c : std::string(1, c);
+    write_text_atomic(f.desktop, "[Desktop Entry]\nType=Application\nName=" + name + "\nExec=/bin/sh \"" + exec +
+                                     "\"\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n");
+    give_back_to_user(f.script);
+    give_back_to_user(f.desktop);
+}
+
+void cancel_run_once(Scope scope, const std::string& name)
+{
+    const RunOnceFiles f = run_once_files(scope, name);
+    std::error_code    ec;
+    fs::remove(f.desktop, ec);
+    fs::remove(f.script, ec);
+}
+
+bool run_once_registered(Scope scope, const std::string& name)
+{
+    std::error_code ec;
+    return fs::exists(run_once_files(scope, name).desktop, ec);
 }
 
 // --- Environment and scripts ----------------------------------------------------------------------

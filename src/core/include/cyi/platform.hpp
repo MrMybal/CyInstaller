@@ -202,8 +202,9 @@ bool has_admin_rights_for_machine();
 // Starts a program elevated (one UAC prompt) with a visible or hidden window. `wait`: waits and
 // returns its exit code; otherwise returns 0 as soon as it started. Throws Error(ElevationDenied)
 // if the user refuses. In a sandbox with CYI_TEST_NO_ELEVATION=1, starts it normally instead,
-// with CYI_TEST_ELEVATED=1.
-int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path& working_dir, bool wait, bool hidden);
+// with CYI_TEST_ELEVATED=1. `while_waiting` (with `wait`) is called about every 50 ms until it ends.
+int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path& working_dir, bool wait, bool hidden,
+                   const std::function<void()>& while_waiting = {});
 
 // Linux, running as root for someone (pkexec, sudo): that person. Their folders stay "the user's"
 // folders ({documents}, the per-user state of machine-wide applications...), and what the engine
@@ -234,6 +235,14 @@ void launch_detached(const fs::path& exe, const std::wstring& args, const fs::pa
 // machine-wide installation), it runs with the rights of the desktop shell, never as administrator.
 // Otherwise the same as launch_detached.
 void launch_as_desktop_user(const fs::path& exe, const std::wstring& args, const fs::path& working_dir);
+
+// Starts a program once, at the next sign-in (an installation that goes on after a restart). One entry
+// per `name`: registering again replaces it. Windows: RunOnce of HKCU (user) or HKLM (machine), which
+// Windows deletes before running it; Linux: an autostart entry in ~/.config/autostart (user) or
+// /etc/xdg/autostart (machine) that deletes itself. Throws cyi::Error when the command cannot be kept.
+void run_once_at_next_login(Scope scope, const std::string& name, const fs::path& exe, const std::wstring& args);
+void cancel_run_once(Scope scope, const std::string& name);   // no entry is not an error
+bool run_once_registered(Scope scope, const std::string& name);
 
 // --- Desktop integration without a registry (Linux, freedesktop.org) --------------------------------
 // Windows keeps file associations, URL protocols and PATH in the registry (integration.cpp). On

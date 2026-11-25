@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MrMybal/CyInstaller/main/schema/update.schema.json",
+  "title": "CyInstaller update manifest (update.json)",
+  "description": "Written by `cyinstall release` for each release and signed (update.json.sig); never written by hand. Reference: docs/04-update-manifest.md. The engine stays the authority: it also checks the signature, the app id of the installation and the hashes of the files.",
+  "type": "object",
+  "required": ["schema_version", "app_id", "version", "manifest", "assets"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema_version": { "const": 1, "description": "Version of this format. An engine refuses a newer one (code PROTOCOL_TOO_OLD)." },
+    "app_id": {
+      "type": "string",
+      "description": "Must equal the id of the installed application, otherwise the file is rejected.",
+      "pattern": "^[a-z0-9][a-z0-9.-]{1,62}[a-z0-9]$"
+    },
+    "version": { "$ref": "#/$defs/semver", "description": "Published version." },
+    "channel": { "enum": ["stable", "beta"], "description": "beta for a SemVer prerelease." },
+    "released_at": { "type": "string", "format": "date-time", "description": "ISO 8601, UTC." },
+    "release_url": { "type": "string", "description": "Page of the release (\"See on GitHub\")." },
+    "severity": { "$ref": "#/$defs/severity", "description": "Importance of this version." },
+    "security": { "type": "boolean", "description": "true when the version fixes a vulnerability." },
+    "minimum_version": { "$ref": "#/$defs/semver", "description": "Installations strictly below it must update." },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_protocol": { "type": "integer", "minimum": 1, "description": "Oldest engine protocol able to apply this version." },
+        "version": { "type": "string", "description": "Version of the engine shipped with this release." }
+      }
+    },
+    "manifest": { "$ref": "#/$defs/asset", "description": "The cyinstaller.json of the version." },
+    "assets": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "Files by platform (win-x64, win-arm64, linux-x64, linux-arm64).",
+      "propertyNames": { "pattern": "^(win|linux|macos)-(x64|x86|arm64)$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["payload"],
+        "additionalProperties": false,
+        "properties": {
+          "payload": {
+            "allOf": [{ "$ref": "#/$defs/asset" }],
+            "required": ["installed_size"],
+            "description": "Application package (.zip); installed_size is the total of its files, for the disk space check."
+          },
+          "setup": { "$ref": "#/$defs/asset", "description": "Offline setup (.exe on Windows, .run on Linux)." },
+          "engine": { "$ref": "#/$defs/asset", "description": "Engine archive (cyinstall-<platform>.zip)." }
+        }
+      }
+    },
+    "changelog": {
+      "type": "array",
+      "description": "History of the last versions, newest first; notes in Markdown.",
+      "items": {
+        "type": "object",
+        "required": ["version"],
+        "additionalProperties": false,
+        "properties": {
+          "version": { "$ref": "#/$defs/semver" },
+          "date": { "type": "string" },
+          "severity": { "$ref": "#/$defs/severity" },
+          "security": { "type": "boolean" },
+          "minimum_version": { "$ref": "#/$defs/semver" },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "key_rotations": {
+      "type": "array",
+      "description": "Changes of the publisher key, oldest first; each one signed by the previous key (docs/09-security.md).",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "signature"],
+        "additionalProperties": false,
+        "properties": {
+          "from": { "$ref": "#/$defs/publicKey" },
+          "to": { "$ref": "#/$defs/publicKey" },
+          "signature": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+
+  "$defs": {
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "severity": { "enum": ["optional", "recommended", "critical"] },
+    "publicKey": { "type": "string", "pattern": "^ed25519:[A-Za-z0-9+/]{43}=$" },
+    "asset": {
+      "type": "object",
+      "required": ["file", "sha256", "size"],
+      "properties": {
+        "file": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]+$", "description": "File name in the release, without folder." },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Lowercase hexadecimal." },
+        "size": { "type": "integer", "minimum": 0, "description": "Bytes." },
+        "installed_size": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    }
+  }
+}

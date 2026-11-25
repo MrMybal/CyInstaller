@@ -4,6 +4,7 @@
 #include "cyi/manifest.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -35,7 +36,14 @@ struct InstallRequest {
     bool                                    install_prereqs          = false;   // --install-prereqs
     bool                                    install_optional_prereqs = false;
     bool prereqs_decided = false;   // interface: the prerequisite choice was made on a page, never ask   // --install-optional-prereqs
+    // When a prerequisite needs a restart before the installation can go on (reboot_before_continue): the
+    // program and arguments that continue it, started once at the next sign-in. Called only then; nothing
+    // returned (or no function) = the person runs the installation again by hand.
+    std::function<std::optional<std::pair<fs::path, std::wstring>>()> resume_after_restart;
 };
+
+// Name of the entry that continues the installation of `app_id` after a restart.
+std::string resume_entry_name(std::string_view app_id);
 
 struct UninstallRequest {
     std::string            app_id;

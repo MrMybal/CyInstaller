@@ -2,7 +2,8 @@
 
 `update.json` est **généré par le workflow CI** ([10](10-ci-pipeline.md)) à chaque release, puis signé
 (`update.json.sig`). C'est le seul fichier que le moteur lit pour savoir s'il existe une mise à jour.
-Il n'est jamais écrit à la main.
+Il n'est jamais écrit à la main. Schéma : `schema/update.schema.json` (`tools/check_schema.py` y confronte l'exemple
+ci-dessous et chaque `update.json` écrit par les tests).
 
 ## 1. Exemple
 

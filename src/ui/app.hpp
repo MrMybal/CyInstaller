@@ -38,6 +38,11 @@ enum class Page {
 
 enum class Action { None, Install, Modify, Repair, Uninstall, Upgrade, Update, Rollback };
 
+// The arguments of this run without the internal ones a resumed run gets (they always come last).
+std::wstring launch_arguments();
+// This program is still there after a restart: not a temporary copy (the files of a Linux .run setup).
+bool restartable_executable();
+
 // What the command line asked for.
 struct LaunchConfig {
     Mode mode = Mode::Install;
@@ -69,6 +74,11 @@ struct LaunchConfig {
     // Linux: the files of the .run setup live as long as this process (the setup deletes them when
     // it ends), so an elevated copy is waited for, this window hidden, instead of left running.
     bool                 wait_for_elevated = false;
+    // A prerequisite that needs a restart before the installation: this program starts again at the next
+    // sign-in with `launch_args` (the arguments of this run) and the answers. after_restart: this is that
+    // run, never a second one.
+    std::wstring         launch_args;
+    bool                 after_restart = false;
 
     std::string lang;
     fs::path    capture_dir;   // screenshots of every page, automatic navigation (tests)

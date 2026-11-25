@@ -234,7 +234,20 @@ bool has_admin_rights_for_machine()
     return !sandbox_env_flag(L"CYI_TEST_REQUIRE_ELEVATION") || sandbox_env_flag(L"CYI_TEST_ELEVATED");
 }
 
-int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path& working_dir, bool wait, bool hidden)
+namespace {
+
+int wait_process(HANDLE process, const std::function<void()>& while_waiting)
+{
+    while (WaitForSingleObject(process, while_waiting ? 50 : INFINITE) == WAIT_TIMEOUT) while_waiting();
+    DWORD code = 1;
+    GetExitCodeProcess(process, &code);
+    return static_cast<int>(code);
+}
+
+} // namespace
+
+int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path& working_dir, bool wait, bool hidden,
+                   const std::function<void()>& while_waiting)
 {
     if (sandbox_env_flag(L"CYI_TEST_NO_ELEVATION")) {   // tests: no UAC, the child believes it is elevated
         SetEnvironmentVariableW(L"CYI_TEST_ELEVATED", L"1");
@@ -249,10 +262,7 @@ int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path
         if (!ok) win::throw_error("cannot start " + path_to_utf8(exe), GetLastError());
         win::Handle thread(pi.hThread), process(pi.hProcess);
         if (!wait) return 0;
-        WaitForSingleObject(process.get(), INFINITE);
-        DWORD code = 1;
-        GetExitCodeProcess(process.get(), &code);
-        return static_cast<int>(code);
+        return wait_process(process.get(), while_waiting);
     }
     SHELLEXECUTEINFOW sei{sizeof(sei)};
     sei.fMask        = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
@@ -268,10 +278,7 @@ int start_elevated(const fs::path& exe, const std::wstring& args, const fs::path
     }
     win::Handle process(sei.hProcess);
     if (!wait || !process) return 0;
-    WaitForSingleObject(process.get(), INFINITE);
-    DWORD code = 1;
-    GetExitCodeProcess(process.get(), &code);
-    return static_cast<int>(code);
+    return wait_process(process.get(), while_waiting);
 }
 
 // --- Scripts --------------------------------------------------------------------------------------

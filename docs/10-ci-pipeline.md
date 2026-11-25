@@ -13,7 +13,7 @@ Repo de l'app  (.github/workflows/release.yml, sur un tag vX.Y.Z)
                        ├─ télécharge l'artefact de l'app
                        ├─ télécharge le moteur CyInstaller (version épinglée) et vérifie son SHA256SUMS
                        ├─ cyinstall manifest validate
-                       ├─ récupère update.json de la dernière release publiée (→ --previous)
+                       ├─ récupère update.json de la release juste en dessous (SemVer, → --previous)
                        ├─ (si certificat) prépare signtool ; (si sign_app_binaries) signe les .exe/.dll de l'app
                        ├─ cyinstall release   ← tout le reste, en une commande (07 §3)
                        │     contrôles, moteur signé + cyinstall-win-x64.zip, paquet (+ hooks dans _hooks/),
@@ -102,7 +102,11 @@ Tous faits par `cyinstall release` **avant** d'écrire le moindre fichier, sauf 
 - Le tag n'est pas un SemVer `vX.Y.Z` (workflow).
 - Manifeste invalide (`cyinstall manifest validate`).
 - Le CHANGELOG n'a pas de section pour la version.
-- La version n'est pas supérieure à celle de la dernière release publiée.
+- La version n'est pas supérieure à celle de la release précédente. La précédente est la plus haute version
+  **inférieure** à celle publiée (SemVer, pas la plus récente par date) : un correctif d'une ancienne branche
+  (1.2.5 après 1.3.0) suit 1.2.4. Il n'est alors pas marqué *Latest* (`--latest=false`), pour que le canal
+  stable des installations en 1.3.0 ne pointe pas sur lui. Vérifié par `tools/check_schema.py` (étape exécutée
+  avec un faux `gh` sur plusieurs historiques).
 - `app.id` différent de celui de la release précédente (l'id ne change jamais).
 - `signing.publisher_key` ne correspond pas à la clé privée fournie.
 - La plateforme n'est pas dans `platforms.windows.archs`.

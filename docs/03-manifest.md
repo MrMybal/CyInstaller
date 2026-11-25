@@ -364,8 +364,11 @@ L'ordre des pages et des options est celui du manifeste.
 }
 ```
 
-`cyinstall options --export-defaults` produit ce fichier rempli avec les valeurs par défaut.
-Une clé inconnue est une erreur (faute de frappe probable). Une clé absente prend sa valeur par défaut.
+`cyinstall options --export-defaults` produit ce fichier rempli avec les valeurs par défaut, `--show` celui d'une
+installation. Une option inconnue est une erreur (faute de frappe probable), une option absente prend sa valeur par
+défaut. Une clé de premier niveau inconnue est refusée aussi. `components`, s'il est présent, est la sélection de
+composants (`--components` sur la ligne de commande l'emporte). Schéma : `schema/options.schema.json`
+(`"$schema"` est accepté pour les éditeurs).
 
 ### Options standard
 

@@ -1,4 +1,4 @@
-# End-to-end test of the phase 7 features: startup confirmation (`startup` / `confirm`, rollback
+﻿# End-to-end test of the phase 7 features: startup confirmation (`startup` / `confirm`, rollback
 # window), downgrades (--allow-downgrade, older setup) and key rotation. Run in a sandbox
 # (CYI_SANDBOX), releases built by `cyinstall release` in a local folder (CYI_RELEASES_DIR).
 param(
@@ -214,6 +214,43 @@ $r = Invoke-Cli @('--json', 'install', '--repo', 'MrMybal/Steady', '--version', 
 Check ($r.Code -eq 0 -and $r.Result.status -eq 'ok' -and (Get-MachineReceipt).scope -eq 'machine') "install --scope machine starts an elevated copy (code $($r.Code))"
 Check ($r.Output -match 'asking for administrator rights' -and $r.Output -match '"type":"step"') "the events of the elevated copy are shown by the first one"
 Check (@(Get-ChildItem $env:TEMP -Directory -Filter 'cyinstall-elevated-*').Count -eq 0) "no event file left"
+
+# The questions of the elevated copy are asked by the console that started it (answers piped here).
+$askDir = Join-Path $WorkDir 'asked'
+New-Item -ItemType Directory -Force (Join-Path $askDir 'pkg\extras') | Out-Null
+Copy-Item $ClientApp (Join-Path $askDir 'pkg\Asked.exe')
+Set-Content (Join-Path $askDir 'pkg\extras\extra.txt') 'extra'
+$askZip = Join-Path $askDir 'Asked-1.0.0-win-x64.zip'
+Compress-Archive -Path (Join-Path $askDir 'pkg\*') -DestinationPath $askZip
+$askManifest = Join-Path $askDir 'cyinstaller.json'
+@'
+{
+  "schema_version": 1,
+  "app": { "id": "mrmybal.asked", "name": "Asked", "publisher": "CyberAlien" },
+  "source": { "github": "MrMybal/Asked" },
+  "platforms": { "windows": { "archs": ["x64", "arm64"], "main_executable": "Asked.exe" } },
+  "install": { "scopes": ["user", "machine"] },
+  "components": [
+    { "id": "core", "label": "Asked", "required": true, "files": ["**"] },
+    { "id": "extras", "label": "Extras", "files": ["extras/**"] }
+  ],
+  "options": [
+    { "id": "theme", "type": "choice", "label": "Theme", "default": "dark",
+      "choices": [ { "value": "dark", "label": "Dark" }, { "value": "light", "label": "Light" } ] }
+  ],
+  "signing": { "publisher_key": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }
+}
+'@ | Set-Content -Encoding utf8 $askManifest
+$askState = Join-Path $sandbox 'ProgramData\CyInstaller\apps\mrmybal.asked'
+$output = "light`ncore`n" | & $Cli install --manifest $askManifest --payload $askZip --version 1.0.0 --scope machine --interactive 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+$asked = if (Test-Path (Join-Path $askState 'receipt.json')) { Get-Content (Join-Path $askState 'receipt.json') -Raw | ConvertFrom-Json }
+Check ($code -eq 0 -and $asked.options.theme -eq 'light' -and (($asked.components) -join ',') -eq 'core') "the elevated copy got the answers typed in the first console (code $code)"
+Check (($output -join "`n") -match 'Theme \{' -and ($output -join "`n") -match 'Components to install') "the questions were shown by the first console"
+Check (-not (Test-Path (Join-Path $sandbox 'ProgramFiles\Asked\extras'))) "the component left out is not installed"
+$r = Invoke-Cli @('--json', 'uninstall', '--app', 'mrmybal.asked', '--yes')
+Check ($r.Code -eq 0 -and -not (Test-Path (Join-Path $askState 'receipt.json'))) "removed (code $($r.Code))"
+Check (@(Get-ChildItem $env:TEMP -Directory -Filter 'cyinstall-elevated-*').Count -eq 0) "no question folder left"
 
 # Without rights, checking and downloading only write to the user's profile (never to ProgramData).
 $userState   = Join-Path $sandbox "LocalAppData\CyInstaller\machine-apps\$appId"

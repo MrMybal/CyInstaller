@@ -7,6 +7,7 @@ set(CYI_CORE_PORTABLE
     src/variables.cpp
     src/conditions.cpp
     src/options.cpp
+    src/prompt_relay.cpp
     src/sha256.cpp
     src/archive.cpp
     src/fs_safety.cpp

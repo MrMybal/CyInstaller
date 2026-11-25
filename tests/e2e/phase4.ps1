@@ -1,4 +1,4 @@
-# End-to-end test of the phase 4 features (prerequisites), run in a sandbox (CYI_SANDBOX).
+﻿# End-to-end test of the phase 4 features (prerequisites), run in a sandbox (CYI_SANDBOX).
 # The test prerequisites are small .cmd installers that write a registry value; the "administrator"
 # one goes through the elevated plan, run without UAC thanks to CYI_TEST_NO_ELEVATION (sandbox only).
 param(
@@ -162,6 +162,55 @@ Write-Host "uninstall"
 $r = Invoke-Cli @('--json', 'uninstall', '--app', $appId, '--clean', '--yes')
 Check ($r.Code -eq 0) "clean uninstall (code $($r.Code))"
 Check ((Test-Path $toolKey) -and (Test-Path $adminKey)) "prerequisites are never uninstalled"
+
+# --- restart before the installation goes on ---------------------------------------------------
+Write-Host "restart before continuing"
+$rebootId  = 'mrmybal.reboot'
+$rebootKey = "$sbReg\HKCU\Software\CyiRebootTool"
+$runOnce   = "$sbReg\HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce"
+$entry     = "CyInstaller $rebootId"
+$rebootSetup = New-Installer 'reboot-setup.cmd' 'CyiRebootTool' '1.0' 0
+$def = Definition 'Reboot tool' 'CyiRebootTool' $rebootSetup $false (Sha $rebootSetup)
+$def.install.reboot_before_continue = $true
+$rebootManifest = Join-Path $WorkDir 'reboot.json'
+[ordered]@{
+    schema_version = 1
+    app = @{ id = $rebootId; name = 'Reboot App'; publisher = 'CyberAlien' }
+    source = @{ github = 'MrMybal/Reboot' }
+    platforms = @{ windows = @{ archs = @('x64', 'arm64'); main_executable = 'PreApp.exe' } }
+    prerequisites = @([ordered]@{ id = 'reboot-tool'; definition = $def })
+    signing = @{ publisher_key = 'ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' }
+} | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $rebootManifest
+$rebootDir = Join-Path $sandbox 'LocalAppData\Programs\Reboot App'
+$r = Invoke-Cli @('--json', 'install', '--manifest', $rebootManifest, '--payload', $payload, '--version', '1.0.0', '--install-prereqs')
+Check ($r.Code -eq 101 -and $r.Result.installed -eq $false -and -not (Test-Path $rebootDir)) "stops after the prerequisite that needs a restart (code $($r.Code))"
+Check ($r.Result.resumes_after_restart -eq $true -and $r.Result.message -like '*goes on by itself*') "says the installation goes on by itself after the restart"
+$command = (Get-ItemProperty $runOnce -ErrorAction SilentlyContinue).$entry
+# The paths of this test make the command longer than RunOnce accepts: a script that deletes itself.
+$script = Join-Path $sandbox 'LocalAppData\CyInstaller\resume\CyInstaller-mrmybal.reboot.cmd'
+Check ($command.Length -le 259 -and $command -like '*cmd.exe* /d /c *' -and (Test-Path $script)) "a long command goes through a script: $command"
+Check ((Get-Content $script -Raw) -like "*cyinstall.exe*--install-prereqs --after-restart*") "the script runs the same command, marked --after-restart"
+# The sign-in after the restart: Windows deletes the RunOnce value, then runs it.
+Remove-ItemProperty $runOnce -Name $entry
+cmd /d /s /c "$command" | Out-Null
+$receipt = Join-Path $sandbox "LocalAppData\CyInstaller\apps\$rebootId\receipt.json"
+for ($i = 0; $i -lt 120 -and -not (Test-Path $receipt); $i++) { Start-Sleep -Milliseconds 500 }   # started by `start`
+Start-Sleep -Seconds 1
+Check ((Test-Path (Join-Path $rebootDir 'PreApp.exe')) -and (Test-Path $receipt)) "the run at sign-in installs the application"
+Check (-not (Test-Path $script)) "the script deleted itself"
+$null = Invoke-Cli @('--json', 'uninstall', '--app', $rebootId, '--yes')
+
+# Still a restart to do after the resumed run (detection that never sees it): no endless loop.
+Remove-Item $rebootKey -Recurse
+$r = Invoke-Cli @('--json', 'install', '--manifest', $rebootManifest, '--payload', $payload, '--version', '1.0.0', '--install-prereqs', '--after-restart')
+Check ($r.Code -eq 101 -and $r.Result.resumes_after_restart -eq $false) "a resumed run that needs a restart again asks it by hand (code $($r.Code))"
+Check (-not ((Get-ItemProperty $runOnce -ErrorAction SilentlyContinue).PSObject.Properties.Name -contains $entry)) "... without a new RunOnce entry"
+# Installed by hand before the restart: the entry is withdrawn.
+Remove-Item $rebootKey -Recurse
+$r = Invoke-Cli @('--json', 'install', '--manifest', $rebootManifest, '--payload', $payload, '--version', '1.0.0', '--install-prereqs')
+$r = Invoke-Cli @('--json', 'install', '--manifest', $rebootManifest, '--payload', $payload, '--version', '1.0.0', '--install-prereqs')
+Check ($r.Code -eq 0 -and -not ((Get-ItemProperty $runOnce -ErrorAction SilentlyContinue).PSObject.Properties.Name -contains $entry)) "an installation done by hand withdraws the RunOnce entry (code $($r.Code))"
+$null = Invoke-Cli @('--json', 'uninstall', '--app', $rebootId, '--yes')
 
 # --- real catalog, read-only, outside the sandbox ----------------------------------------------
 Write-Host "catalog detection on this machine (read-only)"

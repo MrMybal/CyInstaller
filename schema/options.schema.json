@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MrMybal/CyInstaller/main/schema/options.schema.json",
+  "title": "CyInstaller answer file (options)",
+  "description": "Answers for `cyinstall install|modify --options <file>`, written by `cyinstall options --export-defaults` or `--show`. Reference: docs/03-manifest.md (answer file). The engine checks each value against the options of the manifest (type, choices, range); an option left out takes its default.",
+  "type": "object",
+  "required": ["options"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema_version": { "const": 1, "description": "Version of this format. Always 1 for now." },
+    "app_id": {
+      "type": "string",
+      "description": "The application these answers are for.",
+      "pattern": "^[a-z0-9][a-z0-9.-]{1,62}[a-z0-9]$"
+    },
+    "options": {
+      "type": "object",
+      "description": "Option values by id: true/false for bool, an integer for int, text for string, path and choice.",
+      "propertyNames": { "pattern": "^[a-z0-9_]{1,64}$" },
+      "additionalProperties": { "type": ["boolean", "integer", "string"] }
+    },
+    "components": {
+      "type": "array",
+      "description": "Components to install (ids of the manifest). Left out: the default selection. --components on the command line wins.",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    }
+  }
+}

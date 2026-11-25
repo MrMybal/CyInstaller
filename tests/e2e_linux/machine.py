@@ -17,9 +17,13 @@ import os
 import shutil
 import signal
 import subprocess
+import platform as _platform
 import sys
 import time
 from pathlib import Path
+
+# Release files are named after the platform of the machine (linux-x64, linux-arm64).
+PLAT = 'linux-arm64' if _platform.machine() in ('aarch64', 'arm64') else 'linux-x64'
 
 failures = 0
 APP = 'mrmybal.machinedemo'
@@ -152,7 +156,7 @@ def main():
 
     # --- install for all users: pkexec, then apt-get ---------------------------------------------
     print('install --scope machine (pkexec)')
-    code, r = run(cli, '--json', 'install', '--manifest', str(manifest), '--payload', str(v100 / 'MachineDemo-1.0.0-linux-x64.zip'),
+    code, r = run(cli, '--json', 'install', '--manifest', str(manifest), '--payload', str(v100 / f'MachineDemo-1.0.0-{PLAT}.zip'),
                   '--version', '1.0.0', '--scope', 'machine', '--install-prereqs', '--set', 'add_to_path=true')
     check(code == 0, f'installed through pkexec (code {code})')
     check(owned_by_root(OPT / 'bin/mdemo') and os.access(OPT / 'bin/mdemo', os.X_OK), '/opt/Machine Demo: owned by root, executable')
@@ -183,7 +187,7 @@ def main():
 
     # --- update from a newer setup .run ------------------------------------------------------------
     print('update from the 1.1.0 setup (pkexec)')
-    code, r = run(v110 / 'MachineDemo-1.1.0-linux-x64-setup.run', '--json', '--silent')
+    code, r = run(v110 / f'MachineDemo-1.1.0-{PLAT}-setup.run', '--json', '--silent')
     rec = receipt()
     check(code == 0 and rec and rec.get('version') == '1.1.0' and (OPT / 'readme.txt').read_text() == 'Machine Demo 1.1.0\n',
           f'the setup updates the installation for all users (code {code})')
@@ -205,7 +209,7 @@ def main():
             env.pop('XAUTHORITY', None)
             # The setup opens its window (a display is there), sees the installation for all users and
             # starts again through pkexec, its window hidden, until the elevated copy is done.
-            code, _ = run(v110 / 'MachineDemo-1.1.0-linux-x64-setup.run', '--lang', 'fr', '--capture-dir', str(shots),
+            code, _ = run(v110 / f'MachineDemo-1.1.0-{PLAT}-setup.run', '--lang', 'fr', '--capture-dir', str(shots),
                           '--choice', 'repair', timeout=600)
             check(code == 0 and (OPT / 'readme.txt').exists(), f'the elevated window of the setup repaired the installation (code {code})')
             pictures = sorted(p.name for p in shots.glob('*.png'))

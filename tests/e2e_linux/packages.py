@@ -11,9 +11,13 @@ import os
 import shutil
 import stat
 import subprocess
+import platform as _platform
 import sys
 import zipfile
 from pathlib import Path
+
+# Release files are named after the platform of the machine (linux-x64, linux-arm64).
+PLAT = 'linux-arm64' if _platform.machine() in ('aarch64', 'arm64') else 'linux-x64'
 
 failures = 0
 
@@ -134,7 +138,7 @@ def main():
                                 'source': {'type': 'system_package', 'packages': {'apt': 'demo-tool', 'dnf': 'demo-tool'}}}}
     manifest = manifest_with([{'id': 'gtk3'}, demo_tool])
 
-    payload = work / 'PkgApp-1.0.0-linux-x64.zip'
+    payload = work / f'PkgApp-1.0.0-{PLAT}.zip'
     with zipfile.ZipFile(payload, 'w') as z:
         info = zipfile.ZipInfo('pkg-app')
         info.create_system, info.external_attr = 3, (stat.S_IFREG | 0o755) << 16

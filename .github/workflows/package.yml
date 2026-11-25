@@ -82,7 +82,7 @@ on:
 jobs:
   package:
     # A Linux package is built on Linux: the engine shipped is the one that runs `cyinstall release`.
-    runs-on: ${{ startsWith(inputs.platform, 'linux-') && 'ubuntu-latest' || 'windows-latest' }}
+    runs-on: ${{ inputs.platform == 'linux-arm64' && 'ubuntu-24.04-arm' || startsWith(inputs.platform, 'linux-') && 'ubuntu-latest' || 'windows-latest' }}
     timeout-minutes: 30
     permissions:
       contents: write
@@ -124,7 +124,7 @@ jobs:
           $actual = (Get-FileHash "$env:WORK/engine-dl/cyinstall-$env:PLATFORM.zip" -Algorithm SHA256).Hash.ToLower()
           if (-not $expected -or $expected -ne $actual) { throw "checksum mismatch for the engine ($actual, expected $expected)" }
           Expand-Archive "$env:WORK/engine-dl/cyinstall-$env:PLATFORM.zip" "$env:WORK/engine"
-          if ($IsLinux) { chmod +x "$env:WORK/engine/cyinstall" }   # Expand-Archive drops the Unix permissions
+          if ($IsLinux) { chmod +x "$env:WORK/engine/cyinstall" "$env:WORK/engine/cyinstall-ui" }   # Expand-Archive drops the Unix permissions
           & $env:CYI "--version"
 
       - name: Validate the manifest

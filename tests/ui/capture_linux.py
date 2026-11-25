@@ -11,9 +11,13 @@ import os
 import shutil
 import struct
 import subprocess
+import platform as _platform
 import sys
 import zlib
 from pathlib import Path
+
+# Release files are named after the platform of the machine (linux-x64, linux-arm64).
+PLAT = 'linux-arm64' if _platform.machine() in ('aarch64', 'arm64') else 'linux-x64'
 
 failures = 0
 
@@ -150,7 +154,7 @@ def main():
 
     print('release')
     v100, code = release('1.0.0')
-    setup100 = v100 / 'DemoApp-1.0.0-linux-x64-setup.run'
+    setup100 = v100 / f'DemoApp-1.0.0-{PLAT}-setup.run'
     check(code == 0 and setup100.exists(), f'release 1.0.0 with its setup (code {code})')
 
     # --- install (every page) ------------------------------------------------------------------
@@ -186,12 +190,12 @@ def main():
 
     run(cli, '--json', 'rollback', '--app', app_id)
     check(version() == '1.0.0', 'rolled back to 1.0.0')
-    code = gui(v110 / 'DemoApp-1.1.0-linux-x64-setup.run', '--capture-dir', str(shots / '5-upgrade'), '--choice', 'upgrade')
+    code = gui(v110 / f'DemoApp-1.1.0-{PLAT}-setup.run', '--capture-dir', str(shots / '5-upgrade'), '--choice', 'upgrade')
     check(code == 0 and version() == '1.1.0', f'a newer setup updates without network (code {code})')
 
     # --- uninstall -----------------------------------------------------------------------------
     print('uninstall')
-    code = gui(v110 / 'DemoApp-1.1.0-linux-x64-setup.run', '--capture-dir', str(shots / '6-uninstall'), '--choice', 'clean')
+    code = gui(v110 / f'DemoApp-1.1.0-{PLAT}-setup.run', '--capture-dir', str(shots / '6-uninstall'), '--choice', 'clean')
     check(code == 0 and not install_dir.exists(), f'complete uninstallation from the setup (code {code})')
 
     print('silent setup')

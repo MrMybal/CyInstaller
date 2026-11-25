@@ -10,9 +10,13 @@ import json
 import os
 import shutil
 import subprocess
+import platform as _platform
 import sys
 import zipfile
 from pathlib import Path
+
+# Release files are named after the platform of the machine (linux-x64, linux-arm64).
+PLAT = 'linux-arm64' if _platform.machine() in ('aarch64', 'arm64') else 'linux-x64'
 
 failures = 0
 
@@ -88,23 +92,23 @@ def main():
     v100, (code, r, out) = release('1.0.0')
     check(code == 0, f'release 1.0.0 on Linux (code {code})')
     names = sorted(p.name for p in v100.iterdir())
-    expected = sorted(['ToolApp-1.0.0-linux-x64.zip', 'ToolApp-1.0.0-linux-x64-setup.run', 'ToolApp-linux-x64-websetup.run',
-                       'cyinstall-linux-x64.zip', 'cyinstaller.json', 'update.json', 'update.json.sig', 'SHA256SUMS.txt'])
+    expected = sorted([f'ToolApp-1.0.0-{PLAT}.zip', f'ToolApp-1.0.0-{PLAT}-setup.run', f'ToolApp-{PLAT}-websetup.run',
+                       f'cyinstall-{PLAT}.zip', 'cyinstaller.json', 'update.json', 'update.json.sig', 'SHA256SUMS.txt'])
     check(names == expected, 'every asset: ' + ', '.join(names))
-    with zipfile.ZipFile(v100 / 'ToolApp-1.0.0-linux-x64.zip') as z:
+    with zipfile.ZipFile(v100 / f'ToolApp-1.0.0-{PLAT}.zip') as z:
         modes = {i.filename: (i.external_attr >> 16) & 0o777 for i in z.infolist()}
         made_by = {i.filename: i.create_system for i in z.infolist()}
     check(modes.get('bin/tool') == 0o755 and modes.get('readme.txt') == 0o644 and made_by.get('bin/tool') == 3,
           f'the package keeps the Unix permissions {oct(modes.get("bin/tool", 0))}')
     check('_hooks/post-install.sh' in modes, 'hooks in _hooks/')
-    with zipfile.ZipFile(v100 / 'cyinstall-linux-x64.zip') as z:
+    with zipfile.ZipFile(v100 / f'cyinstall-{PLAT}.zip') as z:
         files = [i.filename for i in z.infolist()]
         ui_built = (cli.parent / 'cyinstall-ui').exists()
         check(files == (['cyinstall', 'cyinstall-ui'] if ui_built else ['cyinstall'])
               and all((i.external_attr >> 16) & 0o111 for i in z.infolist()),
               'engine archive: ' + ', '.join(files) + ', executable')
     u = json.loads((v100 / 'update.json').read_text())
-    check(u['assets']['linux-x64']['setup']['file'] == 'ToolApp-1.0.0-linux-x64-setup.run', 'update.json lists the Linux setup')
+    check(u['assets'][f'{PLAT}']['setup']['file'] == f'ToolApp-1.0.0-{PLAT}-setup.run', 'update.json lists the Linux setup')
     sums = dict(line.split('  ')[::-1] for line in (v100 / 'SHA256SUMS.txt').read_text().splitlines())
     check(all(hashlib.sha256((v100 / n).read_bytes()).hexdigest() == h for n, h in sums.items()), 'SHA256SUMS.txt matches')
     code, r, _ = run(cli, '--json', 'release', '--manifest', str(manifest), '--changelog', str(changelog), '--app-dir',
@@ -113,7 +117,7 @@ def main():
     check(code == 2, f'a Windows release is refused on Linux (code {code})')
 
     print('setup')
-    setup = v100 / 'ToolApp-1.0.0-linux-x64-setup.run'
+    setup = v100 / f'ToolApp-1.0.0-{PLAT}-setup.run'
     check(os.access(setup, os.X_OK), 'the setup is executable')
     code, r, out = run(setup, '--json', '--silent')
     check(code == 0 and json.loads(receipt.read_text())['version'] == '1.0.0', f'the setup installs silently (code {code})')
@@ -129,7 +133,7 @@ def main():
     print('newer setup')
     v110, (code, r, _) = release('1.1.0', '--previous', str(v100 / 'update.json'), '--no-websetup')
     check(code == 0, f'release 1.1.0 (code {code})')
-    code, r, _ = run(v110 / 'ToolApp-1.1.0-linux-x64-setup.run', '--json', '--silent')
+    code, r, _ = run(v110 / f'ToolApp-1.1.0-{PLAT}-setup.run', '--json', '--silent')
     check(code == 0 and json.loads(receipt.read_text())['version'] == '1.1.0' and (install_dir / 'readme.txt').read_text() == 'v1.1.0\n',
           f'the 1.1.0 setup updates the installation (code {code})')
     code, r, _ = run(setup, '--json', '--silent')
@@ -141,7 +145,7 @@ def main():
     check(code == 0 and not install_dir.exists(), f'uninstalled (code {code})')
 
     print('online setup')
-    code, r, _ = run(v100 / 'ToolApp-linux-x64-websetup.run', '--json', '--silent')
+    code, r, _ = run(v100 / f'ToolApp-{PLAT}-websetup.run', '--json', '--silent')
     check(code == 0 and json.loads(receipt.read_text())['version'] == '1.1.0', f'the online setup installs the latest release (code {code})')
     code, r, _ = run(engine, '--json', 'check')
     check(code == 0 and r.get('status') == 'up_to_date', f'the installed engine: up to date (code {code})')

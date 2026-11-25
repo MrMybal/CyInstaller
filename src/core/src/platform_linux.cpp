@@ -943,6 +943,35 @@ void notify_associations_changed()
 
 // --- Processes --------------------------------------------------------------------------------------
 
+namespace {
+
+// A program run by a user-mode emulator (qemu-user through binfmt_misc, FEX, box64: another architecture)
+// shows the emulator in /proc/<pid>/exe; the program itself is one of the files it maps.
+bool is_emulator(const fs::path& image)
+{
+    const std::string n = image.filename().string();
+    return n.rfind("qemu-", 0) == 0 || n == "FEXInterpreter" || n == "FEXLoader" || n == "box64" || n == "box86";
+}
+
+std::vector<fs::path> mapped_files(const std::string& pid)
+{
+    std::vector<fs::path> out;
+    std::ifstream         maps("/proc/" + pid + "/maps");
+    std::string           line;
+    while (std::getline(maps, line)) {
+        const size_t slash = line.find(" /");
+        if (slash == std::string::npos) continue;
+        std::string file = line.substr(slash + 1);
+        if (const auto deleted = file.rfind(" (deleted)"); deleted != std::string::npos && deleted + 10 == file.size())
+            file.resize(deleted);
+        fs::path p = file;
+        if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(std::move(p));
+    }
+    return out;
+}
+
+} // namespace
+
 std::vector<ProcessInfo> find_processes(const fs::path& dir, const std::vector<std::string>& extra_names, const fs::path& exclude_dir)
 {
     std::vector<ProcessInfo> out;
@@ -959,10 +988,18 @@ std::vector<ProcessInfo> find_processes(const fs::path& dir, const std::vector<s
         if (ec || image.empty()) continue;   // another user's process, or a kernel thread
         if (const auto deleted = image.rfind(" (deleted)"); deleted != std::string::npos && deleted + 10 == image.size())
             image.resize(deleted);   // replaced by an update while running
-        const fs::path p = image;
-        const bool in_dir   = !dir.empty() && path_is_within(p, dir) && (exclude_dir.empty() || !path_is_within(p, exclude_dir));
-        const bool by_name  = std::find(extra_names.begin(), extra_names.end(), p.filename().string()) != extra_names.end();
-        if (in_dir || by_name) out.push_back({static_cast<uint32_t>(pid), p});
+        const auto matches = [&](const fs::path& p) {
+            const bool in_dir  = !dir.empty() && path_is_within(p, dir) && (exclude_dir.empty() || !path_is_within(p, exclude_dir));
+            const bool by_name = std::find(extra_names.begin(), extra_names.end(), p.filename().string()) != extra_names.end();
+            return in_dir || by_name;
+        };
+        std::vector<fs::path> candidates{image};
+        if (is_emulator(image)) candidates = mapped_files(name);
+        for (const auto& p : candidates)
+            if (matches(p)) {
+                out.push_back({static_cast<uint32_t>(pid), p});
+                break;
+            }
     }
     ::closedir(proc);
     return out;

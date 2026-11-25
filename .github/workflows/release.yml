@@ -1,5 +1,5 @@
 # Publishes the engine on a tag vX.Y.Z: cyinstall-win-x64.zip (cyinstall.exe + cyinstall-ui.exe),
-# cyinstall-linux-x64.zip (cyinstall + cyinstall-ui), the JSON schema of the manifest, the C++ client header and
+# cyinstall-linux-x64.zip and cyinstall-linux-arm64.zip (cyinstall + cyinstall-ui), the JSON schema of the manifest, the C++ client header and
 # SHA256SUMS.txt. The applications' package.yml downloads the engine from these releases (version pinned).
 name: Release
 
@@ -69,8 +69,25 @@ jobs:
           name: engine-linux-x64
           path: cyinstall-linux-x64.zip
 
+  linux-arm64:
+    needs: check
+    runs-on: ubuntu-24.04-arm   # the same AlmaLinux 8 container, arm64, natively
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build on glibc 2.28 (AlmaLinux 8 container, arm64)
+        run: tools/build_linux_portable.sh build-portable arm64
+      - name: Test on other distributions (arm64 containers)
+        run: python3 tests/distros/run.py --arch arm64 --bin build-portable/bin --only debian12,fedora
+      - name: Engine archive (keeps the executable bit)
+        run: cd build-portable/bin && zip -X ../../cyinstall-linux-arm64.zip cyinstall cyinstall-ui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-linux-arm64
+          path: cyinstall-linux-arm64.zip
+
   publish:
-    needs: [check, windows, linux]
+    needs: [check, windows, linux, linux-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -93,5 +110,5 @@ jobs:
           [IO.File]::WriteAllText("dist/SHA256SUMS.txt", ($sums -join "`n") + "`n")
           Get-Content dist/SHA256SUMS.txt
           $pre = if ($env:VERSION -match '-') { '--prerelease' } else { $null }
-          $notes = "CyInstaller $env:VERSION`n`nEngines for Windows x64 and Linux x64. Applications pin them with ``cyinstaller_version: `"$env:VERSION`"`` in package.yml."
+          $notes = "CyInstaller $env:VERSION`n`nEngines for Windows x64, Linux x64 and Linux arm64. Applications pin them with ``cyinstaller_version: `"$env:VERSION`"`` in package.yml."
           gh release create '${{ github.ref_name }}' (Get-ChildItem dist -File).FullName --title "CyInstaller $env:VERSION" --notes $notes --verify-tag $pre

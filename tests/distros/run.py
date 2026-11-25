@@ -58,7 +58,7 @@ cat > /work/tree.json <<'EOF'
 {{ "schema_version": 1,
   "app": {{ "id": "mrmybal.distro", "name": "Distro", "publisher": "CyberAlien" }},
   "source": {{ "github": "MrMybal/Distro" }},
-  "platforms": {{ "linux": {{ "archs": ["x64"], "main_executable": "distro" }} }},
+  "platforms": {{ "linux": {{ "archs": ["x64", "arm64"], "main_executable": "distro" }} }},
   "prerequisites": [ {{ "id": "tree", "definition": {{ "name": "tree", "detect": [ {{ "type": "package" }} ],
       "source": {{ "type": "system_package", "packages": {{ "apt": "tree", "dnf": "tree", "zypper": "tree", "pacman": "tree" }} }} }} }} ],
   "signing": {{ "publisher_key": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }} }}
@@ -109,6 +109,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--bin', required=True, help='folder with cyinstall, cyinstall-ui and cyi_sample_app')
     ap.add_argument('--only', help='comma separated names: ' + ', '.join(DISTROS))
+    ap.add_argument('--arch', choices=['x64', 'arm64'], default='x64',
+                    help='architecture of the binaries and of the images (arm64 on x86-64: qemu-user-static)')
     args = ap.parse_args()
     bin_dir = Path(args.bin).resolve()
     engine = shutil.which('podman') or shutil.which('docker')
@@ -116,14 +118,17 @@ def main():
         print('podman or docker is needed')
         return 1
     names = args.only.split(',') if args.only else list(DISTROS)
+    if args.arch == 'arm64':   # the official Arch Linux image exists for x86-64 only
+        names = [n for n in names if n != 'arch']
+    platform = 'linux/arm64' if args.arch == 'arm64' else 'linux/amd64'
     summary, failed = [], False
     for name in names:
         image, pm, packages = DISTROS[name]
         py = 'python3.11' if name in ('almalinux8', 'opensuse-leap') else 'python3'   # their python3 is 3.6
         script = SCRIPT.format(pm=pm, py=py, install=INSTALL[pm].format(packages))
         print(f'--- {name} ({image})', flush=True)
-        p = subprocess.run([engine, 'run', '--rm', '-v', f'{bin_dir}:/cyi:ro,Z', '-v', f'{ROOT / "tests"}:/tests:ro,Z',
-                            image, '/bin/sh', '-c', script], capture_output=True, text=True, timeout=3600)
+        p = subprocess.run([engine, 'run', '--rm', '--platform', platform, '-v', f'{bin_dir}:/cyi:ro,Z', '-v', f'{ROOT / "tests"}:/tests:ro,Z',
+                            image, '/bin/sh', '-c', script], capture_output=True, text=True, timeout=3 * 3600 if args.arch == 'arm64' else 3600)
         out = p.stdout + p.stderr
         print(out, flush=True)
         results = [l for l in out.splitlines() if l.startswith('RESULT ')]

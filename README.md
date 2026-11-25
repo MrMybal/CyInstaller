@@ -45,6 +45,10 @@ distributions dont la glibc est au moins celle de la machine de build. Pour les 
 ```sh
 tools/build_linux_portable.sh build-portable        # vérifié par tools/check_linux_binary.py --max-glibc 2.28
 python3 tests/distros/run.py --bin build-portable/bin   # essai sur AlmaLinux 8, Debian 12, Ubuntu 22.04, Fedora, openSUSE Leap, Arch
+
+# arm64 : nativement sur une machine arm64, ou en émulation sur x86-64 (paquet qemu-user-static, bien plus lent)
+tools/build_linux_portable.sh build-portable-arm64 arm64
+python3 tests/distros/run.py --arch arm64 --bin build-portable-arm64/bin   # mêmes distributions, sauf Arch (pas d'image arm64 officielle)
 ```
 
 ## Construire un setup

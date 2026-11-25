@@ -10,10 +10,14 @@ import os
 import shutil
 import stat
 import subprocess
+import platform as _platform
 import sys
 import time
 import zipfile
 from pathlib import Path
+
+# Release files are named after the platform of the machine (linux-x64, linux-arm64).
+PLAT = 'linux-arm64' if _platform.machine() in ('aarch64', 'arm64') else 'linux-x64'
 
 failures = 0
 
@@ -96,7 +100,7 @@ def main():
                 info.compress_type = zipfile.ZIP_DEFLATED
                 z.writestr(info, data)
 
-    payload = work / 'DemoApp-1.0.0-linux-x64.zip'
+    payload = work / f'DemoApp-1.0.0-{PLAT}.zip'
     make_payload(payload, '1.0.0')
     install = ['install', '--manifest', str(manifest), '--payload', str(payload), '--version', '1.0.0', '--set', 'add_to_path=true']
 
@@ -200,12 +204,12 @@ def main():
     for version in ('1.0.0', '1.1.0'):
         d = releases / 'MrMybal/Demo' / f'v{version}'
         d.mkdir(parents=True)
-        make_payload(d / f'DemoApp-{version}-linux-x64.zip', version)
+        make_payload(d / f'DemoApp-{version}-{PLAT}.zip', version)
         shutil.copy(manifest, d / 'cyinstaller.json')
         code, r, _ = run('release-manifest', '--manifest', str(manifest), '--changelog', str(changelog), '--version', version,
                          '--assets', str(d))
         code2, r2, _ = run('sign', str(d / 'update.json'), '--key', str(work / 'keys/publisher.key'))
-        check(code == 0 and code2 == 0 and 'linux-x64' in r['update']['assets'], f'release {version} built (codes {code}, {code2})')
+        check(code == 0 and code2 == 0 and f'{PLAT}' in r['update']['assets'], f'release {version} built (codes {code}, {code2})')
     code, r, _ = run('install', '--repo', 'MrMybal/Demo', '--version', '1.0.0')
     check(code == 0, f'install --repo 1.0.0 from the signed release (code {code})')
     code, r, _ = run('check', '--app', 'mrmybal.demo')

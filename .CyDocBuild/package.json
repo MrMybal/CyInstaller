@@ -1,0 +1,12 @@
+{
+  "name": "cyinstaller-documentation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/build.mjs check"
+  },
+  "devDependencies": { "cydoc": "file:vendor/cydoc-0.1.0.tgz" }
+}

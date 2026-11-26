@@ -1,7 +1,8 @@
 # 10 — Pipeline CI
 
-La publication d'une release conforme ne doit **jamais** se faire à la main. Le repo CyInstaller fournit un
-**workflow GitHub réutilisable** ; chaque app n'a qu'à construire ses fichiers (dans son langage) puis l'appeler.
+Le dépôt CyInstaller fournit un **workflow GitHub réutilisable** : chaque application construit ses fichiers
+(dans son langage), puis l’appelle. `cyinstall release` peut également produire les mêmes fichiers localement ;
+voir le [manuel de publication](../Documentation/Documentation.html#/fr/publishing).
 
 ## 1. Répartition
 

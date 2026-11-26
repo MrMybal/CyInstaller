@@ -1,0 +1,89 @@
+---
+id: integration
+title: Intégrer les mises à jour dans votre application
+description: Appeler le moteur depuis C++, Python ou un autre langage et confirmer le démarrage.
+section: Développeurs
+parent: quickstart
+order: 140
+sourceRevision: 1
+---
+
+## Appeler le moteur installé {#process}
+
+Utilisez l’exécutable du dossier `_cyinstall/` de votre installation. Un moteur installé lit `app-install.json` pour identifier son application ; une copie externe nécessite `--app`. Utilisez des tableaux d’arguments plutôt qu’une commande shell assemblée sans citation correcte.
+
+| Plateforme | CLI | Interface graphique |
+| --- | --- | --- |
+| Windows | `_cyinstall/cyinstall.exe` | `_cyinstall/cyinstall-ui.exe` |
+| Linux | `_cyinstall/cyinstall` | `_cyinstall/cyinstall-ui` |
+
+Lancez les recherches et téléchargements hors du thread d’interface. Lisez stdout comme une suite d’objets JSON séparés par des retours à la ligne et retrouvez l’événement final `type: "result"`. Examinez le code de sortie : `0` indique un succès ou une version à jour, `100` une mise à jour disponible et `102` une mise à jour téléchargée/prête. Les autres codes sont détaillés dans la [référence du protocole](doc:protocol).
+
+## Exemple Python {#python}
+
+```python
+import json
+import os
+import subprocess
+from pathlib import Path
+
+def check_update(application_folder):
+    name = "cyinstall.exe" if os.name == "nt" else "cyinstall"
+    engine = Path(application_folder) / "_cyinstall" / name
+    process = subprocess.run(
+        [str(engine), "--json", "check", "--auto"],
+        capture_output=True, text=True, encoding="utf-8", check=False,
+    )
+    events = [json.loads(line) for line in process.stdout.splitlines() if line.strip()]
+    result = next((e for e in reversed(events) if e.get("type") == "result"), None)
+    return process.returncode, result
+```
+
+Fournissez le véritable dossier de l’application installée, pas le dossier de travail courant. Le chemin de l’exécutable d’une application empaquetée peut servir à le retrouver ; celui de l’interpréteur d’un script ne convient généralement pas.
+
+## En-tête C++ sur Windows {#cpp}
+
+`client/cyinstall_client.hpp` est un adaptateur de processus C++17 **Windows**, sans dépendance. Il utilise les API Windows et n’est pas un en-tête Linux portable. Une application Linux peut appeler les exécutables avec son API de processus selon le contrat ci-dessus.
+
+```cpp
+#include "cyinstall_client.hpp"
+
+void check_in_background() {
+    auto result = cyinstall::check();
+    if (result.update_available()) {
+        cyinstall::show_update_window();
+    }
+}
+```
+
+| Fonction publique | Utilisation |
+| --- | --- |
+| `installed()` | Détecter si l’exécutable dispose d’un moteur installé. |
+| `run(args, on_event)` | Attendre un appel CLI ; recevoir un `Result` avec code de sortie, JSON final et événements. |
+| `check(automatic)` | Vérifier immédiatement ou respecter les préférences automatiques. |
+| `download(on_event)` | Télécharger et vérifier sans appliquer. |
+| `apply_on_exit(relaunch, relaunch_args)` | Lancer un moteur attendant ce processus ; quitter après son lancement réussi. |
+| `show_update_window(relaunch, mandatory_blocks)` | Confier l’interaction de mise à jour à CyInstaller. |
+| `updated_from()` | Lire la version antérieure transmise à la relance. |
+| `startup_check(...)`, `confirm()` | Gérer l’état du démarrage et sa confirmation. |
+| `json_string`, `json_bool`, `json_number` | Lire des valeurs simples de premier niveau dans le résultat. |
+
+## Appliquer et relancer {#apply}
+
+Lancez `cyinstall update --apply --wait-pid PID --relaunch` dans un processus détaché, puis fermez proprement l’application. Remplacez `PID` par son véritable identifiant de processus. Omettez `--relaunch` pour appliquer à la fermeture et démarrer normalement la fois suivante. Pour la fenêtre complète, utilisez `cyinstall-ui update ui --wait-pid PID --relaunch`.
+
+Après la relance, l’application reçoit `--cy-updated-from` avec l’ancienne version. Traitez ces arguments sans les transmettre à un gestionnaire d’ouverture de document sans rapport. Un moteur élevé relance l’application avec les droits de l’utilisateur du bureau sur Windows.
+
+## Confirmer le démarrage {#startup}
+
+Activez `update.confirm_startup` et réglez `confirm_attempts` dans le manifeste. Au démarrage, appelez la commande `startup` du moteur. Si elle renvoie `103`, lancez `cyinstall-ui startup --wait-pid PID --relaunch` et quittez pour permettre le retour arrière proposé. N’appelez `confirm` qu’après l’initialisation réussie.
+
+Avec l’en-tête Windows :
+
+```cpp
+if (cyinstall::startup_check()) return 0;
+// Initialiser l’application, ses données et sa fenêtre principale.
+cyinstall::confirm();
+```
+
+Il s’agit d’un signal explicite de bon fonctionnement fourni par l’application, pas d’un diagnostic automatique des plantages.

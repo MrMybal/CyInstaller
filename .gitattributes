@@ -1,0 +1,4 @@
+# Keep the original formatting of upstream license notices.
+licenses/** whitespace=-blank-at-eol,-blank-at-eof
+Documentation/DocData/licenses/** whitespace=-blank-at-eol,-blank-at-eof
+.CyDocBuild/manual/*/license-notices.md whitespace=-blank-at-eol,-blank-at-eof

@@ -1,122 +1,150 @@
-# CyInstaller
+<table width="100%">
+  <tr>
+    <td width="300" align="left" valign="top">
+      <a href="Documentation/Documentation.html#/en/overview">Manual</a><br>
+      <a href="Documentation/Documentation.html#/en/quickstart">Developer quickstart</a><br>
+      <a href="https://github.com/MrMybal/CyInstaller">GitHub</a><br><br>
+      <sub>README</sub><br>
+      <a href="README.md">English</a> · <a href="README.fr.md">Français</a>
+    </td>
+    <td width="400" align="center" valign="middle">
+      <img src="assets/branding/cyinstaller.png" alt="CyInstaller" width="128">
+    </td>
+    <td width="300" align="right" valign="top">
+      <p><sub>Application license</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
+      <p><sub>Version</sub><br><a href="VERSION.md"><strong>0.1.0</strong></a><br><strong>IN DEVELOPMENT</strong></p>
+      <p><sub>Windows x64<br>Linux x64 · arm64</sub></p>
+    </td>
+  </tr>
+</table>
 
-Moteur commun d'installation et de mise à jour des applications publiées sur GitHub.
-La spécification complète est dans [docs/](docs/README.md).
+<h1 align="center">CyInstaller</h1>
 
-**État : phases 1 à 5 terminées** (moteur, maintenance, mises à jour signées, prérequis, CLI et interface CyUI Windows) — voir [docs/11-roadmap.md](docs/11-roadmap.md).
+A shared installer and updater engine for developers distributing applications through GitHub releases. Describe your application once, then create native setups, signed update metadata and a consistent maintenance experience.
 
-## Build (Windows)
+> **IN DEVELOPMENT · 0.1.0**
+>
+> Windows and Linux implementations are available in the source tree. Read the [version notes and current limits](VERSION.md) before deploying an application.
 
-Prérequis : Visual Studio 2022 (charge de travail C++), CMake ≥ 3.24 (celui de Visual Studio convient).
-Les dépendances (nlohmann/json, miniz, Monocypher, CLI11, doctest, CyUI) sont téléchargées par CMake, versions et SHA-256 épinglés.
+[![CyInstaller's real Windows wizard showing the settings of a demonstration application](assets/screenshots/wizard-options-en.png)](assets/screenshots/wizard-options-en.png)
+
+## What CyInstaller does
+
+Your application manifest defines files, components, settings, prerequisites and system integration. `cyinstall` provides the console and JSON interface; `cyinstall-ui` presents the same installation engine through a configurable wizard and maintenance/update windows. Each installed application keeps its own engine in `_cyinstall/`.
+
+Use `cyinstall release` to turn a built application folder into a payload, signed `update.json`, engine archive and offline/online setups. The reusable GitHub workflow automates that process after you adapt it to your application's build and publishing repository.
+
+[![The welcome page for Demo App in CyInstaller's actual installation wizard](assets/screenshots/wizard-welcome-en.png)](assets/screenshots/wizard-welcome-en.png)
+
+The screenshots use a demonstration application. Available pages and options come from the application's manifest.
+
+## Features
+
+- **Installation and maintenance:** install, verify, repair, modify, standard/clean uninstall and controlled data retention.
+- **Signed updates:** Ed25519 metadata, SHA-256 asset verification, stable/beta channels, download before applying, one-version rollback and optional startup confirmation.
+- **Application choices:** required/optional components, typed settings, conditional pages and JSON answer files.
+- **Native integration:** shortcuts, associations, URL protocols and PATH integration; Windows registry and Linux XDG/package-manager support where applicable.
+- **Release tooling:** setup generation, signing-key rotation, reusable workflows and a Windows C++17 update client. Other languages and Linux applications use the executable/JSON contract.
+
+---
+
+## Installation
+
+Build the engine from the source instructions below. Keep `cyinstall` and `cyinstall-ui` together, and add their directory to your command search path if desired. Reading the [complete manual](Documentation/Documentation.html#/en/overview) requires only a browser: open the local HTML file and keep its entire `DocData/` folder beside it.
+
+| Target | Runtime |
+| --- | --- |
+| Windows x64 | CLI and DirectX 11 graphical wizard; statically linked C++ runtime. |
+| Linux x64 / arm64 | CLI and SDL3 graphical wizard; libcurl for HTTPS and the appropriate desktop libraries for graphics. Portable release builds target glibc 2.28+. |
+
+macOS is not implemented. See the [current platform limits](Documentation/Documentation.html#/en/platforms).
+
+## Source, build and required libraries
+
+Use CMake 3.24+ and a C++20 compiler. CMake downloads dependency archives pinned by version/revision and SHA-256. `-DCYI_BUILD_UI=OFF` builds without the UI.
+
+```sh
+git clone https://github.com/MrMybal/CyInstaller.git
+cd CyInstaller
+```
+
+<details>
+<summary><strong>Windows x64 · Visual Studio 2022</strong></summary>
+
+Install the Desktop development with C++ workload, then run from the source root:
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release
+cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Résultat : `build\bin\Release\cyinstall.exe` (ligne de commande) et `cyinstall-ui.exe` (interface CyUI), exe
-autonomes, runtime C++ lié statiquement. `-DCYI_BUILD_UI=OFF` construit sans l'interface.
+Output: `build/bin/Release/cyinstall.exe` and `cyinstall-ui.exe`.
 
-## Build (Linux)
+</details>
 
-Prérequis : g++ ≥ 13 ou Clang, CMake ≥ 3.24, Ninja, Python 3 pour les tests ; pour
-l'interface, les paquets de développement X11/Wayland que demande SDL3 (`libx11-dev libxext-dev libxrandr-dev
-libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols
-libegl1-mesa-dev libgl1-mesa-dev libdrm-dev libgbm-dev libdecor-0-dev`), et `xvfb` pour
-son test. SDL3 est téléchargé et lié statiquement par CMake.
+<details>
+<summary><strong>Linux · GCC 13+ or compatible Clang, Ninja</strong></summary>
+
+Install SDL3's X11/Wayland development prerequisites for the UI; see the [build guide](Documentation/Documentation.html#/en/build/linux). Python 3 is used by test scripts.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-Résultat : `build/bin/cyinstall` (ligne de commande) et `build/bin/cyinstall-ui` (interface). `cyinstall release` y
-construit les releases Linux, avec un setup `.run` : `./MonApp-1.0.0-linux-x64-setup.run` ouvre l'assistant graphique
-quand un affichage est disponible, sinon pose ses questions dans le terminal ; `--silent` installe sans question.
-
-Les binaires ne dépendent que de la glibc : libstdc++ et libgcc sont liées statiquement, libcurl est chargée à
-l'exécution (celle de la distribution), X11, Wayland et OpenGL sont chargés par SDL3. Ils tournent sur les
-distributions dont la glibc est au moins celle de la machine de build. Pour les livrer, construire sur la glibc 2.28
-(AlmaLinux 8, dans un conteneur podman ou docker) :
+Output: `build/bin/cyinstall` and `cyinstall-ui`. For a glibc 2.28 release build with Podman/Docker:
 
 ```sh
-tools/build_linux_portable.sh build-portable        # vérifié par tools/check_linux_binary.py --max-glibc 2.28
-python3 tests/distros/run.py --bin build-portable/bin   # essai sur AlmaLinux 8, Debian 12, Ubuntu 22.04, Fedora, openSUSE Leap, Arch
-
-# arm64 : nativement sur une machine arm64, ou en émulation sur x86-64 (paquet qemu-user-static, bien plus lent)
+tools/build_linux_portable.sh build-portable
 tools/build_linux_portable.sh build-portable-arm64 arm64
-python3 tests/distros/run.py --arch arm64 --bin build-portable-arm64/bin   # mêmes distributions, sauf Arch (pas d'image arm64 officielle)
 ```
 
-## Construire un setup
+</details>
 
-```powershell
-cyinstall pack --manifest .cyinstaller\cyinstaller.json --payload MonApp-1.0.0-win-x64.zip --version 1.0.0 --out MonApp-1.0.0-win-x64-setup.exe
-cyinstall pack --manifest .cyinstaller\cyinstaller.json --online --version 1.0.0 --out MonApp-win-x64-websetup.exe
+### Package an application
+
+Adapt the files in [templates/](templates/README.md), generate signing keys outside your repository and copy the public key into the manifest. With the built application in `dist/win-x64` and a matching changelog section:
+
+```sh
+cyinstall manifest validate .cyinstaller/cyinstaller.json
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0 --key ../demo-signing-keys/publisher.key
 ```
 
-## Publier une app
+The application's version `1.0.0` in this example is independent of CyInstaller's `0.1.0`. On Linux, use a Linux engine and application folder. Follow the [complete quickstart](Documentation/Documentation.html#/en/quickstart) for key creation, target selection and publication.
 
-Une seule commande produit une release complète (paquet, moteur, setups, `update.json` signé, `SHA256SUMS.txt`) ;
-le workflow réutilisable `.github/workflows/package.yml` la lance sur chaque tag de l'app :
+---
 
-```powershell
-cyinstall release --manifest .cyinstaller\cyinstaller.json --changelog CHANGELOG.md --app-dir dist\win-x64 --version 1.0.0 --out out1.0.0 --key publisher.key
-```
+## License
 
-Pour passer une app à CyInstaller : [`templates/README.md`](templates/README.md). Pour les mises à jour depuis une
-app C++ : [`client/cyinstall_client.hpp`](client/cyinstall_client.hpp) (autres langages : `docs/08-updater.md`).
+CyInstaller uses the [MIT license](LICENSE). Copyright (c) 2026 Cyberalien. Third-party components retain their own terms.
 
-## Tests
+### Third-party components
 
-- `unit` : tests unitaires (versions, manifeste, options, archive, règles de suppression, état local, signatures, prérequis).
-- `ui` : construit de vrais setups avec `pack` et parcourt chaque page de l'interface en enregistrant une capture
-  PNG (`build\tests\ui\shots\`).
-- `e2e_phase6` : construit deux releases avec `cyinstall release`, installe la première avec son setup, puis une
-  app C++ (`tests/client_app`) se met à jour par `cyinstall_client.hpp` et redémarre.
-- `tools/check_schema.py` (hors ctest, `pip install pyyaml jsonschema`) : workflows et schéma du manifeste.
-- `e2e_phase7` : confirmation du démarrage et retour arrière, rétrogradations, rotation de clé, élévation pour
-  « tous les utilisateurs » (simulée), reçu perdu reconstruit par `repair`.
-- `e2e_linux` (Linux) : installation, vérification, réparation, application en cours d'exécution, désinstallation
-  standard et complète, releases signées (install --repo, check, update, rollback), en bac à sable.
-- `e2e_linux_release` (Linux) : `cyinstall release`, setup `.run` silencieux, mise à jour par un setup plus récent,
-  setup en ligne.
-- `e2e_linux_packages` (Linux) : prérequis installés par le gestionnaire de paquets, avec un faux apt et un faux dnf.
-- `e2e_linux_machine` (Linux, seulement avec `-DCYI_TEST_MACHINE=ON`, dans une machine jetable) : installation pour
-  tous les utilisateurs pour de vrai, avec pkexec et apt (voir l'en-tête de `tests/e2e_linux/machine.py`).
-- `ui_linux` (Linux, si `xvfb-run` est installé) : l'interface dans un affichage virtuel, chaque page capturée en PNG
-  (installation par le setup `.run`, modification, réparation, fenêtre de mise à jour, setup plus récent,
-  désinstallation, mode silencieux).
-- `portable` : aucun fichier portable du moteur n'appelle Windows directement (`tools/check_portable.py`).
-- `messages` : chaque message du moteur a sa version française (`tools/check_messages.py`, si Python est présent).
-- `e2e` à `e2e_phase4` : installent (avec prérequis), vérifient, réparent, modifient, mettent à jour (releases signées lues dans un dossier local) et désinstallent une application d'exemple avec `cyinstall.exe`, dans un **bac à sable** :
-  la variable `CYI_SANDBOX` redirige tous les dossiers connus vers un dossier de test et toutes les écritures de
-  registre vers `HKCU\Software\CyInstaller-Sandbox\<HKCU|HKLM>\…`. Rien n'est écrit dans le vrai profil.
+| Library · source | License · terms | Use / scope |
+| --- | --- | --- |
+| [nlohmann/json 3.11.3](https://github.com/nlohmann/json) | [MIT](licenses/nlohmann-json-LICENSE.txt) | JSON parsing in the engine. |
+| [miniz 3.0.2](https://github.com/richgel999/miniz) | [MIT](licenses/miniz-LICENSE.txt) | ZIP payload creation and extraction. |
+| [Monocypher 4.0.2](https://monocypher.org) | [BSD-2-Clause OR CC0-1.0](licenses/Monocypher-LICENSE.txt) | Ed25519 signing and verification; dual-license choice. |
+| [CLI11 2.4.2](https://github.com/CLIUtils/CLI11) | [BSD-3-Clause](licenses/CLI11-LICENSE.txt) | Command-line parsing in CLI and UI. |
+| [CyUI 1.2.0 · pinned revision 14e1c6f](https://github.com/MrMybal/CyUI) | [MIT](licenses/CyUI-LICENSE.txt) | Optional graphical interface and document views. |
+| [Dear ImGui · bundled with CyUI](https://github.com/ocornut/imgui) | [MIT](licenses/Dear-ImGui-LICENSE.txt) | Graphical interface, using the pinned CyUI copy. |
+| [md4c · bundled with CyUI](https://github.com/mity/md4c) | [MIT](licenses/md4c-LICENSE.txt) | Markdown release-note rendering in the UI. |
+| [stb · bundled with CyUI](https://github.com/nothings/stb) | [MIT OR public domain](licenses/stb-LICENSE.txt) | Image handling and Linux capture support; component notices apply. |
+| [SDL3 · pinned revision fa2c02b](https://github.com/libsdl-org/SDL) | [zlib](licenses/SDL-LICENSE.txt) | Linux graphical host only. |
+| [doctest 2.4.11](https://github.com/doctest/doctest) | [MIT](licenses/doctest-LICENSE.txt) | Development tests; not linked into installed engine executables. |
+| [CyDoc 0.1.0](https://github.com/MrMybal/CyDoc) | [MIT](licenses/CyDoc-LICENSE.txt) | Local documentation reader and generation toolchain. |
+| [marked 17.0.6](https://github.com/markedjs/marked) | [MIT](licenses/marked-LICENSE.txt) | Documentation Markdown compilation at build time. |
+| [PrismJS 1.30.0](https://github.com/PrismJS/prism) | [MIT](licenses/PrismJS-LICENSE.txt) | Documentation syntax highlighting at build time. |
+| [esbuild 0.25.12](https://github.com/evanw/esbuild) | [MIT](licenses/esbuild-LICENSE.txt) | Documentation bundling at build time. |
 
-## Essai rapide
+Retain the complete notices under [licenses/](licenses/). This table is an index, not a replacement for component and transitive notices. Documentation generation tools are not engine runtime dependencies.
 
-```powershell
-$env:CYI_SANDBOX = "$PWD\build\sandbox"     # facultatif : tout reste dans ce dossier
-cyinstall manifest validate .\cyinstaller.json
-cyinstall install --manifest .\cyinstaller.json --payload .\MonApp-1.0.0-win-x64.zip --version 1.0.0 --sha256 <hash>
-cyinstall list
-cyinstall uninstall --app mrmybal.monapp --clean --keep config
-```
+## References and links
 
-## Structure
-
-```
-src/core/   libcyinstall : manifeste, variables, options, SHA-256, zip, HTTP, plateforme Windows, état, opérations
-src/cli/    cyinstall.exe
-src/ui/     cyinstall-ui.exe (CyUI)
-client/     cyinstall_client.hpp, pour les apps C++
-schema/     schéma JSON du manifeste
-templates/  fichiers à copier dans le repo d'une app (manifeste, workflow, CHANGELOG, hook)
-.github/    build.yml, release.yml (moteur) et package.yml (workflow réutilisable des apps)
-tests/      tests unitaires, applications d'exemple, tests de bout en bout et d'interface
-tools/      icône, contrôle des workflows et du schéma
-docs/       spécification
-```
+- [Source repository](https://github.com/MrMybal/CyInstaller).
+- [English manual](Documentation/Documentation.html#/en/overview) · [French manual](Documentation/Documentation.html#/fr/overview).
+- [CLI reference](Documentation/Documentation.html#/en/cli) · [Manifest reference](Documentation/Documentation.html#/en/manifest).
+- [Windows C++ client](client/cyinstall_client.hpp) · [Application templates](templates/README.md).
+- [Version notes and limitations](VERSION.md) · [Technical source documents](docs/README.md).

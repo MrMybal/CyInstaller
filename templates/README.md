@@ -41,7 +41,9 @@ cyinstall keygen --out "$HOME\cyinstaller-keys\monapp"
 - Copier le contenu de `publisher.key` dans un secret du repo nommé `CYINSTALLER_SIGNING_KEY` :
   *Settings → Secrets and variables → Actions → New repository secret*.
 - Garder `publisher.key` hors du repo, en lieu sûr. Si la clé est perdue, les installations existantes
-  ne pourront plus accepter de mise à jour (la rotation de clé n'existe pas encore).
+  ne pourront plus accepter de rotation ordinaire depuis cette clé. La rotation est prise en charge avec
+  `cyinstall release --rotate-from` et la chaîne `key_rotations` ; voir le
+  [manuel de signature](../Documentation/Documentation.html#/fr/security/rotation).
 
 ## 3. Vérifier en local
 

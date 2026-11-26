@@ -1,0 +1,94 @@
+---
+id: update-fields
+title: Champs de update.json
+description: Types des champs et contraintes de structure.
+section: Référence
+order: 260
+sourceRevision: 1
+parent: update-manifest
+---
+
+## Lire les tableaux de champs {#fields}
+
+Cette référence suit `schema/update.schema.json` dans les sources distribuées. Un champ obligatoire l’est dans son objet parent, pas nécessairement à la racine. `$defs` désigne des structures réutilisables. Les mots-clés JSON des contraintes gardent leur orthographe de schéma. Les règles entre champs et le comportement à l’exécution sont expliqués dans le [guide associé](doc:update-manifest). La validation par le moteur reste nécessaire.
+
+## `root` {#fields-0}
+
+| Champ | Type ou définition | Obligatoire | Contraintes / défaut |
+| --- | --- | --- | --- |
+| `$schema` | `string` | non | — |
+| `schema_version` | `any` | oui | `{"const":1}` |
+| `app_id` | `string` | oui | `{"pattern":"^[a-z0-9][a-z0-9.-]{1,62}[a-z0-9]$"}` |
+| `version` | `#/$defs/semver` | oui | — |
+| `channel` | `any` | non | `{"enum":["stable","beta"]}` |
+| `released_at` | `string` | non | — |
+| `release_url` | `string` | non | — |
+| `severity` | `#/$defs/severity` | non | — |
+| `security` | `boolean` | non | — |
+| `minimum_version` | `#/$defs/semver` | non | — |
+| `engine` | `object` | non | `{"additionalProperties":false}` |
+| `manifest` | `#/$defs/asset` | oui | — |
+| `assets` | `object` | oui | — |
+| `changelog` | `array` | non | — |
+| `key_rotations` | `array` | non | — |
+
+## `root.engine` {#fields-1}
+
+| Champ | Type ou définition | Obligatoire | Contraintes / défaut |
+| --- | --- | --- | --- |
+| `min_protocol` | `integer` | non | `{"minimum":1}` |
+| `version` | `string` | non | — |
+
+## `root.assets.*` {#fields-2}
+
+| Champ | Type ou définition | Obligatoire | Contraintes / défaut |
+| --- | --- | --- | --- |
+| `payload` | `any` | oui | `{"required":["installed_size"]}` |
+| `setup` | `#/$defs/asset` | non | — |
+| `engine` | `#/$defs/asset` | non | — |
+
+## `root.changelog[]` {#fields-3}
+
+| Champ | Type ou définition | Obligatoire | Contraintes / défaut |
+| --- | --- | --- | --- |
+| `version` | `#/$defs/semver` | oui | — |
+| `date` | `string` | non | — |
+| `severity` | `#/$defs/severity` | non | — |
+| `security` | `boolean` | non | — |
+| `minimum_version` | `#/$defs/semver` | non | — |
+| `notes` | `string` | non | — |
+
+## `root.key_rotations[]` {#fields-4}
+
+| Champ | Type ou définition | Obligatoire | Contraintes / défaut |
+| --- | --- | --- | --- |
+| `from` | `#/$defs/publicKey` | oui | — |
+| `to` | `#/$defs/publicKey` | oui | — |
+| `signature` | `string` | oui | `{"minLength":1}` |
+
+## `$defs.semver` {#fields-5}
+
+| Champ | Type ou définition | Obligatoire | Contraintes / défaut |
+| --- | --- | --- | --- |
+| `value` | `string` | non | `{"type":"string","pattern":"^(0\|[1-9]\\d*)\\.(0\|[1-9]\\d*)\\.(0\|[1-9]\\d*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"}` |
+
+## `$defs.severity` {#fields-6}
+
+| Champ | Type ou définition | Obligatoire | Contraintes / défaut |
+| --- | --- | --- | --- |
+| `value` | `any` | non | `{"enum":["optional","recommended","critical"]}` |
+
+## `$defs.publicKey` {#fields-7}
+
+| Champ | Type ou définition | Obligatoire | Contraintes / défaut |
+| --- | --- | --- | --- |
+| `value` | `string` | non | `{"type":"string","pattern":"^ed25519:[A-Za-z0-9+/]{43}=$"}` |
+
+## `$defs.asset` {#fields-8}
+
+| Champ | Type ou définition | Obligatoire | Contraintes / défaut |
+| --- | --- | --- | --- |
+| `file` | `string` | oui | `{"minLength":1,"pattern":"^[^/\\\\]+$"}` |
+| `sha256` | `string` | oui | `{"pattern":"^[0-9a-f]{64}$"}` |
+| `size` | `integer` | oui | `{"minimum":0}` |
+| `installed_size` | `integer` | non | `{"minimum":0}` |

@@ -1,14 +1,16 @@
 # 07 — Ligne de commande
 
-`cyinstall.exe` (console) et `cyinstall-ui.exe` (graphique) acceptent **les mêmes commandes**.
-`cyinstall-ui.exe` affiche les écrans correspondants ; `cyinstall.exe` travaille dans la console.
+`cyinstall` fournit les outils en console et le protocole JSON. `cyinstall-ui` possède les entrées graphiques
+`install`, `maintenance`, `uninstall`, `update ui` et `startup` ; il n’expose pas tous les outils CLI.
+La [référence actuelle](../Documentation/Documentation.html#/fr/cli) reprend l’aide réelle de la CLI.
+Les noms portent le suffixe `.exe` sur Windows.
 
 ## 1. Sélection de l'app
 
 | Cas | App ciblée |
 |-----|-----------|
 | `--app <id>` | L'app installée avec cet id (lue dans `{cyi_state}\apps\<id>\receipt.json`). |
-| exécuté depuis `<install_dir>\_cyinstall\` sans `--app` | L'app à laquelle appartient ce dossier (lue dans `_cyinstallpp-install.json`). Vaut pour `uninstall`, `verify`, `repair`, `modify`, `check`, `update`, `rollback`, `skip`, `config` et `info`, dans les deux exécutables. Ailleurs, `--app` est obligatoire. |
+| exécuté depuis `<install_dir>\_cyinstall\` sans `--app` | L'app à laquelle appartient ce dossier (lue dans `_cyinstall/app-install.json`). Vaut pour `uninstall`, `verify`, `repair`, `modify`, `check`, `update`, `rollback`, `skip`, `config` et `info`, dans les deux exécutables. Ailleurs, `--app` est obligatoire. |
 | setup (`*-setup.exe`) | L'app dont le manifeste est embarqué. |
 | `--source <chemin ou URL>` | Un manifeste (`cyinstaller.json`) ou un payload local, pour `install`. |
 | `--repo <owner/repo>` | Une app pas encore installée : manifeste et `update.json` lus depuis ses releases. |

@@ -1,0 +1,11 @@
+title = "CyInstaller secret detection"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "cyinstaller-ed25519-private-key"
+description = "CyInstaller Ed25519 private signing key"
+regex = '''ed25519-secret:([A-Za-z0-9+/]{43}=)'''
+secretGroup = 1
+keywords = ["ed25519-secret:"]

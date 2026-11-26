@@ -7,3 +7,23 @@ __pycache__/
 *.pyc
 /build-portable/
 /build-portable-arm64/
+
+# Local settings and private signing material.
+.env
+.env.*
+!.env.example
+!.env.template
+*.key
+*.pfx
+*.p12
+
+# Documentation build dependencies and private validation files.
+/.CyDocBuild/node_modules/
+/.CyDocBuild/.npm-cache/
+/.CyDocBuild/internal/
+
+# Local assistant configuration.
+.[Cc][Ll][Aa][Uu][Dd][Ee]/
+[Cc][Ll][Aa][Uu][Dd][Ee]/
+[Cc][Ll][Aa][Uu][Dd][Ee].md
+.[Cc][Ll][Aa][Uu][Dd][Ee].json

@@ -164,6 +164,7 @@ private:
     void page_startup_check();
     void keep_current_version();
     void relaunch_installed_app();
+    void close_waiting_application(EventSink& events);
     json run_rollback_task(OperationContext& ctx);
 
     LaunchConfig cfg_;

@@ -21,7 +21,7 @@ json run_prereq(const PrereqRequest& req, OperationContext& ctx)
     std::string             arch = system_arch();
 
     if (!req.app_id.empty()) {
-        detail::Opened o = detail::open_installation(req.app_id, req.scope);
+        detail::Opened o = detail::open_installation(req.app_id, req.scope, ctx.events);
         receipt          = std::move(o.receipt);
         manifest         = std::move(o.manifest);
         options          = receipt->options;

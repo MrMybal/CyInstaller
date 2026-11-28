@@ -17,9 +17,11 @@ namespace fs = std::filesystem;
 
 // Undo journal of an operation (docs/05-installer.md §3).
 //
-// Every change made to the system records its inverse. The journal is saved to
-// {cyi_state}/apps/<id>/transaction.json after each record, so that a crash or a power loss
-// can be undone by the next operation on the same application (Transaction::recover).
+// Every change made to the system records its inverse. The journal, {cyi_state}/apps/<id>/transaction.json,
+// holds one JSON object per line: each record is appended and written to the disk at once (its cost
+// does not grow with the number of files), so that a crash or a power loss can be undone by the next
+// operation on the same application (Transaction::recover). A last line marks the commit: backups
+// are only deleted after it, and an interrupted cleanup never undoes an operation that succeeded.
 class Transaction {
 public:
     Transaction(Scope scope, std::string app_id, std::string operation);
@@ -39,8 +41,8 @@ public:
     void undo_restore_registry_value(const std::string& hive, const std::string& key, const std::string& name,
                                      const nlohmann::json& snapshot /* null = value did not exist */);
 
-    // Moves an existing file or folder out of the way (into `backup_root`, same volume) and records
-    // its restoration. Does nothing if `target` does not exist.
+    // Moves an existing file or folder out of the way (into a folder of this transaction under
+    // `backup_root`, same volume) and records its restoration. Does nothing if `target` does not exist.
     void backup_and_remove(const fs::path& target, const fs::path& backup_root);
 
     // Ends the transaction successfully: the journal and the backups are deleted.
@@ -50,19 +52,23 @@ public:
 
     bool active() const noexcept { return active_; }
 
-    // Rolls back the journal left by an operation that did not finish. Returns true if there was one.
+    // Rolls back the journal left by an operation that did not finish. Returns true if changes were
+    // undone: what the caller read before (receipt, manifest) must then be read again. To call right
+    // after taking the lock of the application, before reading its state.
     static bool recover(Scope scope, std::string_view app_id, EventSink& events);
 
 private:
     void push(nlohmann::json action);
-    void save();
+    void append(const nlohmann::json& line);
+    void remove_backups() noexcept;
 
     Scope                  scope_;
     std::string            app_id_;
     std::string            operation_;
+    std::string            id_;   // names the backup folders of this transaction
     fs::path               file_;
     nlohmann::json         actions_ = nlohmann::json::array();
-    std::set<fs::path>     backup_roots_;
+    std::set<fs::path>     backup_dirs_;
     size_t                 backup_counter_ = 0;
     bool                   active_         = true;
 };

@@ -53,6 +53,10 @@ std::optional<SemVer> SemVer::parse(std::string_view text)
     if (const auto plus = text.find('+'); plus != std::string_view::npos) {
         v.build = std::string(text.substr(plus + 1));
         if (v.build.empty()) return std::nullopt;
+        // SemVer build metadata: letters, digits, dots and hyphens only. A version ends up in file
+        // names and command lines: no separator, quote or space gets in through it.
+        for (const char c : v.build)
+            if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '.' || c == '-')) return std::nullopt;
         text = text.substr(0, plus);
     }
     std::string_view core = text;

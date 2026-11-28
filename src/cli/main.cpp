@@ -34,6 +34,7 @@
 #include <sstream>
 #include <memory>
 #include <set>
+#include <thread>
 
 using namespace cyi;
 using json = nlohmann::json;
@@ -51,6 +52,20 @@ BOOL WINAPI on_console_ctrl(DWORD type)
     }
     return FALSE;
 }
+
+// The named event `Local\CyInstaller-Cancel-<pid>` of the first cyinstall process cancels the
+// operation: for a program that started cyinstall without a console (no Ctrl+C to send). The copies
+// that process starts wait on the same event (--cancel-event).
+std::wstring g_cancel_event_argument;
+
+void watch_cancel_event(const std::wstring& name)
+{
+    const HANDLE event = CreateEventW(nullptr, TRUE, FALSE, name.c_str());
+    if (!event) return;
+    std::thread([event] {
+        if (WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0) g_cancel.cancel();
+    }).detach();
+}
 #else
 extern "C" void on_signal(int) { g_cancel.cancel(); }
 #endif
@@ -66,6 +81,7 @@ struct GlobalOptions {
     std::string scope;
     std::string portable_dir;
     std::string relocated;   // internal
+    std::string cancel_event;        // internal: name of the event that cancels the operation (Windows)
     bool        delegated = false;   // internal
     bool        elevated_child = false;   // internal: started elevated by another cyinstall.exe
     std::string event_file;               // internal: JSON events go to this file (elevated child)
@@ -219,9 +235,12 @@ int run_elevated_copy(Session& session, const ElevationRequired& e)
     const bool         relay     = session.interactive();
     const fs::path     questions = dir / L"questions";
     if (relay) prepare_prompt_relay(questions);
-    const std::wstring args = current_arguments() + L" --elevated-child " +
-                              (relay ? L"--prompt-dir " + quote_argument(questions.wstring()) : std::wstring(L"--non-interactive")) +
-                              L" --event-file " + quote_argument(events.wstring());
+    std::wstring args = current_arguments() + L" --elevated-child " +
+                        (relay ? L"--prompt-dir " + quote_argument(questions.wstring()) : std::wstring(L"--non-interactive")) +
+                        L" --event-file " + quote_argument(events.wstring());
+#ifdef _WIN32
+    if (args.find(L"--cancel-event") == std::wstring::npos) args += g_cancel_event_argument;
+#endif
     // Its events are shown as they come (complete lines only), and its questions answered here.
     bool        has_result = false;
     std::string pending;
@@ -411,7 +430,7 @@ bool has_command(const std::vector<std::string>& args)
         "prereq", "prereq-elevated", "rollback", "skip", "config", "keygen", "sign", "pack", "release", "release-manifest",
         "startup", "confirm"};
     // Options followed by a value: global ones, and those a setup accepts (`--choice modify` is no command).
-    static const std::set<std::string> with_value = {"--log",     "--lang", "--scope",  "--relocated", "--event-file", "--dir",
+    static const std::set<std::string> with_value = {"--log",     "--lang", "--scope",  "--relocated", "--event-file", "--dir", "--cancel-event",
                                                      "--options", "--set",  "--choice", "--capture-dir", "--setup-dir", "--prompt-dir"};
     for (size_t i = 1; i < args.size(); ++i)
         if (args[i] == "--help" || args[i] == "-h" || args[i] == "--version" || args[i] == "-v") return true;
@@ -478,13 +497,17 @@ bool g_app_inferred = false;   // --app was deduced from the _cyinstall folder: 
 std::optional<int> relocate_if_needed(const GlobalOptions& g, const std::string& app_id, std::optional<Scope> scope)
 {
     if (!g.relocated.empty()) return std::nullopt;
+    std::wstring passed_on;   // the cancellation event of this process is the one of its copy too
+#ifdef _WIN32
+    if (current_arguments().find(L"--cancel-event") == std::wstring::npos) passed_on = g_cancel_event_argument;
+#endif
     if (auto receipt = find_installed(app_id, scope))
         return cli::run_relocated_if_needed(receipt->install_dir, (g_app_inferred ? L" --app " + quote_argument(widen(app_id)) : L"") +
-                                            (g.portable_dir.empty() ? portable_argument() : L""));
+                                            (g.portable_dir.empty() ? portable_argument() : L"") + passed_on);
     // No receipt (repair rebuilds it): this engine may still run from the installation folder.
     const fs::path engine_dir = current_executable().parent_path();
     if (engine_dir.filename() == kEngineFolder && app_id_of_engine(current_executable()) == app_id)
-        return cli::run_relocated_if_needed(engine_dir.parent_path(), g_app_inferred ? L" --app " + quote_argument(widen(app_id)) : L"");
+        return cli::run_relocated_if_needed(engine_dir.parent_path(), (g_app_inferred ? L" --app " + quote_argument(widen(app_id)) : L"") + passed_on);
     return std::nullopt;
 }
 
@@ -560,6 +583,7 @@ int main(int argc, char** cargv)
     app.add_option("--portable-dir",g.portable_dir,"Portable application folder (normally inferred by its bundled updater)");
     app.add_option("--relocated", g.relocated)->group("");   // internal, docs/05-installer.md §11
     app.add_flag("--delegated", g.delegated)->group("");      // internal, docs/08-updater.md §4
+    app.add_option("--cancel-event", g.cancel_event)->group("");   // internal: the cancellation event of the first process
     app.add_flag("--elevated-child", g.elevated_child)->group("");   // internal, docs/05-installer.md §12
     app.add_option("--event-file", g.event_file)->group("");         // internal
     app.add_option("--prompt-dir", g.prompt_dir)->group("");         // internal
@@ -800,7 +824,39 @@ int main(int argc, char** cargv)
         return app.exit(e);
     } catch (const CLI::ParseError& e) {
         app.exit(e);
+        // A program reading the JSON output gets its result line for a wrong command line too.
+        if (std::find(args.begin(), args.end(), "--json") != args.end()) {
+            JsonEventSink sink;
+            report_error(sink, ExitCode::InvalidArgs, e.what());
+        }
         return static_cast<int>(ExitCode::InvalidArgs);
+    }
+
+    // Cancellation by the program that started this one (docs/07-cli.md §5), passed on to the copies
+    // this process starts (relocated, elevated).
+#ifdef _WIN32
+    if (g.cancel_event.empty()) g.cancel_event = "Local\\CyInstaller-Cancel-" + std::to_string(GetCurrentProcessId());
+    watch_cancel_event(widen(g.cancel_event));
+    g_cancel_event_argument = L" --cancel-event " + quote_argument(widen(g.cancel_event));
+#endif
+
+    // Running from a temporary copy of the engine (--relocated): the copy is deleted when this process
+    // ends, whatever the outcome (success, refusal, error), never before the work is over. Only the
+    // folder this executable really runs from is ever deleted.
+    struct RelocatedCopy {
+        fs::path dir;
+        ~RelocatedCopy()
+        {
+            try {
+                if (!dir.empty()) schedule_delayed_delete({{dir, true}});
+            } catch (...) {
+            }
+        }
+    } relocated_copy;
+    if (!g.relocated.empty()) {
+        std::error_code ec;
+        const fs::path  dir = path_from_utf8(g.relocated);
+        if (fs::equivalent(dir, current_executable().parent_path(), ec) && !ec) relocated_copy.dir = dir;
     }
 
     const bool force_interactive = install_interactive || repair_interactive || modify_interactive;
@@ -866,8 +922,7 @@ int main(int argc, char** cargv)
             if (!uninstall_req.keep.empty() && !uninstall_req.clean)
                 throw Error(ExitCode::InvalidArgs, "--keep only makes sense with --clean");
             if (auto code = relocate_if_needed(g, uninstall_req.app_id, uninstall_req.scope)) return *code;
-            if (!g.relocated.empty()) uninstall_req.relocation_dir = path_from_utf8(g.relocated);
-            return finish(session, run_uninstall(uninstall_req, session.ctx()));
+            return finish(session, run_uninstall(uninstall_req, session.ctx()));   // the temporary copy: relocated_copy
         }
 
         if (*verify) {
@@ -880,15 +935,7 @@ int main(int argc, char** cargv)
             repair_req.ask   = repair_interactive;
             if (!repair_dir.empty()) repair_req.install_dir = path_from_utf8(repair_dir);
             if (auto code = relocate_if_needed(g, repair_req.app_id, repair_req.scope)) return *code;
-            int code = 0;
-            try {
-                code = finish(session, run_repair(repair_req, session.ctx()));
-            } catch (...) {
-                if (!g.relocated.empty()) schedule_delayed_delete({{path_from_utf8(g.relocated), true}});
-                throw;
-            }
-            if (!g.relocated.empty()) schedule_delayed_delete({{path_from_utf8(g.relocated), true}});
-            return code;
+            return finish(session, run_repair(repair_req, session.ctx()));
         }
 
         if (*modify) {
@@ -931,14 +978,8 @@ int main(int argc, char** cargv)
             // Installing replaces the engine copy: run from a temporary copy.
             if (!update_req.download_only)
                 if (auto code = relocate_if_needed(g, update_req.app_id, update_req.scope)) return *code;
-            json result;
-            try {
-                result = run_update(update_req, session.ctx());
-            } catch (...) {
-                if (!g.relocated.empty()) schedule_delayed_delete({{path_from_utf8(g.relocated), true}});
-                throw;
-            }
-            if (!g.relocated.empty()) schedule_delayed_delete({{path_from_utf8(g.relocated), true}});
+            const json result = run_update(update_req, session.ctx());
+            // The engine of the release did the work and wrote its own result: only its exit code is ours.
             if (result.contains("delegated_exit_code")) return result["delegated_exit_code"].get<int>();
             return finish(session, result);
         }
@@ -946,15 +987,7 @@ int main(int argc, char** cargv)
         if (*rollback) {
             rollback_req.scope = parse_scope(g.scope);
             if (auto code = relocate_if_needed(g, rollback_req.app_id, rollback_req.scope)) return *code;
-            int code = 0;
-            try {
-                code = finish(session, run_rollback(rollback_req, session.ctx()));
-            } catch (...) {
-                if (!g.relocated.empty()) schedule_delayed_delete({{path_from_utf8(g.relocated), true}});
-                throw;
-            }
-            if (!g.relocated.empty()) schedule_delayed_delete({{path_from_utf8(g.relocated), true}});
-            return code;
+            return finish(session, run_rollback(rollback_req, session.ctx()));
         }
 
         if (*skip) return finish(session, run_skip(skip_app, parse_scope(g.scope), skip_version));
@@ -1075,7 +1108,18 @@ int main(int argc, char** cargv)
     } catch (const ElevationRequired& e) {
         // A machine-wide installation: the same command again, elevated, its events and questions here.
         if (g.elevated_child || g.no_elevate) return report_error(session.events(), e.code(), e.what());
-        return run_elevated_copy(session, e);
+        int code = static_cast<int>(ExitCode::Error);
+        try {
+            code = run_elevated_copy(session, e);
+        } catch (const Error& failure) {
+            code = report_error(session.events(), failure.code(), failure.what());
+        } catch (const std::exception& failure) {
+            code = report_error(session.events(), ExitCode::Error, failure.what());
+        }
+        // Rights refused for an update the application quit for: it is not left closed.
+        if (code == static_cast<int>(ExitCode::ElevationDenied) && update->parsed() && update_req.relaunch && !update_req.download_only)
+            restart_after_failed_update(update_req, session.events());
+        return code;
     } catch (const Error& e) {
         return report_error(session.events(), e.code(), e.what());
     } catch (const std::exception& e) {

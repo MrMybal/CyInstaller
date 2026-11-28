@@ -1,9 +1,12 @@
 #include "cyi/fs_util.hpp"
 
 #include "cyi/error.hpp"
+#include "cyi/platform.hpp"
 #include "cyi/text.hpp"
 #include "sys.hpp"
 
+#include <atomic>
+#include <cstdio>
 #include <fstream>
 #include <random>
 #include <sstream>
@@ -13,16 +16,32 @@ namespace cyi {
 void write_text_atomic(const fs::path& file, const std::string& content)
 {
     fs::create_directories(file.parent_path());
+    // One temporary name per writer: two engines started together never write into the same file.
+    static std::atomic<unsigned> counter{0};
     fs::path tmp = file;
-    tmp += L".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) throw Error(ExitCode::Error, "cannot write " + path_to_utf8(tmp));
-        out << content;
-        out.flush();
-        if (!out) throw Error(ExitCode::Error, "cannot write " + path_to_utf8(tmp));
+    tmp += widen("." + std::to_string(current_process_id()) + "-" + std::to_string(++counter) + ".tmp");
+    bool written = false;
+    if (std::FILE* out = sys::open_file(tmp, "wb")) {
+        written = content.empty() || std::fwrite(content.data(), 1, content.size(), out) == content.size();
+        // The data reaches the disk before the rename: a power loss never leaves an empty or
+        // half-written file under the final name.
+        written = sys::sync_file(out) && written;
+        written = std::fclose(out) == 0 && written;
     }
-    if (!sys::rename_path(tmp, file, true)) throw Error(ExitCode::Error, "cannot replace " + path_to_utf8(file));
+    const auto discard = [&] {
+        std::string ignored;
+        sys::delete_file(tmp, ignored);
+    };
+    if (!written) {
+        discard();
+        throw Error(ExitCode::Error, "cannot write " + path_to_utf8(tmp));
+    }
+    try {
+        if (!sys::rename_path(tmp, file, true)) throw Error(ExitCode::Error, "cannot replace " + path_to_utf8(file));
+    } catch (...) {
+        discard();
+        throw;
+    }
 }
 
 void write_json_atomic(const fs::path& file, const nlohmann::json& value)

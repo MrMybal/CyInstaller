@@ -121,6 +121,7 @@ Runner::~Runner()
 void Runner::start(Task task, std::string lang)
 {
     if (thread_.joinable()) thread_.join();
+    cancel_.reset();   // a Cancel clicked during the previous operation (the check) is not for this one
     sink_.reset();
     sink_.set_lang(lang);
     finished_ = false;

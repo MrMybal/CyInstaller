@@ -189,7 +189,10 @@ pid_t spawn(const fs::path& exe, const std::wstring& args, const fs::path& worki
     }
     posix_spawnattr_t attr;
     posix_spawnattr_init(&attr);
-    short flags = POSIX_SPAWN_SETPGROUP;   // own process group: a timeout kills the whole group
+    // A captured program gets its own process group: a timeout kills the whole group. One that keeps
+    // our terminal (pkexec asking a password in a console, a delegated engine) stays in our group: in a
+    // background group, reading the terminal would stop it for good, and Ctrl+C would not reach it.
+    short flags = stdout_fd >= 0 ? POSIX_SPAWN_SETPGROUP : 0;
     if (new_session) flags = POSIX_SPAWN_SETSID;
     posix_spawnattr_setflags(&attr, flags);
     posix_spawnattr_setpgroup(&attr, 0);
@@ -204,18 +207,23 @@ pid_t spawn(const fs::path& exe, const std::wstring& args, const fs::path& worki
 
 int wait_exit_code(pid_t pid, const std::function<void()>& while_waiting = {})
 {
-    int status = 0;
+    int  status = 0;
+    bool reaped = false;
     if (while_waiting) {
         for (;;) {
             const pid_t r = ::waitpid(pid, &status, WNOHANG);
+            if (r == pid) reaped = true;
             if (r == pid || (r < 0 && errno != EINTR)) break;
             while_waiting();
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
     } else {
-        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        pid_t r = 0;
+        while ((r = ::waitpid(pid, &status, 0)) < 0 && errno == EINTR) {
         }
+        reaped = r == pid;
     }
+    if (!reaped) return -1;   // its exit code is unknown: never reported as a success
     if (WIFEXITED(status)) return WEXITSTATUS(status);
     if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
     return 1;
@@ -234,6 +242,34 @@ fs::path home_dir()
 fs::path xdg(const char* var, const fs::path& fallback)
 {
     if (auto v = env_var(var); v && !v->empty() && fs::path(*v).is_absolute()) return fs::path(*v);
+    return fallback;
+}
+
+// A folder of the person as the desktop names it (xdg-user-dirs: <config>/user-dirs.dirs), for
+// instance XDG_DESKTOP_DIR="$HOME/Bureau" on a French session. `fallback` when it is not set there.
+fs::path xdg_user_dir(const fs::path& config_home, const fs::path& home, const char* name, const fs::path& fallback)
+{
+    std::ifstream in(config_home / "user-dirs.dirs");
+    std::string   line;
+    const std::string key = std::string(name) + "=";
+    while (std::getline(in, line)) {
+        const size_t start = line.find_first_not_of(" \t");
+        if (start == std::string::npos || line.compare(start, key.size(), key) != 0) continue;
+        std::string value = line.substr(start + key.size());
+        while (!value.empty() && (value.back() == '\r' || value.back() == ' ' || value.back() == '\t')) value.pop_back();
+        if (value.size() < 2 || value.front() != '"' || value.back() != '"') continue;
+        value = value.substr(1, value.size() - 2);
+        std::string path;
+        for (size_t i = 0; i < value.size(); ++i) {
+            if (value[i] == '\\' && i + 1 < value.size()) path += value[++i];
+            else path += value[i];
+        }
+        fs::path dir;
+        if (path.rfind("$HOME/", 0) == 0) dir = home / path.substr(6);
+        else if (!path.empty() && path.front() == '/') dir = path;
+        // "$HOME" alone, or "$HOME/": the folder is disabled on this desktop.
+        if (!dir.empty() && dir.lexically_normal() != home.lexically_normal()) return dir;
+    }
     return fallback;
 }
 
@@ -286,8 +322,9 @@ KnownFolders known_folders(Scope scope)
     k.programfiles = root / "opt";
     k.programs     = machine ? k.programfiles : home / ".local/opt";
     k.programdata  = root / "var/lib";
-    k.documents    = home / "Documents";
-    k.desktop      = home / "Desktop";
+    // The names the desktop gave them (~/Bureau on a French session), not always "Desktop"/"Documents".
+    k.documents    = sandbox ? home / "Documents" : xdg_user_dir(k.appdata, home, "XDG_DOCUMENTS_DIR", home / "Documents");
+    k.desktop      = sandbox ? home / "Desktop" : xdg_user_dir(k.appdata, home, "XDG_DESKTOP_DIR", home / "Desktop");
     k.startmenu    = machine ? root / "usr/local/share/applications" : k.localappdata / "applications";
     k.startup      = machine ? root / "etc/xdg/autostart" : k.appdata / "autostart";
     k.temp         = sandbox ? root / "tmp" : fs::path(env_var("TMPDIR").value_or("/tmp"));
@@ -362,6 +399,12 @@ void give_back_user_folders()
 void prepare_process()
 {
     if (::geteuid() == 0) ::umask(022);   // installed files readable by every user
+    // The program that reads our output may go away (an application that started its updater through
+    // a pipe, then quit as asked): the next write must fail quietly, not kill the update half-way.
+    ::signal(SIGPIPE, SIG_IGN);
+    // Children are waited for: with SIGCHLD ignored (inherited from the program that started us),
+    // waitpid would fail and every child would look successful.
+    ::signal(SIGCHLD, SIG_DFL);
 }
 
 fs::path current_executable()
@@ -1106,27 +1149,41 @@ RunResult run_captured(const fs::path& exe, const std::wstring& args, const RunO
         }
         if (all && !pending.empty() && options.on_output) options.on_output(pending);
     };
+    // The program is done when it exits, not when its output closes: a script that starts something
+    // in the background ("app &") leaves the pipe open in that child. Once the program has exited,
+    // what is left to read is read for a moment, then the wait ends, without killing anything.
+    int                                   status = 0;
+    bool                                  reaped = false;
+    std::chrono::steady_clock::time_point grace{};
     while (true) {
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-        if (left.count() <= 0) {
+        const auto now = std::chrono::steady_clock::now();
+        if (reaped && now >= grace) break;
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
+        if (!reaped && left.count() <= 0) {
             result.timed_out = true;
             ::kill(-pid, SIGKILL);   // the whole process group
             break;
         }
         pollfd p{fds[0], POLLIN, 0};
-        const int r = ::poll(&p, 1, static_cast<int>(std::min<long long>(left.count(), 500)));
+        const int r = ::poll(&p, 1, reaped ? 50 : static_cast<int>(std::min<long long>(left.count(), 200)));
         if (r < 0 && errno == EINTR) continue;
         if (r > 0) {
             char          buf[4096];
             const ssize_t n = ::read(fds[0], buf, sizeof(buf));
-            if (n <= 0) break;   // the program closed its output
+            if (n <= 0) break;   // every holder closed the output
             pending.append(buf, static_cast<size_t>(n));
             flush(false);
+            continue;
+        }
+        if (!reaped && ::waitpid(pid, &status, WNOHANG) == pid) {
+            reaped = true;
+            grace  = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
         }
     }
     flush(true);
     ::close(fds[0]);
-    result.exit_code = wait_exit_code(pid);
+    if (reaped) result.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 1;
+    else result.exit_code = wait_exit_code(pid);
     if (result.timed_out) result.exit_code = -1;
     return result;
 }
@@ -1264,7 +1321,12 @@ void run_once_at_next_login(Scope scope, const std::string& name, const fs::path
     const RunOnceFiles f = run_once_files(scope, name);
     std::string        command = "exec " + shell_quote(exe.string());
     for (const auto& a : split_arguments(args)) command += " " + shell_quote(a);
-    write_text_atomic(f.script, "#!/bin/sh\nrm -f " + shell_quote(f.desktop.string()) + " \"$0\"\n" + command + "\n");
+    // Machine-wide, the entry is in the autostart folder of every user: only the person who started the
+    // installation goes on with it (others cannot delete the entry, and it is not theirs to finish).
+    std::string only_for;
+    if (scope == Scope::Machine)
+        if (const auto user = invoking_user()) only_for = "[ \"$(id -u)\" = \"" + std::to_string(user->uid) + "\" ] || exit 0\n";
+    write_text_atomic(f.script, "#!/bin/sh\n" + only_for + "rm -f " + shell_quote(f.desktop.string()) + " \"$0\"\n" + command + "\n");
     std::string exec;   // desktop entry Exec: inside double quotes, " ` $ and \ are escaped
     for (char c : f.script.string()) exec += (c == '"' || c == '`' || c == '$' || c == '\\') ? std::string("\\") + c : std::string(1, c);
     write_text_atomic(f.desktop, "[Desktop Entry]\nType=Application\nName=" + name + "\nExec=/bin/sh \"" + exec +

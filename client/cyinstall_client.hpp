@@ -114,7 +114,8 @@ inline std::filesystem::path module_dir()
 inline std::filesystem::path updater_cli() { return module_dir() / L"_cyinstall" / L"cyinstall.exe"; }
 inline std::filesystem::path updater_ui() { return module_dir() / L"_cyinstall" / L"cyinstall-ui.exe"; }
 
-// False when the application was not installed by CyInstaller (development build, portable copy).
+// False when the application is not managed by CyInstaller (development build, plain copy of the
+// files). True for an installation and for a CyInstaller portable copy, which has its own engine.
 inline bool installed()
 {
     std::error_code ec;
@@ -123,8 +124,24 @@ inline bool installed()
 
 // --- Running the updater --------------------------------------------------------------------------
 
+// Asks a running updater to cancel its operation (docs/07-cli.md §5): `pid` is the process id `run`
+// gave through `process_id`. The updater ends the current step, undoes what it did and exits with
+// code 6. False if that process is gone.
+inline bool cancel(DWORD pid)
+{
+    const std::wstring name  = L"Local\\CyInstaller-Cancel-" + std::to_wstring(pid);
+    const HANDLE       event = OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str());
+    if (!event) return false;
+    const bool ok = SetEvent(event) != 0;
+    CloseHandle(event);
+    return ok;
+}
+
 // Runs `cyinstall.exe --json <args>` and waits. `on_event` receives each JSON line (progress...).
-inline Result run(const std::vector<std::wstring>& args, const std::function<void(const std::string&)>& on_event = {})
+// `process_id`, when given, receives the id of the updater as soon as it has started (for `cancel`,
+// from another thread).
+inline Result run(const std::vector<std::wstring>& args, const std::function<void(const std::string&)>& on_event = {},
+                  DWORD* process_id = nullptr)
 {
     Result result;
     if (!installed()) return result;
@@ -151,6 +168,7 @@ inline Result run(const std::vector<std::wstring>& args, const std::function<voi
     }
     CloseHandle(write_end);
     CloseHandle(pi.hThread);
+    if (process_id) *process_id = pi.dwProcessId;
 
     std::string pending;
     char        buf[4096];
@@ -296,7 +314,13 @@ inline std::string json_string(const std::string& json, const char* key)
         char c = (*raw)[i];
         if (c == '\\' && i + 2 < raw->size()) {
             c = (*raw)[++i];
-            c = c == 'n' ? '\n' : c == 't' ? '\t' : c;
+            if (c == 'u' && i + 5 < raw->size()) {   // \u00XX: the control characters JSON escapes this way
+                const unsigned long code = std::strtoul(raw->substr(i + 1, 4).c_str(), nullptr, 16);
+                i += 4;
+                if (code < 0x80) out += static_cast<char>(code);
+                continue;
+            }
+            c = c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c == 'b' ? '\b' : c == 'f' ? '\f' : c;
         }
         out += c;
     }

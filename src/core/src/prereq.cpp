@@ -626,7 +626,7 @@ json get_json(const std::string& url, const std::vector<std::string>& hosts)
     }
 }
 
-Downloaded download_installer(const PrereqItem& item, OperationContext& ctx, EventSink& ev)
+Downloaded locate_and_download(const PrereqItem& item, OperationContext& ctx, EventSink& ev)
 {
     const auto&    s   = item.definition.source;
     const auto&    v   = item.vars;
@@ -684,6 +684,17 @@ Downloaded download_installer(const PrereqItem& item, OperationContext& ctx, Eve
     return d;
 }
 
+// The answer of a download source (GitHub, the .NET release metadata) that does not have the
+// expected shape is an error of this prerequisite like the others, not of the whole operation.
+Downloaded download_installer(const PrereqItem& item, OperationContext& ctx, EventSink& ev)
+{
+    try {
+        return locate_and_download(item, ctx, ev);
+    } catch (const json::exception& e) {
+        throw Error(ExitCode::PrereqMissing, item.name + ": unexpected answer from the download source (" + e.what() + ")");
+    }
+}
+
 void verify_installer(const PrereqItem& item, const Downloaded& d, EventSink& ev)
 {
     const auto& vf      = item.definition.verify;
@@ -728,8 +739,9 @@ struct Execution {
     bool timed_out = false;
 };
 
+// `visible`: the installer was given its interactive arguments, its window must be seen.
 Execution execute_installer(const fs::path& file, const std::vector<std::string>& args, bool msi, int timeout_s,
-                            EventSink& ev)
+                            bool visible, EventSink& ev)
 {
     std::wstring extra;
     for (const auto& a : args) extra += L" " + quote_argument(widen(a));
@@ -741,10 +753,11 @@ Execution execute_installer(const fs::path& file, const std::vector<std::string>
         line = L"/i " + quote_argument(file.wstring()) + extra;
     } else if (ext == ".cmd" || ext == ".bat") {
         exe  = system_directory() / L"cmd.exe";
-        line = L"/d /s /c \"" + quote_argument(file.wstring()) + extra + L"\"";
+        line = L"/d /s /c \"\"" + file.wstring() + L"\"" + extra + L"\"";
     }
     RunOptions opts;
     opts.working_dir = file.parent_path();
+    opts.hidden      = !visible;   // hidden, an installer waiting for a click would wait until its time-out
     opts.timeout     = std::chrono::seconds(timeout_s);
     opts.on_output   = [&](const std::string& l) { ev.log(LogLevel::Debug, "  " + l); };
     const RunResult r = run_captured(exe, line, opts);
@@ -829,6 +842,7 @@ json plan_item(const PrereqItem& item, const fs::path& file, bool interactive)
             {"file", path_to_utf8(file)},
             {"sha256", sha256_file(file)},
             {"args", interactive && !in.args_interactive.empty() ? in.args_interactive : in.args_silent},
+            {"visible", interactive && !in.args_interactive.empty()},
             {"msi", in.msi},
             {"timeout_s", in.timeout_s},
             {"success_codes", in.success_codes},
@@ -934,7 +948,7 @@ json run_prereq_plan(const json& plan, EventSink& ev)
             continue;
         }
         const Execution e = execute_installer(file, item.value("args", std::vector<std::string>{}), item.value("msi", false),
-                                              item.value("timeout_s", 600), ev);
+                                              item.value("timeout_s", 600), item.value("visible", false), ev);
         r["exit_code"] = e.exit_code;
         r["status"]    = classify(e, item);
         results.push_back(r);

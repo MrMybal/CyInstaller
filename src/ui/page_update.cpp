@@ -161,25 +161,50 @@ void App::page_update_offer()
     }
 }
 
+// Asks the application that opened this window to close: the process it named (--wait-pid), and only
+// if that process really is this application (a program of its installation folder). A number that
+// another program got in the meantime is never sent a close request. Worker thread: no T() here, the
+// step label is translated by the engine messages.
+void App::close_waiting_application(EventSink& events)
+{
+    if (!cfg_.wait_pid || !receipt_) return;
+    const auto names   = manifest_ ? manifest_->processes.extra_names : std::vector<std::string>{};
+    const auto running = find_processes(receipt_->install_dir, names, receipt_->install_dir / kEngineFolder);
+    const auto it = std::find_if(running.begin(), running.end(), [&](const ProcessInfo& p) { return p.pid == cfg_.wait_pid; });
+    if (it == running.end()) return;   // already gone
+    events.step("close", StepStatus::Start, "Closing the application");
+    close_processes({*it}, std::chrono::seconds(15));
+    events.step("close", StepStatus::Done);
+}
+
 json App::run_update_task(OperationContext& ctx)
 {
-    // Ask the application to close (it gave its process id), then update.
-    if (cfg_.wait_pid) {
-        ctx.events.step("close", StepStatus::Start, T("Closing the application"));
-        close_processes({{cfg_.wait_pid, {}}}, std::chrono::seconds(15));
-        ctx.events.step("close", StepStatus::Done);
-    }
     UpdateRequest r;
     r.app_id          = receipt_->app_id;
     r.scope           = receipt_->scope;
     r.version         = check_.value("latest_version", "");
-    r.apply_only      = check_.value("downloaded", false);
-    r.wait_pid        = cfg_.wait_pid;
-    r.relaunch        = cfg_.relaunch;
-    r.relaunch_args   = cfg_.relaunch_args;
     r.engine_dir      = cfg_.engine_dir;
     r.install_prereqs = true;
     r.prereqs_decided = true;
+
+    // Everything is downloaded and verified first, while the application is still open: a network
+    // problem or a cancellation at this point costs nothing, the application was not touched.
+    {
+        UpdateRequest prepare = r;
+        prepare.download_only = true;
+        const json prepared   = run_update(prepare, ctx);
+        const int  code       = prepared.value("code", 1);
+        if (code != static_cast<int>(ExitCode::UpdateReady)) return prepared;   // up to date, or what went wrong
+    }
+    ctx.cancel.throw_if_cancelled();
+
+    // Then the application is asked to close, and what was prepared is installed. If that fails, the
+    // engine starts the version still installed again (relaunch).
+    close_waiting_application(ctx.events);
+    r.apply_only    = true;
+    r.wait_pid      = cfg_.wait_pid;
+    r.relaunch      = cfg_.relaunch;
+    r.relaunch_args = cfg_.relaunch_args;
     return run_update(r, ctx);
 }
 
@@ -248,18 +273,14 @@ void App::keep_current_version()
         run_confirm(receipt_->app_id, receipt_->scope);
     } catch (const std::exception&) {
     }
-    if (cfg_.wait_pid) close_processes({{cfg_.wait_pid, {}}}, std::chrono::seconds(15));
+    // The application quit when it opened this window (startup check): nothing to close, it is started again.
     relaunch_installed_app();
     finish(0);
 }
 
 json App::run_rollback_task(OperationContext& ctx)
 {
-    if (cfg_.wait_pid) {
-        ctx.events.step("close", StepStatus::Start, T("Closing the application"));
-        close_processes({{cfg_.wait_pid, {}}}, std::chrono::seconds(15));
-        ctx.events.step("close", StepStatus::Done);
-    }
+    close_waiting_application(ctx.events);
     RollbackRequest r;
     r.app_id    = receipt_->app_id;
     r.scope     = receipt_->scope;

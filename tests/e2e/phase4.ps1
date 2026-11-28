@@ -188,7 +188,7 @@ Check ($r.Result.resumes_after_restart -eq $true -and $r.Result.message -like '*
 $command = (Get-ItemProperty $runOnce -ErrorAction SilentlyContinue).$entry
 # The paths of this test make the command longer than RunOnce accepts: a script that deletes itself.
 $script = Join-Path $sandbox 'LocalAppData\CyInstaller\resume\CyInstaller-mrmybal.reboot.cmd'
-Check ($command.Length -le 259 -and $command -like '*cmd.exe* /d /c *' -and (Test-Path $script)) "a long command goes through a script: $command"
+Check ($command.Length -le 259 -and $command -like '*cmd.exe* /d /s /c ""*""' -and (Test-Path $script)) "a long command goes through a script: $command"
 Check ((Get-Content $script -Raw) -like "*cyinstall.exe*--install-prereqs --after-restart*") "the script runs the same command, marked --after-restart"
 # The sign-in after the restart: Windows deletes the RunOnce value, then runs it.
 Remove-ItemProperty $runOnce -Name $entry

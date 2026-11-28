@@ -49,6 +49,7 @@ private:
 class CancellationToken {
 public:
     void cancel() noexcept { cancelled_ = true; }
+    void reset() noexcept { cancelled_ = false; }   // before a new operation: a past request does not cancel it
     bool cancelled() const noexcept { return cancelled_; }
     void throw_if_cancelled() const;   // throws cyi::Error(Cancelled)
 

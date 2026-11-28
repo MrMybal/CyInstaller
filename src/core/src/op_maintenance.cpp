@@ -168,16 +168,20 @@ json run_verify(const VerifyRequest& req, OperationContext& ctx)
     for (const auto& p : report.prerequisites_missing) ev.log(LogLevel::Warn, "missing prerequisite: " + p);
     for (const auto& f : report.extra) ev.log(LogLevel::Debug, "not installed by the setup: " + f);
 
+    // A receipt rebuilt after a loss lists no file yet: nothing was really checked.
+    if (r->rebuilt) ev.log(LogLevel::Warn, "the installation record was rebuilt and lists no file yet: run repair to complete it");
+
     json result = report.to_json();
     result["app_id"]  = r->app_id;
     result["version"] = r->version;
-    if (report.ok()) {
+    result["receipt_rebuilt"] = r->rebuilt;
+    if (report.ok() && !r->rebuilt) {
         result["code"]    = 0;
         result["status"]  = "ok";
         result["message"] = r->name + " " + r->version + ": installation OK";
     } else {
         const size_t n    = report.missing.size() + report.modified.size() + report.integrations_missing.size() +
-                         (report.engine_missing ? 1 : 0) + report.prerequisites_missing.size();
+                         (report.engine_missing ? 1 : 0) + report.prerequisites_missing.size() + (r->rebuilt ? 1 : 0);
         result["code"]    = static_cast<int>(ExitCode::VerifyFailed);
         result["status"]  = "problems";
         result["error"]   = exit_code_name(ExitCode::VerifyFailed);
@@ -211,6 +215,38 @@ std::optional<std::pair<fs::path, json>> find_orphan_installation(const RepairRe
         }
     }
     return std::nullopt;
+}
+
+// The package of the installed version as its release describes it (name, SHA-256, size), from the
+// update.json of that release, verified with the publisher key of the receipt. For a receipt that
+// does not know its package (rebuilt): what a repair downloads is then verified.
+void release_payload_of(Receipt& r)
+{
+    const fs::path tmp = create_unique_directory(fs::temp_directory_path(), L"cyinstall-rebuild-");
+    struct Cleanup {
+        fs::path dir;
+        ~Cleanup()
+        {
+            std::vector<std::string> e;
+            remove_tree(dir, e);
+        }
+    } cleanup{tmp};
+    auto src = make_release_source(r.github);
+    src->fetch("v" + r.version, "update.json", tmp / L"update.json", {});
+    src->fetch("v" + r.version, "update.json.sig", tmp / L"update.json.sig", {});
+    const auto bytes     = read_file_bytes(tmp / L"update.json");
+    const auto sig_bytes = read_file_bytes(tmp / L"update.json.sig");
+    UpdateManifest um;
+    try {
+        um = UpdateManifest::parse(json::parse(bytes.begin(), bytes.end()));
+    } catch (const json::exception&) {
+        throw Error(ExitCode::IntegrityFailed, "the update.json of version " + r.version + " is not signed by the publisher");
+    }
+    if (um.app_id != r.app_id || um.version.to_string() != r.version ||
+        !verify_signature(bytes, std::string(sig_bytes.begin(), sig_bytes.end()),
+                          follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key)))
+        throw Error(ExitCode::IntegrityFailed, "the update.json of version " + r.version + " is not signed by the publisher");
+    if (const AssetRef* a = um.asset(os_name() + "-" + r.arch, "payload")) r.payload = {a->file, a->sha256, a->size};
 }
 
 // A lost receipt (state folder deleted, profile reset...) is rebuilt from what the installation folder
@@ -271,43 +307,33 @@ Receipt rebuild_receipt(const RepairRequest& req, EventSink& ev)
         throw ElevationRequired("this machine-wide installation needs administrator rights: run from an elevated prompt");
 
     // Without a local package, the checksum of the release package comes from its signed update.json.
-    if (req.payload.empty()) {
-        const fs::path tmp = create_unique_directory(fs::temp_directory_path(), L"cyinstall-rebuild-");
-        struct Cleanup {
-            fs::path dir;
-            ~Cleanup()
-            {
-                std::vector<std::string> e;
-                remove_tree(dir, e);
-            }
-        } cleanup{tmp};
-        auto src = make_release_source(r.github);
-        src->fetch("v" + r.version, "update.json", tmp / L"update.json", {});
-        src->fetch("v" + r.version, "update.json.sig", tmp / L"update.json.sig", {});
-        const auto bytes     = read_file_bytes(tmp / L"update.json");
-        const auto sig_bytes = read_file_bytes(tmp / L"update.json.sig");
-        const UpdateManifest um = UpdateManifest::parse(json::parse(bytes.begin(), bytes.end()));
-        if (um.app_id != r.app_id || um.version.to_string() != r.version ||
-            !verify_signature(bytes, std::string(sig_bytes.begin(), sig_bytes.end()),
-                              follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key)))
-            throw Error(ExitCode::IntegrityFailed, "the update.json of version " + r.version + " is not signed by the publisher");
-        if (const AssetRef* a = um.asset(os_name() + "-" + r.arch, "payload")) r.payload = {a->file, a->sha256, a->size};
-    }
+    if (req.payload.empty()) release_payload_of(r);
     ev.log(LogLevel::Warn, "the receipt of " + r.name + " was lost: rebuilt from " + path_to_utf8(dir / kEngineFolder));
+    // Marked until a repair (or an update) has put the files back and listed them: a repair that
+    // fails after this point is still a full one the next time.
+    r.rebuilt = true;
     save_receipt(r);
     return r;
 }
 
 } // namespace
 
+Receipt detail::rebuild_lost_receipt(const RepairRequest& req, EventSink& ev) { return rebuild_receipt(req, ev); }
+
 json run_repair(const RepairRequest& req, OperationContext& ctx)
 {
     if(portable_root())throw Error(ExitCode::InvalidArgs,"repair of portable applications requires re-extracting the portable archive while preserving user data");
-    const bool rebuilt = !find_installed(req.app_id, req.scope);
-    if (rebuilt) rebuild_receipt(req, ctx.events);
-    Opened           o = open_installation(req.app_id, req.scope);
+    // What an operation that died left is undone first, then the state is read.
+    detail::recover_interrupted(req.app_id, req.scope, ctx.events);
+    const auto found   = find_installed(req.app_id, req.scope);
+    const bool rebuilt = !found || found->rebuilt;   // lost or damaged receipt: every file is restored
+    if (!found) rebuild_receipt(req, ctx.events);
+    Opened           o = open_installation(req.app_id, req.scope, ctx.events);
     Receipt&         r = o.receipt;
     const Manifest&  m = o.manifest;
+    // A receipt rebuilt beside a local package does not know the package of its release: learnt now,
+    // when this repair has to download it.
+    if (rebuilt && req.payload.empty() && r.payload.sha256.empty()) release_payload_of(r);
 
     OperationLock        lock(r.scope, r.app_id, "repair");
     detail::OperationLog oplog(ctx.events, detail::operation_log_path(r.scope, r.app_id, "repair"));
@@ -392,8 +418,15 @@ json run_repair(const RepairRequest& req, OperationContext& ctx)
         if (req.reset_config) {
             std::error_code ec;
             if (fs::exists(r.paths.config, ec)) {
-                tx.backup_and_remove(r.paths.config, sibling(r.paths.config, L".cy-backup"));
-                ev.log(LogLevel::Info, "configuration reset: " + path_to_utf8(r.paths.config));
+                // Same rules as an uninstallation (docs/09 §5): a folder shared with other
+                // applications, or a known folder, is never deleted.
+                const DeleteDecision d = check_deletable(r.paths.config, protected_folders(r.scope), r.identity());
+                if (d.allowed) {
+                    tx.backup_and_remove(r.paths.config, sibling(r.paths.config, L".cy-backup"));
+                    ev.log(LogLevel::Info, "configuration reset: " + path_to_utf8(r.paths.config));
+                } else {
+                    ev.log(LogLevel::Warn, "the configuration folder " + path_to_utf8(r.paths.config) + " is not reset: " + d.reason);
+                }
             }
         }
 
@@ -408,12 +441,13 @@ json run_repair(const RepairRequest& req, OperationContext& ctx)
         detail::create_option_folders(m, r.options, r, tx);
         ev.step("integrate", StepStatus::Start, "Restoring shortcuts and registration");
         std::vector<json> records;
-        apply_integrations({m, vars, r.options, r.scope, ctx.lang}, records, tx, ev);
+        apply_integrations({m, vars, r.options, r.scope, ctx.lang, &r.integrations}, records, tx, ev);
         records.push_back(detail::register_uninstall_entry(m, r, tx));
         r.integrations = std::move(records);
         ev.step("integrate", StepStatus::Done);
 
         r.updated_at = utc_now_iso8601();
+        r.rebuilt    = false;   // the files are back and listed
         detail::write_app_install_json(r, tx);
         save_receipt_tx(r, tx);
 
@@ -455,9 +489,11 @@ json run_repair(const RepairRequest& req, OperationContext& ctx)
 json run_modify(const ModifyRequest& req, OperationContext& ctx)
 {
     if(portable_root())throw Error(ExitCode::InvalidArgs,"portable applications use the components packaged by their publisher");
-    Opened          o = open_installation(req.app_id, req.scope);
+    Opened          o = open_installation(req.app_id, req.scope, ctx.events);
     const Receipt&  r = o.receipt;
     const Manifest& m = o.manifest;
+    if (r.rebuilt)
+        throw Error(ExitCode::VerifyFailed, "the installation record of " + r.name + " was rebuilt and is incomplete: run repair first");
 
     // New option values and component selection.
     const json current  = current_options(m, r);
@@ -546,15 +582,9 @@ json run_modify(const ModifyRequest& req, OperationContext& ctx)
         detail::create_option_folders(m, nr.options, nr, tx);
         ev.step("integrate", StepStatus::Start, "Updating shortcuts and registration");
         std::vector<json> records;
-        apply_integrations({m, vars, nr.options, nr.scope, ctx.lang}, records, tx, ev);
+        apply_integrations({m, vars, nr.options, nr.scope, ctx.lang, &r.integrations}, records, tx, ev);
         records.push_back(detail::register_uninstall_entry(m, nr, tx));
-        std::set<std::string> keep;
-        for (const auto& rec : records) keep.insert(integration_key(rec));
-        for (auto it = r.integrations.rbegin(); it != r.integrations.rend(); ++it) {
-            if (keep.count(integration_key(*it))) continue;
-            remove_integration_undoable(*it, tx, app_state_dir(r.scope, r.app_id) / L"integrations.cy-backup", ev);
-            ev.log(LogLevel::Info, "removed " + describe_integration(*it));
-        }
+        detail::remove_obsolete_integrations(r, r.integrations, records, tx, ev);
         nr.integrations = std::move(records);
         ev.step("integrate", StepStatus::Done);
 

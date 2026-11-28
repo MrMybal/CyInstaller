@@ -21,6 +21,7 @@
 
 namespace cyi {
 class Transaction;
+struct RepairRequest;
 }
 
 namespace cyi::detail {
@@ -155,9 +156,20 @@ struct Opened {
     Receipt  receipt;
     Manifest manifest;
 };
-// The receipt and the manifest copy of an installation. Throws NotInstalled / ElevationDenied / InvalidManifest.
+// Undoes what an operation that died left on `app_id` (its journal), under the lock of the application,
+// in the scopes this process may write. Called before the state of the application is read: files
+// without a receipt, or a receipt that no longer matches the files, are never taken as the current
+// state. Throws Error(Locked) when another operation is running.
+void recover_interrupted(const std::string& app_id, std::optional<Scope> scope, EventSink& events);
+
+// The receipt and the manifest copy of an installation, after recover_interrupted. Throws
+// NotInstalled / ElevationDenied / InvalidManifest.
 // `require_admin` = false: the operation only reads the installation (update --download-only).
-Opened open_installation(const std::string& app_id, std::optional<Scope> scope, bool require_admin = true);
+Opened open_installation(const std::string& app_id, std::optional<Scope> scope, EventSink& events, bool require_admin = true);
+
+// The receipt of an installation whose receipt was lost or damaged, rebuilt from its folder
+// (op_maintenance.cpp) and saved, marked `rebuilt`. Throws NotInstalled when no folder is found.
+Receipt rebuild_lost_receipt(const RepairRequest& req, EventSink& ev);
 
 // Backup folders that could not be deleted (a running engine) are deleted after exit.
 void schedule_leftover_backups(const Receipt& r);

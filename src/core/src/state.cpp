@@ -4,12 +4,14 @@
 #include "cyi/fs_util.hpp"
 #include "cyi/platform.hpp"
 #include "cyi/text.hpp"
+#include "cyi/version.hpp"
 #include "cyi/portable.hpp"
 #include "cyi/operations.hpp"
 #include "cyi/fs_safety.hpp"
 #include "sys.hpp"
 
 #include <algorithm>
+#include <atomic>
 
 namespace cyi {
 
@@ -73,6 +75,7 @@ json Receipt::to_json() const
         {"previous_version", previous_version.empty() ? json() : json(previous_version)},
         {"payload", {{"file", payload.file}, {"sha256", payload.sha256}, {"size", payload.size}}},
     };
+    if (rebuilt) result["rebuilt"] = true;
     if(portable) {
         const auto relative=[&](const fs::path& path)->std::string {
             if(path.empty())return {};
@@ -102,6 +105,7 @@ Receipt Receipt::from_json(const json& j)
         r.file_name = j.value("file_name", "");
         r.publisher = j.value("publisher", "");
         r.version   = j.at("version").get<std::string>();
+        if (!SemVer::parse(r.version)) throw Error(ExitCode::InvalidManifest, "receipt has an invalid version \"" + r.version + "\"");
         r.channel   = j.value("channel", "stable");
         r.scope     = scope_from_string(j.value("scope", "user")).value_or(Scope::User);
         r.portable  = j.value("portable",false);
@@ -138,6 +142,7 @@ Receipt Receipt::from_json(const json& j)
         for (const auto& p : j.value("prerequisites", json::array())) r.prerequisites.push_back(p);
         if (j.contains("previous_version") && j["previous_version"].is_string())
             r.previous_version = j["previous_version"].get<std::string>();
+        r.rebuilt = j.contains("rebuilt") && j["rebuilt"].is_boolean() && j["rebuilt"].get<bool>();
         if (j.contains("payload") && j["payload"].is_object()) {
             r.payload.file   = j["payload"].value("file", "");
             r.payload.sha256 = j["payload"].value("sha256", "");
@@ -166,7 +171,14 @@ AppIdentity Receipt::identity() const
     return {app_id, name, file_name.empty() ? fallback : file_name};
 }
 
-fs::path state_root(Scope scope) { if(const auto root=portable_root())return *root/kEngineFolder/L"state"; return known_folders(scope).cyi_state; }
+fs::path state_root(Scope scope)
+{
+    if (const auto root = portable_root()) return *root / kEngineFolder / L"state";
+    // With administrator rights, nothing is read from or written to the machine state before it is
+    // known to belong to the administrators.
+    if (scope == Scope::Machine) secure_machine_state_root();
+    return known_folders(scope).cyi_state;
+}
 
 fs::path app_state_dir(Scope scope, std::string_view app_id) {
     if(portable_root()) {
@@ -185,13 +197,13 @@ fs::path app_user_state_dir(Scope scope, std::string_view app_id)
 void secure_machine_state_root()
 {
     if(portable_root())return;
-    static bool done = false;
+    static std::atomic<bool> done{false};
     if (done || sandbox_root() || !is_elevated()) return;
-    done = true;
-    const fs::path root = state_root(Scope::Machine);
+    const fs::path root = known_folders(Scope::Machine).cyi_state;
     std::error_code ec;
-    fs::create_directories(root, ec);
-    sys::restrict_to_administrators(root);
+    fs::create_directories(root.parent_path(), ec);
+    sys::restrict_to_administrators(root);   // throws when the folder cannot be trusted
+    done = true;
 }
 
 fs::path receipt_path(Scope scope, std::string_view app_id) { return app_state_dir(scope, app_id) / L"receipt.json"; }
@@ -202,9 +214,22 @@ std::optional<Receipt> load_receipt(Scope scope, std::string_view app_id)
     const fs::path file = receipt_path(scope, app_id);
     std::error_code ec;
     if (!fs::exists(file, ec)) return std::nullopt;
-    auto receipt=Receipt::from_json(read_json_file(file));
-    if(portable_root()&&!receipt.portable)throw Error(ExitCode::InvalidManifest,"this is not a portable receipt");
-    return receipt;
+    try {
+        auto receipt = Receipt::from_json(read_json_file(file));
+        if (portable_root() && !receipt.portable) throw Error(ExitCode::InvalidManifest, "this is not a portable receipt");
+        return receipt;
+    } catch (const Error& e) {
+        // Written by a newer engine, not readable right now, or a portable copy (whose state is never
+        // rebuilt): reported as it is.
+        if (e.code() != ExitCode::InvalidManifest || portable_root()) throw;
+    }
+    // Damaged (a disk problem, a file edited by hand): the same as lost. It is kept aside, and repair
+    // or the setup rebuild the receipt from the installation folder.
+    fs::path aside = file;
+    aside.replace_filename(L"receipt.damaged.json");
+    fs::remove(aside, ec);
+    fs::rename(file, aside, ec);
+    return std::nullopt;
 }
 
 void save_receipt(const Receipt& receipt)

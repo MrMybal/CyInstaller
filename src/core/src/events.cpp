@@ -239,7 +239,8 @@ void FileEventSink::log(LogLevel level, std::string_view message)
     write("[" + std::string(to_string(level)) + "] " + std::string(message));
 }
 
-void FileEventSink::result(const json& r) { write("result " + r.dump()); }
+// A message that is not valid UTF-8 (a system error text in another code page) never makes the log throw.
+void FileEventSink::result(const json& r) { write("result " + r.dump(-1, ' ', false, json::error_handler_t::replace)); }
 
 // --- TeeEventSink -----------------------------------------------------------------------------
 

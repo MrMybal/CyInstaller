@@ -33,7 +33,12 @@ std::pair<fs::path, int> split_icon(const std::string& resolved)
     if (comma != std::string::npos && comma + 1 < resolved.size() &&
         std::all_of(resolved.begin() + static_cast<std::ptrdiff_t>(comma) + 1, resolved.end(),
                     [](char c) { return (c >= '0' && c <= '9') || c == '-'; }))
-        return {path_from_utf8(resolved.substr(0, comma)), std::stoi(resolved.substr(comma + 1))};
+    {
+        try {
+            return {path_from_utf8(resolved.substr(0, comma)), std::stoi(resolved.substr(comma + 1))};
+        } catch (const std::exception&) {   // "x,-" or a number that does not fit: part of the path then
+        }
+    }
     return {path_from_utf8(resolved), 0};
 }
 
@@ -236,7 +241,11 @@ void apply_integrations(const IntegrationContext& c, std::vector<json>& records,
         const RegistryLocation env = environment_location(c.scope);
         for (const auto& d : p.dirs) {
             const std::string dir     = narrow(c.vars.resolve_path(d).wstring());
-            std::string       current = registry_get_string(env, "Path").value_or("");
+            // A Path that exists but cannot be read as text is never replaced by this one folder.
+            const auto        read    = registry_get_string(env, "Path");
+            if (!read && registry_value_exists(env, "Path"))
+                throw Error(ExitCode::Error, "the PATH variable cannot be read: it is left untouched");
+            std::string       current = read.value_or("");
             json              r       = registry_record("path_env", env);
             r["dir"]                  = dir;
             const bool existed        = path_var_contains(current, dir);
@@ -255,7 +264,16 @@ void apply_integrations(const IntegrationContext& c, std::vector<json>& records,
     for (const auto& g : m.registry) {
         if (!evaluate_condition(g.when, c.options)) continue;
         const RegistryLocation key     = registry_location(c.scope, c.vars.resolve(g.key));
-        const bool             existed = registry_key_exists(key);
+        const bool             present = registry_key_exists(key);
+        // A key this installation created at an earlier operation is still its own.
+        const bool owned = present && c.previous &&
+                           std::any_of(c.previous->begin(), c.previous->end(), [&](const json& old) {
+                               return old.is_object() && old.value("type", "") == "registry_key" && old.value("hive", "") == key.hive &&
+                                      iequals(old.value("key", ""), key.key);
+                           });
+        if (owned)
+            if (auto snap = registry_snapshot(key)) tx.undo_restore_registry_key(key.hive, key.key, *snap);
+        const bool existed = present && !owned;
         for (const auto& [name, value] : g.values.items()) {
             const bool value_existed = existed && registry_value_exists(key, name);
             if (value.is_number_integer()) {
@@ -271,7 +289,7 @@ void apply_integrations(const IntegrationContext& c, std::vector<json>& records,
                 record(records, tx, std::move(r), value_existed);
             }
         }
-        if (!existed) record(records, tx, registry_record("registry_key", key), false);
+        if (!existed) record(records, tx, registry_record("registry_key", key), owned);
     }
 }
 
@@ -298,7 +316,9 @@ void remove_integration(const json& r, EventSink& events)
         notify_associations_changed();
     } else if (type == "path_env") {
         const RegistryLocation loc     = loc_of(r);
-        const std::string      current = registry_get_string(loc, "Path").value_or("");
+        const auto             read    = registry_get_string(loc, "Path");
+        if (!read) return;   // absent, or not readable as text: nothing of ours to remove safely
+        const std::string      current = *read;
         const std::string      dir     = normalize_path_entry(r.value("dir", ""));
         std::string            updated;
         for (const auto& p : split_path_var(current)) {

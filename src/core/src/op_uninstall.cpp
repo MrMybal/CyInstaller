@@ -158,6 +158,8 @@ std::optional<HookDef> stage_post_uninstall_hook(const Manifest& m, const Variab
 json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
 {
     if(portable_root())throw Error(ExitCode::InvalidArgs,"portable applications are removed by deleting their folder; back up user data first");
+    // What an operation that died left is undone first, then the state is read.
+    detail::recover_interrupted(req.app_id, req.scope, ctx.events);
     std::optional<Receipt> found = find_installed(req.app_id, req.scope);
     if (!found) throw Error(ExitCode::NotInstalled, req.app_id + " is not installed");
     const Receipt& r = *found;
@@ -187,6 +189,9 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
     Transaction::recover(r.scope, r.app_id, ev);
     ev.log(LogLevel::Info, r.name + " " + r.version + " (" + std::string(to_string(r.scope)) + ") in " +
                                narrow(r.install_dir.wstring()) + (req.clean ? " - clean" : ""));
+    if (r.rebuilt && !req.clean)
+        ev.log(LogLevel::Warn, "the installation record was rebuilt and lists no file: the files of the application stay in " +
+                                   path_to_utf8(r.install_dir) + " (run repair first, or uninstall with --clean)");
 
     // The manifest copy gives the hooks, the process rules and the legacy leftovers.
     const std::optional<Manifest> m = detail::load_installed_manifest(r);
@@ -222,13 +227,27 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
 
     // Application folders.
     ev.step("remove_data", StepStatus::Start, "Removing application data");
+    // What is kept wins over what is deleted: a cache or log folder that is, or contains, a folder to
+    // keep (configuration and data in one folder, for instance) is left alone.
+    std::vector<fs::path> kept_paths;
+    for (const auto& t : category_targets(r))
+        if (!t.path.empty() && !should_delete(t.category, req)) kept_paths.push_back(normalize_path(t.path));
     std::set<std::string> handled;   // the same folder may be declared twice
     for (const auto& t : category_targets(r)) {
-        if (t.path.empty() || !handled.insert(to_lower_ascii(path_to_utf8(normalize_path(t.path)))).second) continue;
+        if (t.path.empty()) continue;
+        const fs::path normalized = normalize_path(t.path);
+        const bool     deletes    = should_delete(t.category, req);
+        const auto     holds_kept = std::find_if(kept_paths.begin(), kept_paths.end(),
+                                                 [&](const fs::path& k) { return path_is_within(k, normalized); });
+        if (deletes && holds_kept != kept_paths.end()) {
+            ev.log(LogLevel::Warn, "not deleting " + path_to_utf8(t.path) + ": it holds " + path_to_utf8(*holds_kept) + ", which is kept");
+            continue;
+        }
+        if (!handled.insert(to_lower_ascii(path_to_utf8(normalized))).second) continue;
         std::error_code ec;
         if (!fs::exists(t.path, ec)) continue;
         const json item = {{"category", to_string(t.category)}, {"path", path_to_utf8(t.path)}};
-        if (!should_delete(t.category, req)) {
+        if (!deletes) {
             kept.push_back(item);
             continue;
         }

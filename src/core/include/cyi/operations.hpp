@@ -133,6 +133,10 @@ nlohmann::json run_modify(const ModifyRequest& request, OperationContext& ctx);
 nlohmann::json run_check(const CheckRequest& request, OperationContext& ctx);
 nlohmann::json run_update(const UpdateRequest& request, OperationContext& ctx);
 nlohmann::json run_rollback(const RollbackRequest& request, OperationContext& ctx);
+// An update asked with `relaunch` could not happen after the application was told to quit: starts the
+// version that is still installed again, once the application has exited and unless it still runs.
+// `run_update` does it by itself; front ends call it when they fail before reaching it (rights refused).
+void restart_after_failed_update(const UpdateRequest& request, EventSink& events) noexcept;
 nlohmann::json run_skip(const std::string& app_id, std::optional<Scope> scope, const std::string& version);
 // Startup confirmation (docs/08 §3): `startup` counts a launch of an updated version that has not
 // confirmed yet (code 103 once too many), `confirm` ends the watch.

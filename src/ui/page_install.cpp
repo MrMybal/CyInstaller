@@ -115,8 +115,16 @@ void App::relaunch_elevated_install()
 void App::resume_install(const fs::path& answers)
 {
     const json a = read_json_file(answers);
-    std::vector<std::string> errors;
-    remove_tree(answers.parent_path(), errors);
+    // The folder made for these answers is deleted, and only that one: never the folder of a file
+    // this option was merely pointed at.
+    const fs::path folder = answers.parent_path();
+    bool           ours   = path_to_utf8(folder.filename()).rfind("cyinstall-answers-", 0) == 0;   // the window that asked for rights
+    for (const Scope s : {Scope::User, Scope::Machine})   // or the run after a restart: {cyi_state}/resume/<app id>
+        ours = ours || path_equals(folder.parent_path(), known_folders(s).cyi_state / L"resume");
+    if (ours) {
+        std::vector<std::string> errors;
+        remove_tree(folder, errors);
+    }
     if (auto s = scope_from_string(a.value("scope", ""))) scope_ = *s;
     refresh_install_defaults();
     dir_              = a.value("dir", dir_);

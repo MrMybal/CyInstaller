@@ -25,6 +25,28 @@ namespace {
 
 bool read_line(std::string& line)
 {
+#ifdef _WIN32
+    // A console gives its text in its own code page through the byte functions: an "é" typed in a
+    // folder name would not be UTF-8. Read as Unicode, then converted.
+    const HANDLE in   = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD        mode = 0;
+    if (in && in != INVALID_HANDLE_VALUE && GetConsoleMode(in, &mode)) {
+        std::wstring wide;
+        for (;;) {
+            wchar_t buf[256];
+            DWORD   n = 0;
+            if (!ReadConsoleW(in, buf, static_cast<DWORD>(std::size(buf)), &n, nullptr) || n == 0) {
+                if (wide.empty()) return false;
+                break;
+            }
+            wide.append(buf, n);
+            if (wide.back() == L'\n') break;
+        }
+        while (!wide.empty() && (wide.back() == L'\n' || wide.back() == L'\r')) wide.pop_back();
+        line = narrow(wide);
+        return true;
+    }
+#endif
     if (!std::getline(std::cin, line)) return false;
     if (!line.empty() && line.back() == '\r') line.pop_back();
     // Text piped by PowerShell may start with a UTF-8 byte order mark.
@@ -79,8 +101,9 @@ const OptionChoice* find_choice(const OptionDef& o, const std::string& answer)
     for (const auto& c : o.choices)
         if (iequals(c.value, answer)) return &c;
     // Also accept the position in the list ("2").
-    if (!answer.empty() && std::all_of(answer.begin(), answer.end(), ::isdigit)) {
-        const size_t i = std::stoul(answer);
+    if (!answer.empty() && answer.size() <= 6 &&
+        std::all_of(answer.begin(), answer.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+        const size_t i = std::stoul(answer);   // at most six digits: always fits
         if (i >= 1 && i <= o.choices.size()) return &o.choices[i - 1];
     }
     return nullptr;

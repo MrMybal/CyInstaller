@@ -12,7 +12,7 @@ Les noms portent le suffixe `.exe` sur Windows.
 | `--app <id>` | L'app installée avec cet id (lue dans `{cyi_state}\apps\<id>\receipt.json`). |
 | exécuté depuis `<install_dir>\_cyinstall\` sans `--app` | L'app à laquelle appartient ce dossier (lue dans `_cyinstall/app-install.json`). Vaut pour `uninstall`, `verify`, `repair`, `modify`, `check`, `update`, `rollback`, `skip`, `config` et `info`, dans les deux exécutables. Ailleurs, `--app` est obligatoire. |
 | setup (`*-setup.exe`) | L'app dont le manifeste est embarqué. |
-| `--source <chemin ou URL>` | Un manifeste (`cyinstaller.json`) ou un payload local, pour `install`. |
+| `--manifest <fichier> --payload <zip ou URL>` | Un manifeste (`cyinstaller.json`) et son paquet, pour `install`. |
 | `--repo <owner/repo>` | Une app pas encore installée : manifeste et `update.json` lus depuis ses releases. |
 
 ## 2. Options globales
@@ -43,12 +43,11 @@ cyinstall manifest validate <cyinstaller.json>
 ### Installation et maintenance
 
 ```powershell
-cyinstall install   [--repo <o/r> | --source <chemin> | --manifest <cyinstaller.json> --payload <zip|URL> [--sha256 <hash>]]
+cyinstall install   [--repo <o/r> | --manifest <cyinstaller.json> --payload <zip|URL> [--sha256 <hash>]]
                     [--version <x.y.z>] [--channel stable|beta]
                     [--dir <dossier>] [--components a,b] [--options <fichier.json>] [--set clé=valeur]...
                     [--interactive] [--all-options] [--defaults]
                     [--install-prereqs] [--install-optional-prereqs]
-                    [--no-launch] [--allow-downgrade]
 
 cyinstall maintenance --app <id>            # (UI) écran Modifier / Réparer / Désinstaller
 cyinstall modify    --app <id> [--options <fichier.json>] [--set clé=valeur]... [--components a,b]
@@ -266,7 +265,6 @@ Avec `--json`, chaque ligne de stdout est un objet JSON complet (format *JSON Li
 | `step` | `step`, `status` (`start`, `done`, `skipped`, `failed`), `label` (texte localisé) |
 | `progress` | `step`, `current`, `total`, `percent`, `speed_bps` (téléchargements) |
 | `log` | `level` (`debug`, `info`, `warn`, `error`), `message` |
-| `prompt_required` | `question`, `reason` — une décision était nécessaire en mode non interactif ; suivi d'un `result` en échec |
 | `result` | `code`, `status`, plus les données propres à la commande |
 
 Identifiants d'étapes : `resolve`, `verify_manifest`, `prereq_check`, `prereq_download`, `prereq_install`,
@@ -310,9 +308,15 @@ moteur a sa version française.
 
 ### Annulation
 
-- Envoyer la ligne `{"cmd":"cancel"}` sur stdin du processus, ou
-- signaler l'événement nommé `Local\CyInstaller-Cancel-<pid>`, ou
+- **Windows** : signaler l'événement nommé `Local\CyInstaller-Cancel-<pid>` (`<pid>` = le processus `cyinstall.exe`
+  que l'appelant a lancé). C'est le moyen prévu pour une application qui lance l'updater sans console
+  (`CREATE_NO_WINDOW`) : `OpenEventW(EVENT_MODIFY_STATE, FALSE, nom)` puis `SetEvent`. L'événement est créé par le
+  moteur à son démarrage et transmis à ses copies (copie relocalisée, copie élevée, `--cancel-event` interne) : un seul
+  nom suffit quel que soit le processus qui travaille réellement.
+- **Linux** : `SIGINT` ou `SIGTERM` au processus.
 - Ctrl+C dans une console.
+
+Le moteur n'écoute pas stdin (il peut être celui de l'application appelante).
 
 Le moteur termine l'étape atomique en cours, effectue le retour arrière et renvoie `6` (`CANCELLED`).
 Une fois l'étape `apply` commencée, l'annulation est refusée (`log` d'avertissement) jusqu'à la fin de l'étape.

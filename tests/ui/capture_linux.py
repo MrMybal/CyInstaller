@@ -207,6 +207,11 @@ def main():
     saved = dict(env)
     env['DISPLAY'] = ':9876'   # no server there: the window cannot open
     env.pop('WAYLAND_DISPLAY', None)
+    # Nor the default Wayland socket of the session (wayland-0 in XDG_RUNTIME_DIR, as under WSLg):
+    # without this, a real window opens and waits for somebody to click.
+    no_runtime = work / 'no-runtime'
+    no_runtime.mkdir(mode=0o700, exist_ok=True)
+    env['XDG_RUNTIME_DIR'] = str(no_runtime)
     code, _ = run(setup100)
     env.clear()
     env.update(saved)

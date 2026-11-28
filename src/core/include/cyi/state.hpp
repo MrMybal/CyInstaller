@@ -58,6 +58,9 @@ struct Receipt {
     std::vector<fs::path>    created_dirs;
     std::vector<nlohmann::json> prerequisites;   // { id, found_version, state, installed_by_cyinstaller }
     std::string              previous_version;
+    // Rebuilt from the installation folder after the original was lost or damaged: the file list is
+    // not known yet. The next repair restores every file of the package and clears it.
+    bool                     rebuilt = false;
     struct Payload {
         std::string file;     // file name of the package
         std::string sha256;
@@ -80,11 +83,16 @@ fs::path app_state_dir(Scope scope, std::string_view app_id);
 fs::path app_user_state_dir(Scope scope, std::string_view app_id);
 
 // Restricts %ProgramData%\CyInstaller to SYSTEM and Administrators (users can only read), so that
-// nothing an elevated operation relies on can be planted or changed by a user. Once per process;
-// does nothing without administrator rights or in a sandbox.
+// nothing an elevated operation relies on can be planted or changed by a user. A folder somebody
+// without rights created beforehand is set aside, never read. Once per process, before the first
+// access with administrator rights (state_root does it); nothing without those rights or in a sandbox.
 void secure_machine_state_root();
 fs::path receipt_path(Scope scope, std::string_view app_id);
 
+// The receipt of an installation, or nothing when there is none. A receipt that cannot be understood
+// (damaged file) is set aside as receipt.damaged.json and reported as missing: repair, or the setup
+// run again, rebuilds it from the installation folder like a lost one. Throws for a receipt written
+// by a newer engine, or a file that cannot be read.
 std::optional<Receipt> load_receipt(Scope scope, std::string_view app_id);
 void                   save_receipt(const Receipt& receipt);
 std::vector<Receipt>   list_receipts(Scope scope);

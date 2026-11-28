@@ -138,14 +138,34 @@ private:
             std::wstring extra;
             if (hop == 0)   // headers (If-None-Match, Accept) are for the first host only
                 for (const auto& [k, v] : headers) extra += widen(k) + L": " + widen(v) + L"\r\n";
-            if (!WinHttpSendRequest(r.request.get(), extra.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : extra.c_str(),
-                                    extra.empty() ? 0 : static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-                !WinHttpReceiveResponse(r.request.get(), nullptr))
-                throw_net("request failed for " + url);
-
-            DWORD size = sizeof(r.status);
-            WinHttpQueryHeaders(r.request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                WINHTTP_HEADER_NAME_BY_INDEX, &r.status, &size, WINHTTP_NO_HEADER_INDEX);
+            const auto send = [&] {
+                if (!WinHttpSendRequest(r.request.get(), extra.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : extra.c_str(),
+                                        extra.empty() ? 0 : static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+                    !WinHttpReceiveResponse(r.request.get(), nullptr))
+                    throw_net("request failed for " + url);
+                r.status   = 0;
+                DWORD size = sizeof(r.status);
+                WinHttpQueryHeaders(r.request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                    WINHTTP_HEADER_NAME_BY_INDEX, &r.status, &size, WINHTTP_NO_HEADER_INDEX);
+            };
+            send();
+            // A proxy that asks who is there (company networks): the session of the person answers,
+            // with the scheme the proxy proposes (Negotiate, else NTLM). Never a typed password, and
+            // only for the proxy, not for the server.
+            for (int attempt = 0; r.status == 407 && attempt < 2; ++attempt) {
+                DWORD supported = 0, first = 0, target = 0;
+                if (!WinHttpQueryAuthSchemes(r.request.get(), &supported, &first, &target) || target != WINHTTP_AUTH_TARGET_PROXY) break;
+                const DWORD scheme = (supported & WINHTTP_AUTH_SCHEME_NEGOTIATE) ? WINHTTP_AUTH_SCHEME_NEGOTIATE
+                                     : (supported & WINHTTP_AUTH_SCHEME_NTLM)    ? WINHTTP_AUTH_SCHEME_NTLM
+                                                                                 : 0;
+                if (!scheme) break;
+                DWORD level = WINHTTP_AUTOLOGON_SECURITY_LEVEL_LOW;
+                WinHttpSetOption(r.request.get(), WINHTTP_OPTION_AUTOLOGON_POLICY, &level, sizeof(level));
+                if (!WinHttpSetCredentials(r.request.get(), WINHTTP_AUTH_TARGET_PROXY, scheme, nullptr, nullptr, nullptr)) break;
+                send();
+            }
+            if (r.status == 407)
+                throw Error(ExitCode::NetworkError, "the proxy of this network asks for a sign-in that could not be done automatically (HTTP 407)");
 
             if (r.status == 301 || r.status == 302 || r.status == 303 || r.status == 307 || r.status == 308) {
                 std::string location = narrow(query_header_string(r.request.get(), WINHTTP_QUERY_LOCATION));
@@ -166,8 +186,19 @@ private:
             total = std::wcstoull(len.c_str(), nullptr, 10);
 
         fs::create_directories(destination.parent_path());
+        // One partial file per process: two downloads of the same file never write into each other,
+        // and nothing is left behind when this one fails.
         fs::path part = destination;
-        part += L".part";
+        part += L"." + std::to_wstring(GetCurrentProcessId()) + L".part";
+        struct Discard {
+            const fs::path& file;
+            bool            done = false;
+            ~Discard()
+            {
+                std::error_code ec;
+                if (!done) fs::remove(file, ec);
+            }
+        } discard{part};
         {
             std::ofstream out(part, std::ios::binary | std::ios::trunc);
             if (!out) throw Error(ExitCode::Error, "cannot write " + path_to_utf8(part));
@@ -194,6 +225,7 @@ private:
         }
         if (!MoveFileExW(part.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING))
             win::throw_error("cannot move downloaded file to " + path_to_utf8(destination));
+        discard.done = true;
     }
 
     Internet session_;

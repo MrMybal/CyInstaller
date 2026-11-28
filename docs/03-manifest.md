@@ -439,7 +439,7 @@ Points d'accroche où le moteur exécute un programme fourni par l'app.
 
 | Hook | Moment | Dossier de travail |
 |------|--------|--------------------|
-| `pre_install` | avant la copie des fichiers (nouvelle installation) | dossier temporaire d'extraction |
+| `pre_install` | avant la copie des fichiers (nouvelle installation) | dossier temporaire d'extraction (pour ce hook, `{install_dir}` désigne ce dossier : `{install_dir}/_hooks/…` y trouve les scripts du paquet) |
 | `post_install` | après installation et intégrations | `{install_dir}` |
 | `pre_update` | avant le remplacement des fichiers | `{install_dir}` (ancienne version) |
 | `post_update` | après mise à jour | `{install_dir}` (nouvelle version) |

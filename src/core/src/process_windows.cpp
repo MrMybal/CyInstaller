@@ -22,10 +22,17 @@ fs::path process_image(DWORD pid)
     return fs::path(std::wstring(buf, size));
 }
 
+// A process that cannot be opened is not a process that is gone: one running with more rights (the
+// application started as administrator) refuses, and is still there.
 bool is_running(uint32_t pid)
 {
     win::Handle h(OpenProcess(SYNCHRONIZE, FALSE, pid));
-    return h && WaitForSingleObject(h.get(), 0) == WAIT_TIMEOUT;
+    if (h) return WaitForSingleObject(h.get(), 0) == WAIT_TIMEOUT;
+    if (GetLastError() != ERROR_ACCESS_DENIED) return false;   // ERROR_INVALID_PARAMETER: no such process
+    win::Handle query(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    DWORD       code = 0;
+    if (query && GetExitCodeProcess(query.get(), &code)) return code == STILL_ACTIVE;
+    return true;
 }
 
 std::vector<ProcessInfo> still_running(const std::vector<ProcessInfo>& processes)
@@ -101,8 +108,15 @@ std::vector<ProcessInfo> terminate_processes(const std::vector<ProcessInfo>& pro
 bool wait_for_process_exit(uint32_t pid, std::chrono::milliseconds timeout)
 {
     win::Handle h(OpenProcess(SYNCHRONIZE, FALSE, pid));
-    if (!h) return true;   // already gone
-    return WaitForSingleObject(h.get(), static_cast<DWORD>(timeout.count())) == WAIT_OBJECT_0;
+    if (h) return WaitForSingleObject(h.get(), static_cast<DWORD>(timeout.count())) == WAIT_OBJECT_0;
+    if (GetLastError() != ERROR_ACCESS_DENIED) return true;   // already gone
+    // It exists but may not be waited on (more rights than this process): look at it now and then.
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (is_running(pid)) {
+        if (std::chrono::steady_clock::now() >= deadline) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    return true;
 }
 
 std::wstring quote_argument(const std::wstring& arg)
@@ -142,11 +156,10 @@ void schedule_delayed_delete(const std::vector<DelayedDelete>& items)
         else script += (item.recursive ? L" & rmdir /s /q " : L" & rmdir /q ") + quoted;
     }
     script += L" & exit 0";
-    const fs::path cmd = fs::path(_wgetenv(L"ComSpec") ? _wgetenv(L"ComSpec") : L"C:\\Windows\\System32\\cmd.exe");
-    std::wstring   command_line = quote_argument(cmd.wstring()) + L" /d /s /c \"" + script + L"\"";
-
     wchar_t sysdir[MAX_PATH];
     GetSystemDirectoryW(sysdir, MAX_PATH);
+    const fs::path cmd          = fs::path(sysdir) / L"cmd.exe";   // the one of the system, whatever %ComSpec% says
+    std::wstring   command_line = quote_argument(cmd.wstring()) + L" /d /s /c \"" + script + L"\"";
 
     STARTUPINFOW        si{sizeof(si)};
     PROCESS_INFORMATION pi{};

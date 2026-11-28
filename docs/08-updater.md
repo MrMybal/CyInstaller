@@ -76,7 +76,8 @@ démarrera directement en nouvelle version la fois suivante.
 
 Les **options et composants** de l'installation sont conservés. Une option nouvelle dans le manifeste prend sa valeur
 par défaut (et l'utilisateur peut la changer ensuite via *modify*). Une option disparue est retirée du reçu. Un
-composant nouveau, coché par défaut, est ajouté.
+composant nouveau, coché par défaut, est ajouté ; un composant supprimé ou renommé par la nouvelle version est
+simplement retiré de la sélection (ses fichiers partent avec l'ancienne version).
 
 ### Retour arrière
 
@@ -103,7 +104,24 @@ Le moteur fait partie de chaque release de l'app (`_cyinstall\` est recopié à 
 **mettre à jour l'app met à jour son moteur**. Il n'y a pas d'auto-mise à jour séparée.
 
 Si une release exige un protocole plus récent que la copie locale (`engine.min_protocol`), la copie locale télécharge
-`cyinstall-<os>-<arch>.zip` de cette release, le vérifie, et lui délègue l'opération (étape 5).
+`cyinstall-<os>-<arch>.zip` de cette release, le vérifie, et lui délègue l'opération (étape 5). La délégation fonctionne
+aussi depuis la fenêtre (`cyinstall-ui`, updater portable) : la demande est alors réécrite en commande `cyinstall update …`,
+et le résultat affiché est celui du moteur délégué (son code de sortie), jamais un succès par défaut.
+
+### Garanties autour de l'application
+
+- **Préparée = applicable hors ligne.** `update --download-only` (code `102`) télécharge et vérifie le paquet, le
+  manifeste de la version et le moteur de la release : `update --apply` n'a alors plus besoin du réseau.
+- **L'application n'est fermée qu'au dernier moment.** La fenêtre de mise à jour télécharge et vérifie d'abord, pendant
+  que l'application tourne encore ; elle ne lui demande de se fermer qu'avant l'application des fichiers.
+- **Jamais d'application laissée fermée.** Avec `--relaunch`, si la mise à jour échoue (réseau, fichier verrouillé,
+  droits refusés, paquet corrompu…) ou s'il n'y avait rien à installer, la version toujours installée est relancée, sans
+  `--cy-updated-from`. L'application retrouve alors la mise à jour « disponible » à sa prochaine vérification.
+- **Après un retour arrière**, la version quittée est ajoutée aux versions ignorées (sauf si elle est obligatoire) : elle
+  n'est plus reproposée automatiquement, mais reste installable à la demande (`update`, ou `config set skipped_versions`
+  vide).
+- Deux vérifications lancées en même temps (deux fenêtres de l'application) ne se gênent pas : chacune télécharge dans
+  son propre dossier temporaire.
 
 ## 5. Exemples d'appel
 

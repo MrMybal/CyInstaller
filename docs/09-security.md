@@ -16,7 +16,13 @@ c'est une cible. Les règles ci-dessous sont **non négociables** dans le moteur
 
 - Chaque fichier téléchargé est vérifié (**SHA-256 et taille**) avant toute utilisation, contre `update.json`.
 - Les téléchargements vont dans le cache de l'état local, sous un nom temporaire ; ils ne sont renommés qu'après vérification.
-- Le payload est revérifié juste avant extraction (protection contre une modification du cache).
+- Le payload et le moteur de la release sont revérifiés (SHA-256) juste avant utilisation : la marque `.verified` posée
+  au téléchargement ne suffit pas. Un fichier modifié dans le cache est supprimé et l'opération échoue (code `4`).
+- Installation machine : `%ProgramData%\CyInstaller` est créé avec un descripteur réservé aux administrateurs (propriétaire
+  `Administrators`). S'il a été **créé à l'avance par un compte sans droits** (tout utilisateur peut créer un dossier dans
+  `%ProgramData%`), il est mis de côté (`CyInstaller.untrusted-…`) et jamais lu : un journal ou un reçu qu'il contient ne
+  peut pas être rejoué avec des droits élevés. Le moteur d'une release utilisé par une opération élevée est extrait dans
+  ce cache protégé, pas dans `%TEMP%`.
 - Extraction zip : refus des chemins absolus, des `..`, des liens symboliques, des noms réservés Windows (`CON`, `NUL`…)
   et de tout chemin qui sortirait du dossier de staging (*zip slip*).
 

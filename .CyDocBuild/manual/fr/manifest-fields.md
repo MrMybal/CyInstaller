@@ -4,7 +4,7 @@ title: Champs de cyinstaller.json
 description: Types des champs et contraintes de structure.
 section: Référence
 order: 210
-sourceRevision: 1
+sourceRevision: 2
 parent: manifest
 ---
 
@@ -21,6 +21,7 @@ Cette référence suit `schema/cyinstaller.schema.json` dans les sources distrib
 | `app` | `object` | oui | `{"additionalProperties":false,"required":["id","name","publisher"]}` |
 | `source` | `object` | oui | `{"required":["github"]}` |
 | `platforms` | `object` | oui | `{"additionalProperties":false}` |
+| `linux_packages` | `object` | non | `{"additionalProperties":false}` |
 | `portable` | `object` | non | `{"additionalProperties":false}` |
 | `install` | `object` | non | `{"additionalProperties":false}` |
 | `paths` | `object` | non | `{"additionalProperties":false}` |
@@ -78,6 +79,34 @@ Cette référence suit `schema/cyinstaller.schema.json` dans les sources distrib
 | `archs` | `array` | non | `{"uniqueItems":true,"default":["x64"]}` |
 | `min_os` | `string` | non | `{"pattern":"^\\d+(\\.\\d+){0,3}$"}` |
 | `main_executable` | `string` | oui | — |
+
+## `root.linux_packages` {#fields-40}
+
+| Champ | Type ou définition | Obligatoire | Contraintes / défaut |
+| --- | --- | --- | --- |
+| `run` | `boolean` | non | `{"default":true}` |
+| `deb` | `object` | non | `{"additionalProperties":false}` |
+
+## `root.linux_packages.deb` {#fields-41}
+
+| Champ | Type ou définition | Obligatoire | Contraintes / défaut |
+| --- | --- | --- | --- |
+| `enabled` | `boolean` | non | `{"default":false}` |
+| `package` | `string` | non | — |
+| `maintainer` | `string` | non | `{"pattern":"^[^\\r\\n\\u0000]*$"}` |
+| `depends` | `string` | non | `{"pattern":"^[^\\r\\n\\u0000]*$"}` |
+| `section` | `string` | non | `{"default":"utils","pattern":"^[^\\r\\n\\u0000]*$"}` |
+| `apt` | `object` | non | `{"additionalProperties":false}` |
+
+## `root.linux_packages.deb.apt` {#fields-42}
+
+| Champ | Type ou définition | Obligatoire | Contraintes / défaut |
+| --- | --- | --- | --- |
+| `enabled` | `boolean` | non | `{"default":false}` |
+| `uri` | `string` | non | `{"pattern":"^$\|^https://[^\\s@?#]+$"}` |
+| `suite` | `string` | non | `{"default":"stable"}` |
+| `components` | `array` | non | — |
+| `key_file` | `string` | non | `{"pattern":"^$\|^(?!/)(?![A-Za-z]:)(?!.*(?:^\|/)\\.\\.(?:/\|$))[^\\\\\\u0000]+$"}` |
 
 ## `root.portable` {#fields-6}
 

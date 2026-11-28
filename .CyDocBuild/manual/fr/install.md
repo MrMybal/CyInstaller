@@ -5,7 +5,7 @@ description: Parcourir le setup et choisir le périmètre, les fichiers et les r
 section: Manuel
 parent: overview
 order: 10
-sourceRevision: 3
+sourceRevision: 4
 previous: overview
 next: maintenance
 ---
@@ -22,6 +22,8 @@ chmod +x ./DemoApp-1.0.0-linux-x64-setup.run
 ```
 
 Un setup Linux ouvre l’assistant graphique lorsqu’un bureau est disponible et utilise la console sinon. Lancez une installation personnelle avec votre compte habituel. Choisissez le périmètre partagé dans l’assistant lorsque l’éditeur le propose ; les droits seront demandés au moment nécessaire.
+
+Si l’éditeur fournit un `.deb`, suivez plutôt les [instructions Debian](doc:install#debian) ; les pages de l’assistant ci-dessous concernent le `.run`.
 
 ## Parcourir les pages {#wizard}
 
@@ -56,3 +58,15 @@ Pour un déploiement administré, utilisez le setup de l’éditeur avec des ré
 Préparez `answers.json` avec les champs décrits dans [options et composants](doc:options#answers). Le mode silencieux ne rend pas valides un dossier interdit, une réponse incorrecte ou une élévation refusée. Pour diagnostiquer un problème, conservez le code de sortie et utilisez `--log`.
 
 Après l’installation, consultez la [maintenance](doc:maintenance) et les [mises à jour](doc:updates).
+
+## Installer le paquet Debian/Ubuntu {#debian}
+
+Lorsque l’éditeur propose un `.deb` pour votre architecture, téléchargez-le depuis la release GitHub de l’application et installez ce fichier local :
+
+```sh
+sudo apt install ./DemoApp-1.0.0-linux-x64.deb
+```
+
+APT enregistre une installation partagée sous `/opt/<identifiant-applicatif>` et peut récupérer les dépendances manquantes depuis les dépôts configurés de votre distribution. Aucun dépôt APT éditeur n’est nécessaire. Ce format installe un ensemble fixe de composants et un lanceur dans le menu des applications ; les choix de périmètre, de destination et de composants de l’assistant `.run` ne s’appliquent pas. Ouvrez ensuite l’application normalement et utilisez sa [commande de mise à jour GitHub](doc:updates#linux-packages) pour les prochaines releases. Pour la suppression et la réparation, voir la [maintenance Debian](doc:maintenance#debian).
+
+Une source APT éditeur facultative est installée uniquement si le paquet a été construit avec cette option activée. L’installation du paquet local ne lance pas automatiquement `apt update`. Si APT signale des dépendances absentes ou une opération interrompue, résolvez cette erreur avant de réessayer ; ne décompressez pas manuellement l’application sur les fichiers installés.

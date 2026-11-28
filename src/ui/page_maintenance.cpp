@@ -69,11 +69,11 @@ void App::page_maintenance()
     const bool newer_setup = cfg_.setup && SemVer::parse(cfg_.version) && *SemVer::parse(cfg_.version) > *SemVer::parse(r.version);
     const bool older_setup = cfg_.setup && !cfg_.payload.empty() && SemVer::parse(cfg_.version) &&
                              *SemVer::parse(cfg_.version) < *SemVer::parse(r.version);
-    if (newer_setup) choices.push_back({Action::Upgrade, T("Update"), T("Install the version contained in this setup.")});
-    choices.push_back({Action::Modify, T("Modify"), T("Change the settings or the installed components.")});
+    if (newer_setup && r.package_name.empty()) choices.push_back({Action::Upgrade, T("Update"), T("Install the version contained in this setup.")});
+    if (r.package_name.empty()) choices.push_back({Action::Modify, T("Modify"), T("Change the settings or the installed components.")});
     choices.push_back({Action::Repair, T("Repair"), T("Restore missing or damaged files, shortcuts and registrations.")});
     choices.push_back({Action::Uninstall, T("Uninstall"), T("Remove the application from this computer.")});
-    if (older_setup)
+    if (older_setup && r.package_name.empty())
         choices.push_back({Action::Upgrade, T("Install this older version"),
                            T("Replace the installed version by the older one contained in this setup.")});
 
@@ -102,6 +102,11 @@ void App::page_maintenance()
 void App::page_repair()
 {
     cyui::heading(T("Repair"), 2);
+    if (!receipt_->package_name.empty()) {
+        repair_full_ = true; repair_reset_config_ = false;
+        cyui::callout(cyui::Tone::info, T("The signed GitHub .deb is reinstalled through APT. Personal application data is retained."));
+        return;
+    }
     cyui::textDim("%s", T("Missing or modified files, shortcuts, registrations and prerequisites are restored."));
     cyui::space(10);
     if (cyui::beginProperties("##repair", 260)) {
@@ -122,6 +127,13 @@ void App::page_uninstall()
     const auto& r = *receipt_;
     cyui::heading(T("Uninstall"), 2);
     cyui::space(6);
+    if (!r.package_name.empty()) {
+        bool purge = uninstall_mode_ == 1;
+        cyui::toggleSwitch(T("Also remove package configuration (APT purge)"), &purge);
+        uninstall_mode_ = purge ? 1 : 0;
+        cyui::callout(cyui::Tone::info, T("APT removes the package. Personal application data is retained."));
+        return;
+    }
     const char* modes[] = {T("Standard"), T("Complete"), T("Custom")};
     cyui::segmented("##mode", modes, 3, &uninstall_mode_);
     cyui::space(4);

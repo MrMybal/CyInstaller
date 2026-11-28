@@ -5,7 +5,7 @@ description: Compiler le moteur et l’interface graphique sur Windows ou Linux.
 section: Développeurs
 parent: quickstart
 order: 160
-sourceRevision: 2
+sourceRevision: 3
 previous: quickstart
 next: quickstart#prepare
 ---
@@ -42,6 +42,8 @@ ctest --test-dir build --output-on-failure
 SDL3 est téléchargé et lié statiquement. `build/bin/CyInstallerStudio`, `cyinstall` et `cyinstall-ui` utilisent l’architecture de l’hôte. Gardez-les ensemble et lancez `cmake --build build --target studio_bundle` pour créer le ZIP du Studio dans `build/studio-dist/`. HTTPS nécessite la libcurl d’exécution de la distribution. X11/Wayland/OpenGL sont chargés par SDL3 selon le besoin ; lier le runtime C++ statiquement ne supprime pas toutes les dépendances système.
 
 Une compilation native hérite des exigences glibc de son hôte. Générer une archive applicative portable ne diminue pas ces exigences binaires ; utilisez la compilation de release ci-dessous pour cibler glibc 2.28.
+
+Pour générer des installateurs applicatifs `.deb`, installez aussi `dpkg-deb` (paquet `dpkg`). La configuration facultative d’un dépôt APT éditeur nécessite en plus `gpg` pour valider sa clé publique OpenPGP. Aucun de ces outils n’est nécessaire pour générer les `.run`. L’empaquetage ne diminue pas les exigences glibc des binaires applicatifs ou du moteur ; voir les [formats Linux](doc:publishing#linux-packages).
 
 ## Releases Linux portables {#portable}
 

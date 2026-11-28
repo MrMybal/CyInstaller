@@ -5,7 +5,7 @@ description: Maintenir une application installée et choisir les données à con
 section: Manuel
 parent: overview
 order: 20
-sourceRevision: 2
+sourceRevision: 3
 previous: install
 next: updates
 ---
@@ -44,6 +44,14 @@ Un `receipt.json` illisible est mis de côté sous `receipt.damaged.json`. Pour 
 Relancer un setup hors ligne connu sur ce dossier géré permet également la récupération : même version pour réparer, version supérieure pour mettre à jour, version inférieure refusée. Ce mécanisme n’importe pas un ancien dossier non vide quelconque. Le réseau peut rester nécessaire pour obtenir les fichiers de réparation si aucun paquet local n’est fourni.
 
 Les copies portables suivent un autre parcours : réextrayez une archive portable connue en préservant les dossiers locaux de données utilisateur déclarés. Les commandes de réparation, modification et désinstallation d’une installation classique ne constituent pas l’interface de maintenance portable ; voir les [mises à jour portables](doc:updates#portable).
+
+## Maintenir un paquet Debian natif {#debian}
+
+Pour une installation `.deb`, **Réparer** réinstalle le paquet GitHub courant signé par APT et conserve les données personnelles de l’application. Si seul le reçu global CyInstaller a été perdu, `repair --dir /opt/<app.id>` peut le rétablir depuis le modèle appartenant au paquet. Si ce modèle est lui aussi absent, réinstallez le `.deb` connu avec APT ; ne reconstruisez pas une installation `.run` et n’extrayez pas un ZIP dans `/opt`.
+
+La modification des composants est indisponible : le paquet natif possède un inventaire de fichiers fixe. **Désinstaller** utilise la suppression APT ; la purge facultative supprime les conffiles du paquet, dont une éventuelle source APT fournie par celui-ci. Les données applicatives XDG personnelles sont conservées. Cette purge native n’effectue pas le nettoyage des données utilisateur de CyInstaller. Les conffiles modifiés localement ou devenus obsolètes suivent les règles de conservation de dpkg.
+
+Gardez le nom du paquet et le dossier d’installation stables. Une mise à niveau APT externe d’un paquet généré actualise aussi son enregistrement CyInstaller. Ne lancez pas d’opérations de paquets indépendantes simultanément ; une erreur de verrou APT/dpkg se résout en attendant l’opération en cours, sans supprimer ses fichiers de verrou.
 
 ## Modifier les composants et réglages {#modify}
 

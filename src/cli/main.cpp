@@ -16,6 +16,7 @@
 #include <cyi/signing.hpp>
 #include <cyi/state.hpp>
 #include <cyi/portable.hpp>
+#include <cyi/debian.hpp>
 #include <cyi/update.hpp>
 #include <cyi/text.hpp>
 #include <cyi/version.hpp>
@@ -778,6 +779,15 @@ int main(int argc, char** cargv)
     pack->add_option("--ui", pack_ui, "cyinstall-ui.exe to use (default: next to cyinstall.exe)");
     pack->add_option("--assets", pack_assets, "Folder of the icon and license (default: the manifest's folder)");
 
+    std::string pack_format = "native", deb_directory;
+    pack->add_option("--format", pack_format, "Output format: native (default), exe (Windows), run or deb (Linux)")->check(CLI::IsMember({"native", "exe", "run", "deb"}));
+    auto* deb = app.add_subcommand("deb", "Debian package lifecycle (called by generated maintainer scripts)");
+    deb->require_subcommand(1);
+    auto* deb_register = deb->add_subcommand("register", "Register or refresh a dpkg-owned application");
+    auto* deb_forget = deb->add_subcommand("forget", "Remove a dpkg-owned application's registration");
+    deb_register->add_option("--dir", deb_directory, "Fixed /opt application directory")->required();
+    deb_forget->add_option("--dir", deb_directory, "Fixed /opt application directory")->required();
+
     ReleaseRequest rel_req;
     std::string    rel_manifest, rel_changelog, rel_app_dir, rel_portable_dir, rel_out, rel_key, rel_hooks, rel_previous, rel_notes;
     bool           rel_no_websetup = false;
@@ -1052,6 +1062,9 @@ int main(int argc, char** cargv)
                                     {"public_key", public_key_of(secret)}, {"message", "signed: " + path_to_utf8(sig)}});
         }
 
+        if (*deb_register || *deb_forget)
+            return finish(session, register_debian_package(fs::absolute(path_from_utf8(deb_directory)), static_cast<bool>(*deb_forget), session.events()));
+
         if (*release) {
             rel_req.manifest_file  = fs::absolute(path_from_utf8(rel_manifest));
             rel_req.changelog_file = fs::absolute(path_from_utf8(rel_changelog));
@@ -1073,6 +1086,9 @@ int main(int argc, char** cargv)
         }
 
         if (*pack) {
+            if ((pack_format == "exe" && os_name() != "win") ||
+                ((pack_format == "run" || pack_format == "deb") && os_name() != "linux"))
+                throw Error(ExitCode::InvalidArgs, "the selected installer format must be generated on its matching operating system");
             if (pack_req.online == !pack_payload.empty())
                 throw Error(ExitCode::InvalidArgs, "use --payload <zip> for an offline setup, or --online without --payload");
             pack_req.manifest_file = fs::absolute(path_from_utf8(pack_manifest));
@@ -1082,7 +1098,19 @@ int main(int argc, char** cargv)
             pack_req.ui_exe     = pack_ui.empty() ? current_executable().parent_path() / exe_name("cyinstall-ui")
                                                   : fs::absolute(path_from_utf8(pack_ui));
             if (!pack_assets.empty()) pack_req.assets_dir = fs::absolute(path_from_utf8(pack_assets));
-            json r       = pack_setup(pack_req);
+            json r;
+            if (pack_format == "deb") {
+                if (pack_req.online) throw Error(ExitCode::InvalidArgs, "Debian packages are offline installers; publish them in the signed GitHub release");
+                auto loaded_deb = load_manifest_file(pack_req.manifest_file);
+                if (!loaded_deb.ok()) throw Error(ExitCode::InvalidManifest, loaded_deb.error_summary());
+                const auto work = create_unique_directory(fs::temp_directory_path(), L"cyinstall-deb-");
+                try {
+                    build_debian_package(*loaded_deb.manifest, pack_req.manifest_file, pack_req.payload_file,
+                        pack_req.cli_exe.parent_path(), pack_req.version, system_arch(), work, pack_req.out_file, session.events());
+                } catch (...) { std::vector<std::string> errors; remove_tree(work, errors); throw; }
+                std::vector<std::string> errors; remove_tree(work, errors);
+                r = {{"out", path_to_utf8(pack_req.out_file)}, {"format", "deb"}};
+            } else r = pack_setup(pack_req);
             r["code"]    = 0;
             r["status"]  = "ok";
             r["message"] = "setup written: " + r["file"].get<std::string>();

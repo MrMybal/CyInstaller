@@ -1,4 +1,5 @@
 #include "cyi/operations.hpp"
+#include "cyi/debian.hpp"
 
 #include "cyi/error.hpp"
 #include "cyi/fs_safety.hpp"
@@ -170,13 +171,14 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
     // Confirmation.
     if (!ctx.assume_yes) {
         if (ctx.prompt.interactive()) {
-            std::string q = "Uninstall " + r.name + " " + r.version + (req.clean ? " and delete its data" : "") + "?";
+            std::string q = "Uninstall " + r.name + " " + r.version + (req.clean ? (r.package_name.empty() ? " and delete its data" : " and purge package configuration") : "") + "?";
             if (!ctx.prompt.confirm(q, false)) throw Error(ExitCode::Cancelled, "uninstallation cancelled");
         } else if (req.clean) {
             throw Error(ExitCode::InvalidArgs, "a clean uninstallation deletes user data: confirm it with --yes");
         }
     }
 
+    if (!r.package_name.empty()) return uninstall_debian_package(r, req.clean, ctx, ctx.events);
     std::optional<OperationLock> lock;
     lock.emplace(r.scope, r.app_id, "uninstall");
 

@@ -41,6 +41,8 @@ struct Receipt {
     std::string              channel = "stable";
     Scope                    scope   = Scope::User;
     bool                     portable = false;
+    std::string              package_name;     // nonempty only for dpkg-owned Debian installations
+    std::string              package_version;  // Debian version (SemVer prerelease uses ~)
     std::string              arch    = "x64";
     fs::path                 install_dir;
     std::string              github;

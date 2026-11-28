@@ -5,7 +5,7 @@ description: Générer les fichiers signés et raccorder une application au work
 section: Développeurs
 parent: quickstart
 order: 130
-sourceRevision: 2
+sourceRevision: 3
 previous: integration
 next: security
 ---
@@ -31,6 +31,49 @@ Fournissez `--previous` avec le manifeste de mise à jour signé précédent pou
 Lancez `CyInstallerStudio` en conservant `cyinstall` et `cyinstall-ui` à côté (`.exe` sous Windows). Créez un dossier de projet ou importez un `cyinstaller.json` existant. L’éditeur couvre l’identité, les exécutables par plateforme, les fichiers sources, les notes de version, les composants/options, les prérequis, l’intégration et la signature. Le manifeste avancé préserve les réglages absents des formulaires.
 
 Choisissez le dossier de l’application compilée, la sortie, la plateforme et la version. Conservez la clé privée hors du projet, des dossiers applicatifs et des sorties ; `.cyinstaller/studio.json` ne stocke ni la clé privée ni son emplacement. **Validez**, corrigez les erreurs puis **Générez**. Chaque plateforme nécessite un moteur natif et une application correspondants. Examinez les fichiers avant publication ; le Studio réalise uniquement la génération locale. Node.js, Python et la génération de documentation ne sont pas nécessaires à son utilisation.
+
+## Choisir les formats Linux .run et .deb {#linux-packages}
+
+Dans **Paquet → Formats d’installation Linux** du Studio, sélectionnez **.run**, **.deb** ou les deux. Le format `.run` existant reste activé lorsque cette section est absente. Une même release peut contenir les deux installateurs et une archive portable indépendante. Configurez le moteur avec cette section facultative du manifeste :
+
+```json
+"linux_packages": {
+  "run": true,
+  "deb": {
+    "enabled": true,
+    "package": "example-myapp",
+    "maintainer": "Example Publisher <packages@example.invalid>",
+    "depends": "libc6 (>= 2.28)",
+    "section": "utils"
+  }
+}
+```
+
+Remplacez l’identité du paquet, le mainteneur et les dépendances d’exemple par vos valeurs. `package` vaut `app.id` par défaut ; un nom Debian utilise des lettres minuscules, chiffres, `+`, `.` ou `-` et comporte au moins deux caractères. L’architecture Debian est `amd64` pour `x64`, ou `arm64` ; une préversion SemVer comme `1.2.0-beta.1` devient `1.2.0~beta.1` dans la base des paquets. La release et l’application affichent toujours le SemVer original.
+
+Générez sur l’architecture Linux correspondante avec `dpkg-deb` disponible ; la génération ne nécessite ni root ni fakeroot. `release` ajoute `App-1.2.0-linux-x64.deb` et son entrée signée `assets.linux-x64.deb`. Mettre `run` à `false` omet le `.run` et le setup en ligne ; les assets payload/moteur normaux restent présents. Pour un installateur individuel, `make-setup --format run` et `make-setup --format deb` reprennent les arguments manifeste/payload/version/sortie existants. Windows utilise `--format exe` ou le défaut `native`.
+
+Le `.run` conserve les périmètres utilisateur/machine, composants et hooks de CyInstaller. Le `.deb` est un paquet machine fixe sous `/opt/<app.id>`, avec tous les composants, son updater local et un lanceur de bureau. Le champ Debian `Depends` gère les dépendances système ; les hooks d’installation, actions anciennes et pages interactives de composants/options CyInstaller ne sont pas exécutés par le paquet natif. Gardez les données personnelles dans les emplacements XDG normaux de l’application, hors de l’arborescence `/opt` du paquet. N’écrasez pas une installation `.run` avec un `.deb` ; effectuez d’abord une migration.
+
+**GitHub est la source de release par défaut et suffit.** Publiez ensemble tous les assets signés. Une installation `.deb` sélectionne l’asset `deb` signé ; CyInstaller le vérifie et demande à APT d’installer ce fichier local. Il n’utilise pas le parcours ZIP pour les fichiers appartenant à dpkg et n’ajoute pas de dépôt éditeur. Les dépendances peuvent encore provenir des dépôts déjà configurés par la distribution. Voir les [mises à jour natives](doc:updates#linux-packages).
+
+## Configurer facultativement un dépôt APT éditeur {#apt}
+
+Laissez **Configurer aussi un dépôt APT éditeur** désactivé pour une distribution uniquement par GitHub. Activez ce choix seulement si vous hébergez déjà un dépôt APT signé, puis renseignez son URL HTTPS, sa suite, ses composants et sa **clé publique OpenPGP** au format ASCII armé dans le Studio. La clé est importée dans les ressources du manifeste ; les clés privées sont refusées. Ce format est distinct de la clé de signature Ed25519 des mises à jour CyInstaller. Ajoutez `apt` dans `linux_packages.deb` si vous utilisez directement le manifeste :
+
+```json
+"apt": {
+  "enabled": true,
+  "uri": "https://packages.example.invalid/myapp",
+  "suite": "stable",
+  "components": ["main"],
+  "key_file": "assets/archive-public.asc"
+}
+```
+
+Cette option nécessite aussi `gpg` lors de la génération pour valider la clé publique. Le `.deb` contient `/etc/apt/sources.list.d/<package>.sources` et `/usr/share/keyrings/<package>-archive-keyring.asc`, liés par `Signed-By`. La source est un conffile dpkg ; ses modifications locales suivent donc les règles de conservation de dpkg. L’installation ne lance pas `apt update` ; l’hébergement, les index de paquets, la signature OpenPGP et la publication du dépôt restent à la charge de l’éditeur. Le menu de mise à jour CyInstaller continue d’utiliser la release GitHub signée même lorsque le dépôt facultatif est configuré.
+
+Consultez les contrats natifs Debian du [constructeur de paquets](https://manpages.debian.org/bookworm/dpkg/dpkg-deb.1.en.html) et des [sources APT](https://manpages.debian.org/bookworm/apt/sources.list.5.en.html).
 
 ## Publier des copies portables autonomes {#portable}
 

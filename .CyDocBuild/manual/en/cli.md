@@ -4,7 +4,7 @@ title: Command-line reference
 description: Public commands and options of cyinstall 0.1.0.
 section: Reference
 order: 300
-revision: 1
+revision: 2
 ---
 
 ## Using this reference {#usage}
@@ -55,6 +55,7 @@ Subcommands:
   keygen                      Create an Ed25519 key pair to sign releases
   sign                        Sign a file (writes <file>.sig)
   pack                        Build a setup executable (offline, or --online)
+  deb                         Debian package lifecycle (called by generated maintainer scripts)
   release                     Build a complete signed release from the built application (CI)
   release-manifest            Generate update.json for a release
 ```
@@ -354,6 +355,8 @@ Options:
   --channel TEXT              Channel of an online setup (default stable)
   --ui TEXT                   cyinstall-ui.exe to use (default: next to cyinstall.exe)
   --assets TEXT               Folder of the icon and license (default: the manifest's folder)
+  --format TEXT:{native,exe,run,deb}
+                              Output format: native (default), exe (Windows), run or deb (Linux)
 ```
 
 ## cyinstall release {#release}
@@ -454,4 +457,40 @@ Options:
   --manifest TEXT             cyinstaller.json (application not installed yet)
   --options TEXT              With --manifest: JSON file with option values
   --set TEXT ...              With --manifest: option value key=value
+```
+
+## cyinstall deb {#deb}
+
+```text
+Debian package lifecycle (called by generated maintainer scripts)
+Usage: cyinstall deb [OPTIONS] SUBCOMMAND
+
+Options:
+  -h,--help                   Print this help message and exit
+
+Subcommands:
+  register                    Register or refresh a dpkg-owned application
+  forget                      Remove a dpkg-owned application's registration
+```
+
+## cyinstall deb register {#deb-register}
+
+```text
+Register or refresh a dpkg-owned application
+Usage: cyinstall deb register [OPTIONS]
+
+Options:
+  -h,--help                   Print this help message and exit
+  --dir TEXT REQUIRED         Fixed /opt application directory
+```
+
+## cyinstall deb forget {#deb-forget}
+
+```text
+Remove a dpkg-owned application's registration
+Usage: cyinstall deb forget [OPTIONS]
+
+Options:
+  -h,--help                   Print this help message and exit
+  --dir TEXT REQUIRED         Fixed /opt application directory
 ```

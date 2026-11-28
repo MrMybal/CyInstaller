@@ -5,7 +5,7 @@ description: Choisir le moteur adapté au système et comprendre les limites d�
 section: Manuel
 parent: overview
 order: 40
-sourceRevision: 2
+sourceRevision: 3
 previous: overview
 next: install
 ---
@@ -15,7 +15,7 @@ next: install
 | Cible | Implémentation actuelle |
 | --- | --- |
 | Windows x64 | CLI, assistant CyUI/DirectX 11, setups exécutables et intégrations système natives. |
-| Linux x64 | CLI, assistant CyUI/SDL3, setups `.run`, intégrations XDG et prérequis par gestionnaire de paquets. |
+| Linux x64 | CLI, assistant CyUI/SDL3, installateurs `.run`/`.deb` sélectionnables, intégrations XDG et prérequis par gestionnaire de paquets. Le cycle de vie `.deb` natif utilise APT/dpkg. |
 | Linux arm64 | Compilations et workflow propres à l’architecture, avec les mêmes fonctions Linux. |
 | Windows arm64 / x86 | Une architecture déclarée dans un manifeste ou prérequis ne prouve pas la disponibilité d’un moteur ; le workflow du moteur construit actuellement Windows x64. |
 | macOS | Aucune implémentation native ni workflow de release. |

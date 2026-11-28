@@ -218,6 +218,13 @@ json app_install_json(const Receipt& r)
                 {"install_dir","."},{"paths",state["paths"]},{"options",r.options},{"components",r.components},
                 {"updater","_cyinstall/"+exe_name("cyinstall")}};
     }
+    if (!r.package_name.empty()) {
+        return {{"schema_version", 1}, {"app_id", r.app_id}, {"version", r.version}, {"channel", r.channel},
+                {"scope", "machine"}, {"install_dir", path_to_utf8(r.install_dir)},
+                {"package", {{"type", "deb"}, {"name", r.package_name}}},
+                {"paths", json::object()}, {"options", json::object()}, {"components", r.components},
+                {"updater", path_to_utf8(r.install_dir / kEngineFolder / exe_name("cyinstall"))}};
+    }
     return {
         {"schema_version", 1},
         {"app_id", r.app_id},
@@ -383,7 +390,15 @@ Opened open_installation(const std::string& app_id, std::optional<Scope> scope, 
     if (!r) throw Error(ExitCode::NotInstalled, app_id + " is not installed");
     if (require_admin && r->scope == Scope::Machine && !has_admin_rights_for_machine())
         throw ElevationRequired("this machine-wide installation needs administrator rights: run from an elevated prompt");
+    if (r->package_name.empty() && fs::is_regular_file(r->install_dir / kEngineFolder / "deb-install.json"))
+        throw Error(ExitCode::IntegrityFailed, "this directory is owned by a Debian package; restore its native registration before maintenance");
     auto m = load_installed_manifest(*r);
+    if (!m && !r->package_name.empty()) {
+        Manifest native;
+        native.app.id = r->app_id; native.app.name = r->name; native.github = r->github;
+        native.signing.publisher_key = r->publisher_key;
+        m = std::move(native);
+    }
     if (!m)
         throw Error(ExitCode::InvalidManifest, "the manifest copy of the installation is missing or invalid (" +
                                                    path_to_utf8(r->install_dir / kEngineFolder / L"cyinstaller.json") +

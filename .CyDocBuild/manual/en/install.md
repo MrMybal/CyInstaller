@@ -5,7 +5,7 @@ description: Follow the setup wizard and choose the installation scope, files an
 section: Manual
 parent: overview
 order: 10
-revision: 3
+revision: 4
 previous: overview
 next: maintenance
 ---
@@ -21,7 +21,7 @@ chmod +x ./DemoApp-1.0.0-linux-x64-setup.run
 ./DemoApp-1.0.0-linux-x64-setup.run
 ```
 
-A Linux setup uses the graphical wizard when a desktop is available and the console otherwise. Run a per-user installation as your normal account. Choose the shared scope in the wizard when the publisher supports it; elevation is requested when needed.
+A Linux `.run` setup uses the graphical wizard when a desktop is available and the console otherwise. Run a per-user installation as your normal account. Choose the shared scope in the wizard when the publisher supports it; elevation is requested when needed. If the publisher supplies a `.deb`, use the [Debian installation instructions](doc:install#debian) instead.
 
 ## Follow the pages {#wizard}
 
@@ -56,3 +56,15 @@ For managed deployment, use the publisher's setup with explicit answers:
 Prepare `answers.json` with the fields described in [options and components](doc:options#answers). Silent mode does not make an unsupported folder, invalid answer or denied elevation valid. For diagnosis, retain the exit code and use `--log`.
 
 After installation, see [maintenance](doc:maintenance) and [updates](doc:updates).
+
+## Install the Debian/Ubuntu package {#debian}
+
+When the publisher offers a `.deb` for your architecture, download it from the application's GitHub release and install that local file:
+
+```sh
+sudo apt install ./DemoApp-1.0.0-linux-x64.deb
+```
+
+APT registers a machine-wide installation under `/opt/<application-id>` and may obtain missing dependencies from your distribution's configured repositories. No publisher APT repository is required. This format installs a fixed set of components and a desktop application launcher; the `.run` wizard's scope, destination and component choices do not apply. Open the application normally after installation and use its [GitHub update command](doc:updates#linux-packages) for future releases. For removal and repair, see [Debian maintenance](doc:maintenance#debian).
+
+An optional publisher APT source is installed only when that package was built with it enabled. Installing the local package does not run `apt update` automatically. If APT reports missing dependencies or an interrupted package operation, resolve that error before retrying; do not unpack the application manually over the installed files.

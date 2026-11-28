@@ -60,6 +60,8 @@ else()
     set(CYI_CORE_SYSTEM_LIBS ${CMAKE_DL_LIBS})
 endif()
 
+list(APPEND CYI_CORE_SYSTEM src/debian.cpp)
+
 add_library(cyinstall_core STATIC
     ${CYI_CORE_PORTABLE}
     ${CYI_CORE_SYSTEM}

@@ -121,7 +121,9 @@ void Studio::field(const char* pointer, const char* en, const char* fr) {
         description ? m["app"]["description"].get<std::string>() : directory ? m["install"]["default_dir"].get<std::string>() :
         std::string(pointer)=="/update/default_channel"?"stable":std::string(pointer)=="/portable/config"?"UserData/config":
         std::string(pointer)=="/portable/data"?"UserData/data":std::string(pointer)=="/portable/cache"?"UserData/cache":
-        std::string(pointer)=="/portable/logs"?"UserData/logs":"";
+        std::string(pointer)=="/portable/logs"?"UserData/logs":
+          std::string(pointer)=="/linux_packages/deb/package"?m["app"].value("id", ""):
+          std::string(pointer)=="/linux_packages/deb/section"?"utils":std::string(pointer)=="/linux_packages/deb/apt/suite"?"stable":"";
     if (input(tr(en, fr), value)) {
         if(description){const auto old=m["app"]["description"];m["app"]["description"]={{"en",old},{"fr",old}};}
         if(directory){const auto old=m["install"]["default_dir"];m["install"]["default_dir"]={{"user",old},{"machine",old}};}
@@ -235,9 +237,41 @@ void Studio::draw_package() {
         for (auto* target : platforms) if (ImGui::Selectable(target, p.platform == target)) { p.platform = target; dirty_ = true; }
         ImGui::EndCombo();
     }
-    ImGui::TextWrapped("%s", tr("Generate on the matching target system/architecture. Windows produces .exe; Linux produces .run. The application folder must contain all runtime files.",
-                              "Générez sur le système/architecture cible correspondant. Windows produit un .exe ; Linux un .run. Le dossier applicatif doit contenir tous les fichiers d’exécution."));
+    ImGui::TextWrapped("%s", tr("Generate on the matching target system/architecture. Windows produces .exe; Linux can produce .run and .deb. The application folder must contain all runtime files.",
+                              "Générez sur le système/architecture cible correspondant. Windows produit un .exe ; Linux peut produire un .run et un .deb. Le dossier applicatif doit contenir tous les fichiers d’exécution."));
     dirty_ |= ImGui::Checkbox(tr("Also create an online setup", "Créer aussi un setup en ligne"), &p.websetup);
+    if (ImGui::CollapsingHeader(tr("Linux installer formats", "Formats d’installation Linux"), ImGuiTreeNodeFlags_DefaultOpen)) {
+        flag("/linux_packages/run", "Create a .run installer", "Créer un installateur .run", true);
+        flag("/linux_packages/deb/enabled", "Create a Debian/Ubuntu .deb package", "Créer un paquet Debian/Ubuntu .deb", false);
+        const auto linux_config = p.manifest.value("linux_packages", json::object());
+        const auto deb = linux_config.value("deb", json::object());
+        if (deb.value("enabled", false)) {
+            field("/linux_packages/deb/package", "Debian package name (default: application ID)", "Nom du paquet Debian (défaut : identifiant applicatif)");
+            field("/linux_packages/deb/maintainer", "Package maintainer (Name <email>)", "Mainteneur du paquet (Nom <email>)");
+            field("/linux_packages/deb/depends", "Debian dependencies (Depends field)", "Dépendances Debian (champ Depends)");
+            field("/linux_packages/deb/section", "Debian section (default: utils)", "Section Debian (défaut : utils)");
+            ImGui::TextWrapped("%s", tr("Updates come from signed GitHub Releases. CyInstaller installs the verified .deb through APT; no publisher APT repository is required. The package installs all components under /opt/<application-id>. Keep user data in the application's normal XDG folders.",
+                "Les mises à jour viennent des GitHub Releases signées. CyInstaller fait installer le .deb vérifié par APT ; aucun dépôt APT éditeur n’est nécessaire. Le paquet installe tous les composants sous /opt/<identifiant>. Gardez les données utilisateur dans les dossiers XDG normaux de l’application."));
+            flag("/linux_packages/deb/apt/enabled", "Also configure a publisher APT repository (optional)", "Configurer aussi un dépôt APT éditeur (facultatif)", false);
+            const auto apt = deb.value("apt", json::object());
+            if (apt.value("enabled", false)) {
+                field("/linux_packages/deb/apt/uri", "APT repository URL (HTTPS)", "URL du dépôt APT (HTTPS)");
+                field("/linux_packages/deb/apt/suite", "APT suite (default: stable)", "Suite APT (défaut : stable)");
+                auto components = lines(apt.value("components", json::array({"main"})));
+                if (input(tr("APT components (one per line)", "Composants APT (un par ligne)"), components, true, 60)) {
+                    p.manifest["linux_packages"]["deb"]["apt"]["components"] = split_lines(components); dirty_ = true;
+                }
+                field("/linux_packages/deb/apt/key_file", "OpenPGP public key relative to the manifest", "Clé publique OpenPGP relative au manifeste");
+                if (ImGui::Button(tr("Import APT public key (.asc)", "Importer la clé publique APT (.asc)"))) attempt([&] {
+                    if (const auto file = pick_file(p.manifest_file.parent_path())) {
+                        p.manifest["linux_packages"]["deb"]["apt"]["key_file"] = p.import_apt_key(*file); dirty_ = true;
+                    }
+                });
+                ImGui::TextWrapped("%s", tr("The package adds a .sources file with Signed-By and the supplied OpenPGP public key. Host and sign the APT repository separately; this option does not publish a repository or run apt update. The OpenPGP key is separate from the Ed25519 GitHub update key.",
+                    "Le paquet ajoute un fichier .sources avec Signed-By et la clé publique OpenPGP fournie. Hébergez et signez le dépôt APT séparément ; ce choix ne publie pas de dépôt et ne lance pas apt update. La clé OpenPGP est distincte de la clé Ed25519 des mises à jour GitHub."));
+            }
+        }
+    }
     ImGui::Separator();
     flag("/portable/windows","Create an autonomous portable Windows release","Créer une release portable Windows autonome",false);
     flag("/portable/linux","Create an autonomous portable Linux release","Créer une release portable Linux autonome",false);
@@ -408,8 +442,8 @@ void Studio::draw_json() {
     if(ImGui::Button(tr("Discard draft","Abandonner le brouillon"))){raw_=project_->manifest.dump(2);raw_dirty_=false;}
 }
 void Studio::draw_generate() {
-    ImGui::TextWrapped("%s",tr("Generate a complete signed release: application ZIP, manifest, update.json + signature, engine archive, offline setup, and optional online setup and autonomous portable archive.",
-        "Générez une release signée complète : ZIP applicatif, manifeste, update.json et signature, archive moteur, setup hors ligne, et selon vos choix setup en ligne et archive portable autonome."));
+    ImGui::TextWrapped("%s",tr("Generate a complete signed release: application ZIP, manifest, update.json + signature, engine archive, selected installers (.exe/.run/.deb), and optional online setup and autonomous portable archive.",
+        "Générez une release signée complète : ZIP applicatif, manifeste, update.json et signature, archive moteur, installateurs sélectionnés (.exe/.run/.deb), et selon vos choix setup en ligne et archive portable autonome."));
     ImGui::TextWrapped("%s: %s",tr("Engine folder","Dossier du moteur"),path_to_utf8(engine_).c_str());
     ImGui::TextWrapped("%s: %s",tr("Target","Cible"),project_->platform.c_str());
     if(SemVer::parse(project_->version) && (project_->platform=="win-x64"||project_->platform=="linux-x64"||project_->platform=="linux-arm64")) ImGui::TextWrapped("%s: %s",tr("Output","Sortie"),path_to_utf8(project_->release_dir()).c_str());

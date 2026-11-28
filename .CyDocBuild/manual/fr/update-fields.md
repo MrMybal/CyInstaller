@@ -4,7 +4,7 @@ title: Champs de update.json
 description: Types des champs et contraintes de structure.
 section: Référence
 order: 260
-sourceRevision: 1
+sourceRevision: 2
 parent: update-manifest
 ---
 
@@ -44,6 +44,7 @@ Cette référence suit `schema/update.schema.json` dans les sources distribuées
 | Champ | Type ou définition | Obligatoire | Contraintes / défaut |
 | --- | --- | --- | --- |
 | `payload` | `any` | oui | `{"required":["installed_size"]}` |
+| `deb` | `#/$defs/asset` | non | — |
 | `setup` | `#/$defs/asset` | non | — |
 | `engine` | `#/$defs/asset` | non | — |
 | `portable` | `#/$defs/asset` | non | — |

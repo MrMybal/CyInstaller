@@ -1,5 +1,7 @@
 #include "cyi/manifest.hpp"
 #include "cyi/portable.hpp"
+#include "cyi/debian.hpp"
+#include "cyi/archive.hpp"
 
 #include "cyi/prereq.hpp"
 #include "cyi/text.hpp"
@@ -825,7 +827,7 @@ ManifestLoadResult parse_manifest(const json& doc)
 
     r.unknown_keys(doc, "", {"$schema", "schema_version", "app", "source", "platforms", "install", "paths", "files",
                              "components", "options", "option_pages", "prerequisites", "integration", "processes",
-                               "hooks", "legacy", "update", "signing", "portable"});
+                               "hooks", "legacy", "update", "signing", "portable", "linux_packages"});
 
     // schema_version
     if (const json* sv = r.member(doc, "schema_version", "", true)) {
@@ -1029,6 +1031,52 @@ ManifestLoadResult parse_manifest(const json& doc)
             r.error("/update/confirm_attempts", "must be between 1 and 20");
         for (const auto& c : m.update.channels)
             if (c != "stable" && c != "beta") r.error("/update/channels", "unknown channel \"" + c + "\"");
+    }
+
+    if (const json* packages = r.object(doc, "linux_packages", "")) {
+        r.unknown_keys(*packages, "/linux_packages", {"run", "deb"});
+        m.linux_packages.run = r.boolean(*packages, "run", "/linux_packages", true);
+        if (const json* deb = r.object(*packages, "deb", "/linux_packages")) {
+            const std::string ptr = "/linux_packages/deb";
+            r.unknown_keys(*deb, ptr, {"enabled", "package", "maintainer", "depends", "section", "apt"});
+            auto& d = m.linux_packages.deb;
+            d.enabled = r.boolean(*deb, "enabled", ptr, false);
+            d.package = r.string(*deb, "package", ptr, false, m.app.id);
+            d.maintainer = r.string(*deb, "maintainer", ptr, d.enabled);
+            d.depends = r.string(*deb, "depends", ptr, false);
+            d.section = r.string(*deb, "section", ptr, false, "utils");
+            if (d.enabled && !m.linux_platform.declared) r.error(ptr, "declare platforms.linux before enabling Debian output");
+            if (d.enabled && !valid_debian_package_name(d.package)) r.error(ptr + "/package", "invalid Debian package name (lowercase letters, digits, + . -; at least two characters)");
+            for (const auto& field : {"maintainer", "depends", "section"}) {
+                const auto value = deb->value(field, json());
+                if (value.is_string() && value.get<std::string>().find_first_of("\r\n\0", 0, 3) != std::string::npos)
+                    r.error(ptr + "/" + field, "must be a single control-field line");
+            }
+            if (d.enabled && d.section.empty()) r.error(ptr + "/section", "provide a nonempty Debian section");
+            if (d.enabled && d.maintainer.empty()) r.error(ptr + "/maintainer", "provide the Debian package maintainer");
+            if (const json* apt = r.object(*deb, "apt", ptr)) {
+                const auto ap = ptr + "/apt";
+                r.unknown_keys(*apt, ap, {"enabled", "uri", "suite", "components", "key_file"});
+                d.apt.enabled = r.boolean(*apt, "enabled", ap, false);
+                d.apt.uri = r.string(*apt, "uri", ap, d.apt.enabled);
+                d.apt.suite = r.string(*apt, "suite", ap, false, "stable");
+                if (apt->contains("components")) d.apt.components = r.strings(*apt, "components", ap);
+                d.apt.key_file = r.string(*apt, "key_file", ap, d.apt.enabled);
+                if ((d.apt.enabled || !d.apt.uri.empty()) && (!d.apt.uri.starts_with("https://") || d.apt.uri.size() <= 8 || d.apt.uri.find_first_of(" \t\r\n@?#") != std::string::npos))
+                    r.error(ap + "/uri", "use an HTTPS repository URI without credentials, whitespace, query or fragment");
+                if ((d.apt.enabled || !d.apt.key_file.empty()) && !is_safe_archive_path(d.apt.key_file))
+                    r.error(ap + "/key_file", "use a relative OpenPGP public-key file inside the manifest folder");
+                if (d.apt.enabled) {
+                    if (!d.enabled) r.error(ap, "APT repository configuration requires Debian output");
+                    static const std::regex apt_word("^[A-Za-z0-9][A-Za-z0-9._/-]*$");
+                    if (!std::regex_match(d.apt.suite, apt_word)) r.error(ap + "/suite", "invalid APT suite");
+                    if (d.apt.components.empty()) r.error(ap + "/components", "provide at least one APT component");
+                    for (const auto& component : d.apt.components)
+                        if (!std::regex_match(component, apt_word) || component.find('/') != std::string::npos)
+                            r.error(ap + "/components", "invalid APT component");
+                }
+            }
+        }
     }
 
     if(const json* portable=r.object(doc,"portable","")) {

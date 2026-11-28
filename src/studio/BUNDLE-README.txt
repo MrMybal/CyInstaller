@@ -72,3 +72,19 @@ and libcurl for HTTPS. See the repository for source and build instructions.
 
 Third-party license notices are included in licenses/. Some components are
 development or documentation tools rather than linked runtime dependencies.
+
+Linux .run / .deb
+----------------
+FR : Dans Paquet, choisir .run, .deb ou les deux. Le .deb requiert dpkg-deb
+et un mainteneur de paquet. Les mises a jour signées viennent de GitHub ; APT
+installe le fichier .deb local verifie, sans depot APT editeur obligatoire.
+Le depot APT facultatif demande une URL HTTPS, une suite, des composants et
+une cle publique OpenPGP (gpg requis pour la valider). Son hebergement et sa
+publication restent separes. Les archives portables gardent leur propre mode.
+
+EN: On Package, choose .run, .deb or both. Debian output needs dpkg-deb and
+a package maintainer. Signed updates come from GitHub; APT installs the verified
+local .deb without requiring a publisher APT repository. Optional repository
+configuration needs an HTTPS URL, suite, components and an OpenPGP public key
+(gpg validates it). Repository hosting/publication remain separate. Portable
+archives keep their independent update mode.

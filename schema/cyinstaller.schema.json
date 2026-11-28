@@ -69,6 +69,168 @@
       }
     },
 
+    "linux_packages": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Linux output formats. GitHub signed releases remain the updater source; an APT repository is optional.",
+      "properties": {
+        "run": {
+          "type": "boolean",
+          "default": true
+        },
+        "deb": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "package": {
+              "type": "string"
+            },
+            "maintainer": {
+              "type": "string",
+              "pattern": "^[^\\r\\n\\u0000]*$"
+            },
+            "depends": {
+              "type": "string",
+              "pattern": "^[^\\r\\n\\u0000]*$"
+            },
+            "section": {
+              "type": "string",
+              "default": "utils",
+              "pattern": "^[^\\r\\n\\u0000]*$"
+            },
+            "apt": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "uri": {
+                  "type": "string",
+                  "pattern": "^$|^https://[^\\s@?#]+$"
+                },
+                "suite": {
+                  "type": "string",
+                  "default": "stable"
+                },
+                "components": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "key_file": {
+                  "type": "string",
+                  "pattern": "^$|^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\\\u0000]+$"
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "enabled": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "enabled"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "uri",
+                      "key_file"
+                    ],
+                    "properties": {
+                      "uri": {
+                        "pattern": "^https://[^\\s@?#]+$"
+                      },
+                      "suite": {
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+                      },
+                      "components": {
+                        "minItems": 1,
+                        "items": {
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+                        }
+                      },
+                      "key_file": {
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              },
+              "then": {
+                "required": [
+                  "maintainer"
+                ],
+                "properties": {
+                  "package": {
+                    "pattern": "^[a-z0-9][a-z0-9+.-]+$"
+                  },
+                  "maintainer": {
+                    "minLength": 1
+                  },
+                  "section": {
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "apt": {
+                    "properties": {
+                      "enabled": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "enabled"
+                    ]
+                  }
+                },
+                "required": [
+                  "apt"
+                ]
+              },
+              "then": {
+                "required": [
+                  "enabled"
+                ],
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+
     "portable": {
       "type": "object",
       "additionalProperties": false,

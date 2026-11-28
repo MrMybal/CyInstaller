@@ -5,7 +5,7 @@ description: Check for signed updates, choose when to apply them and recover the
 section: Manual
 parent: overview
 order: 30
-revision: 4
+revision: 5
 previous: maintenance
 next: troubleshooting
 ---
@@ -43,6 +43,14 @@ Options, component choices and mutable files are retained according to the new m
 Preparing an update downloads the application payload, its manifest and the matching engine archive when supplied. Once preparation returns `102`, `--apply` can use that verified local set without contacting the release server. Any newly required prerequisite or publisher hook that needs the network remains a separate requirement. Keep the cache until applying; a missing or altered asset is refused or must be downloaded again.
 
 The graphical update window prepares these files while the application remains open, then asks it to close before replacement. With `--relaunch`, the engine also attempts to restart the version still installed if applying fails or there is nothing to update; retain the error even if the application reopens. See [process integration](doc:integration#apply).
+
+## Update a Linux .deb installation from GitHub {#linux-packages}
+
+A generated Debian/Ubuntu package includes its local CyInstaller updater. Use the application's normal update command or call the `_cyinstall/cyinstall` inside that installation. Checks and downloads read the signed GitHub release; no publisher APT repository is required. The native package selects `deb`, while `.run` installations select `payload` and portable copies select `portable_payload`.
+
+Preparing downloads/verifies the `.deb` and manifest without changing installed files. Applying requests administrator rights, verifies package name/version/architecture and invokes APT on the verified local file. APT updates its own database and keeps ownership of the installed files; CyInstaller never unpacks a ZIP over them. An already prepared application update can apply without GitHub access, but any missing system dependency may still require the distribution's repositories. Do not interrupt dpkg while it is committing a package operation.
+
+CyInstaller also attempts to cache the previous signed Debian package for rollback. A retained complete set supports native rollback offline; otherwise the original signed GitHub release must remain accessible. Repair reinstalls the signed current `.deb`. If a package operation fails, retain APT/dpkg's error and restore a consistent package state before retrying. The optional publisher APT source is an additional system integration; it does not change the source used by CyInstaller's update menu.
 
 ## Cancel an operation {#cancel}
 

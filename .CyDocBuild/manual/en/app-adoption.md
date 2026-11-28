@@ -5,7 +5,7 @@ description: Establish one update provider, package the application and connect 
 section: Developers
 parent: quickstart
 order: 105
-revision: 5
+revision: 6
 previous: quickstart
 next: updater-migration
 ---
@@ -143,6 +143,12 @@ The returned process handle means the window was started, not that an update was
 The window downloads and verifies the application payload, manifest and release engine before asking the application to close. Once preparation returns `102`, the same copy can apply that cached set offline, subject to any external prerequisites/hooks. With `--relaunch`, an apply that fails or becomes unnecessary also attempts to restart the version still installed; a reopened application does not turn the operation's error into success.
 
 For cancellation from the application, use the [process cancellation contract](doc:integration#cancel): the Windows C++ client supports `cancel(pid)` and an optional PID output from `run`; Linux uses SIGINT/SIGTERM. Wait for the final result instead of forcibly deleting/killing the updater. Preserve the application's save/close prompts throughout the handoff.
+
+## Integrate Linux .run and .deb installations {#linux-packages}
+
+Use the same local-engine process adapter for both installed formats. A `.run` installation updates its CyInstaller payload; a generated `.deb` records its package identity and updates by installing the signed GitHub `.deb` through APT. The application still calls `check`, `update`, `startup` and `confirm` through its own `_cyinstall/` engine. The `.deb` needs administrator rights only for package changes; checks/downloads use the user's cache. No publisher APT repository is needed.
+
+For `.deb`, retain the application's normal per-user XDG storage. Its package-owned `app-install.json` identifies the machine installation and package; its `paths`/`options` objects do not supply per-user data directories. The native package contains all components and does not run the CyInstaller installation wizard's hooks, migration actions or option pages. Configure native dependencies and optional APT integration in [Linux publishing](doc:publishing#linux-packages); keep the installed package format stable across updates.
 
 ## Support autonomous portable copies {#portable}
 

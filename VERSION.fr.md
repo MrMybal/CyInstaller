@@ -30,6 +30,13 @@
 
 Consultez les [mises à jour](Documentation/Documentation.html#/fr/updates), la [récupération](Documentation/Documentation.html#/fr/maintenance/recovery) et l’[annulation depuis l’application](Documentation/Documentation.html#/fr/integration/cancel) pour les procédures et les limites propres au portable.
 
+## Formats d’installateurs Linux
+
+- Sélection des `.run`, `.deb` ou des deux dans une même release Linux par le manifeste du moteur et le Studio ; la sortie portable reste indépendante.
+- Mise à jour des paquets Debian natifs depuis les assets GitHub signés par installation du fichier local avec APT, avec réparation, suppression et retour arrière adaptés au paquet. Aucun dépôt APT éditeur n’est nécessaire.
+- Configuration APT éditeur facultative par HTTPS et clé publique OpenPGP dédiée. La publication du dépôt APT signé reste une opération distincte de l’éditeur.
+- Les paquets Debian ont des composants fixes et un dossier d’installation machine ; les données personnelles utilisent le stockage XDG normal de l’application. Leur cycle de vie nécessite APT/dpkg et la génération nécessite `dpkg-deb` (`gpg` si la source APT facultative est activée).
+
 ## Limites connues et déploiements restant à réaliser
 
 - macOS n’est pas implémenté. La release du moteur Windows est configurée pour x64 ; les champs d’architecture ne promettent pas d’autres binaires du moteur.

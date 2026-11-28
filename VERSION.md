@@ -30,6 +30,13 @@
 
 See [updates](Documentation/Documentation.html#/en/updates), [recovery](Documentation/Documentation.html#/en/maintenance/recovery) and [application cancellation](Documentation/Documentation.html#/en/integration/cancel) for the operating procedures and portable-specific limits.
 
+## Linux installer formats
+
+- Select `.run`, `.deb` or both for the same Linux release in the engine manifest and Studio; portable output remains independent.
+- Native Debian packages update from signed GitHub assets through APT's local-file installation, with package-specific repair, removal and rollback. No publisher APT repository is required.
+- Optional publisher APT configuration uses HTTPS and a scoped OpenPGP public key. Publishing the signed APT repository remains a separate publisher operation.
+- Debian packages have a fixed component set and machine installation path; personal data uses the application's normal XDG storage. Their lifecycle requires APT/dpkg, and generation requires `dpkg-deb` (`gpg` when the optional APT source is enabled).
+
 ## Known limitations and pending deployment work
 
 - macOS has no implementation. The configured Windows engine release target is x64; manifest architecture fields are not a promise of additional engine binaries.

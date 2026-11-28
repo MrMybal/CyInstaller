@@ -528,3 +528,7 @@ Chaque action a `on_failure` (`warn` par défaut, ou `abort`).
 
 Résultat : installation par utilisateur dans `%LOCALAPPDATA%\Programs\PetitOutil`, raccourci menu Démarrer,
 entrée Ajout/Suppression de programmes, dossiers config/data/cache/logs par défaut, mises à jour sur le canal stable.
+
+## Formats Linux .run et .deb
+
+La section facultative `linux_packages` choisit les sorties natives Linux. Le défaut reste `.run` ; `deb.enabled` ajoute un paquet Debian qui conserve la gestion des fichiers par dpkg. Les mises à jour CyInstaller utilisent les assets GitHub signés, sans dépôt APT obligatoire. `deb.apt` permet de configurer facultativement une source APT et sa clé publique OpenPGP. Voir le [guide complet](../Documentation/Documentation.html#/fr/publishing/linux-packages) et le [schéma actuel](../schema/cyinstaller.schema.json).

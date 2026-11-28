@@ -5,7 +5,7 @@ description: Generate signed release assets and connect an application to the re
 section: Developers
 parent: quickstart
 order: 130
-revision: 2
+revision: 3
 previous: integration
 next: security
 ---
@@ -31,6 +31,49 @@ Supply `--previous` with the previous signed update manifest when preparing late
 Run `CyInstallerStudio` with `cyinstall` and `cyinstall-ui` beside it (`.exe` on Windows). Create a project folder or import an existing `cyinstaller.json`. The editor covers application details, platform executables, file sources, release notes, components/options, prerequisites, integration and signing. The advanced manifest preserves settings not exposed by the forms.
 
 Choose the compiled application folder, output, platform and version. Keep the private key outside the project, application folders and outputs; the sidecar `.cyinstaller/studio.json` never stores the private key or its location. **Validate**, resolve errors, then **Generate**. Each platform requires a matching native engine and application build. Review the generated files before publishing; Studio performs local generation only. Node.js, Python and documentation generation are not runtime requirements.
+
+## Choose Linux .run and .deb formats {#linux-packages}
+
+In Studio's **Package → Linux installer formats**, select **.run**, **.deb**, or both. The existing `.run` format stays enabled when the section is absent. The same release can contain both installers and an independent portable archive. Configure the engine with this optional manifest section:
+
+```json
+"linux_packages": {
+  "run": true,
+  "deb": {
+    "enabled": true,
+    "package": "example-myapp",
+    "maintainer": "Example Publisher <packages@example.invalid>",
+    "depends": "libc6 (>= 2.28)",
+    "section": "utils"
+  }
+}
+```
+
+Replace the example package identity, maintainer and dependencies with your own values. `package` defaults to `app.id`; Debian names must use lowercase letters, digits, `+`, `.` or `-` and have at least two characters. The Debian architecture is `amd64` for `x64`, or `arm64`; a SemVer prerelease such as `1.2.0-beta.1` becomes `1.2.0~beta.1` in the package database. The release and application still report the original SemVer.
+
+Build on the matching Linux architecture with `dpkg-deb` available; package generation does not require root or fakeroot. `release` adds `App-1.2.0-linux-x64.deb` and its signed `assets.linux-x64.deb` entry. Setting `run` to `false` omits `.run` and the online setup; regular payload/engine assets remain. For individual installers, `make-setup --format run` and `make-setup --format deb` use the existing manifest/payload/version/output arguments. Windows uses `--format exe` or the default `native`.
+
+The `.run` installer keeps CyInstaller's user/machine scope, component and hook behavior. The `.deb` is a fixed machine-wide package under `/opt/<app.id>` with all components, its local updater and a desktop launcher. Debian `Depends` handles system dependencies; CyInstaller's install hooks, legacy actions and interactive component/options pages are not run by the native package. Keep personal application data in the application's normal XDG locations, outside the package's `/opt` tree. Do not overwrite a `.run` installation with a `.deb`; migrate first.
+
+**GitHub is the default and sufficient release source.** Publish the complete signed release assets together. An installed `.deb` selects the signed `deb` asset; CyInstaller verifies it and invokes APT on that local file. It does not use the ZIP update path for dpkg-owned files and does not add a publisher repository. Dependencies may still come from the distribution's existing repositories. See [native updates](doc:updates#linux-packages).
+
+## Optionally configure a publisher APT repository {#apt}
+
+Leave **Also configure a publisher APT repository** disabled for GitHub-only distribution. Enable it only when you already host a signed APT repository, then provide its HTTPS URL, suite, components and ASCII-armored **OpenPGP public key** in Studio. The key is imported into the manifest assets; private keys are refused. This is a different key format from CyInstaller's Ed25519 update-signing key. Add `apt` inside `linux_packages.deb` when using the manifest directly:
+
+```json
+"apt": {
+  "enabled": true,
+  "uri": "https://packages.example.invalid/myapp",
+  "suite": "stable",
+  "components": ["main"],
+  "key_file": "assets/archive-public.asc"
+}
+```
+
+This option additionally needs `gpg` at build time to validate the public key. The `.deb` includes `/etc/apt/sources.list.d/<package>.sources` and `/usr/share/keyrings/<package>-archive-keyring.asc`, linked by `Signed-By`. The source is a dpkg conffile, so local edits follow its retention rules. Package installation does not run `apt update`; repository hosting, package indexes, OpenPGP signing and publication remain publisher operations. CyInstaller's update menu continues to use the signed GitHub release even when the optional repository is configured.
+
+See Debian's [package builder](https://manpages.debian.org/bookworm/dpkg/dpkg-deb.1.en.html) and [APT source configuration](https://manpages.debian.org/bookworm/apt/sources.list.5.en.html) for the native contracts.
 
 ## Publish autonomous portable copies {#portable}
 

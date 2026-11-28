@@ -12,26 +12,36 @@ MANUAL = ROOT / '.CyDocBuild/manual'
 def write(locale, page_id, title, description, body, order, parent=None):
     section = 'Reference' if locale == 'en' else 'Référence'
     revision = 'revision' if locale == 'en' else 'sourceRevision'
-    header = f'---\nid: {page_id}\ntitle: {title}\ndescription: {description}\nsection: {section}\norder: {order}\n{revision}: 1\n'
+    destination = MANUAL/locale/f'{page_id}.md'
+    previous = destination.read_text(encoding='utf-8') if destination.exists() else ''
+    match = re.search(rf'^{revision}: (\d+)$', previous, re.M)
+    number = int(match[1]) if match else 1
+    content = body.strip()+'\n'
+    if previous and previous.split('---\n\n', 1)[-1] != content:
+        number += 1
+    header = f'---\nid: {page_id}\ntitle: {title}\ndescription: {description}\nsection: {section}\norder: {order}\n{revision}: {number}\n'
     if parent:
         header += f'parent: {parent}\n'
-    (MANUAL/locale/f'{page_id}.md').write_text(header+'---\n\n'+body.strip()+'\n', encoding='utf-8')
+    destination.write_text(header+'---\n\n'+content, encoding='utf-8')
 
 
 def cli(engine):
+    previous = (MANUAL/'en/cli.md').read_text(encoding='utf-8')
+    command_order = {name: i for i, name in enumerate(re.findall(r'^## cyinstall (.+?) \{#', previous, re.M))}
     def help_for(parts):
         result = subprocess.run([str(engine), *parts, '--help'], cwd=ROOT, capture_output=True, encoding='utf-8', check=True)
         return result.stdout.strip()
     top = help_for([])
     names = [line.split()[0] for line in top.split('Subcommands:', 1)[1].splitlines() if line.strip()]
     topics = [(name, help_for([name])) for name in names]
-    for name in ('manifest', 'prereq'):
+    for name in ('manifest', 'prereq', 'deb'):
         help_text = dict(topics)[name]
         if 'Subcommands:' in help_text:
             for line in help_text.split('Subcommands:',1)[1].splitlines():
                 if line.strip():
                     child = line.split()[0]
                     topics.append((name+' '+child, help_for([name, child])))
+    topics.sort(key=lambda topic: command_order.get(topic[0], len(command_order)))
     for locale in ('en','fr'):
         title = 'Command-line reference' if locale=='en' else 'Référence de la ligne de commande'
         description = 'Public commands and options of cyinstall 0.1.0.' if locale=='en' else 'Commandes et paramètres publics de cyinstall 0.1.0.'
@@ -82,9 +92,15 @@ def schemas():
             if not node.get('properties') and any(k in node for k in ('type','enum','pattern','const')):
                 groups.append(('$defs.'+name,[('value',node.get('type','any'),False,compact({k:v for k,v in node.items() if k not in ('description','title')}))]))
         for locale in ('en','fr'):
+            previous = (MANUAL/locale/f'{page_id}.md').read_text(encoding='utf-8')
+            anchors = dict(re.findall(r'^## `([^`]+)` \{#(fields-\d+)\}', previous, re.M))
+            next_anchor = max((int(value.split('-')[1]) for value in anchors.values()), default=-1) + 1
             body=(f'## Reading the field tables {{#fields}}\n\nThis reference follows `schema/{source}.schema.json` in the source distribution. A required field is required within its containing object, not necessarily at the root. `$defs` names reusable shapes. JSON keywords in constraints retain their schema spelling. Cross-field rules and runtime semantics are described in the [parent guide](doc:{parent}). Validation with the engine remains necessary.\n\n' if locale=='en' else f'## Lire les tableaux de champs {{#fields}}\n\nCette référence suit `schema/{source}.schema.json` dans les sources distribuées. Un champ obligatoire l’est dans son objet parent, pas nécessairement à la racine. `$defs` désigne des structures réutilisables. Les mots-clés JSON des contraintes gardent leur orthographe de schéma. Les règles entre champs et le comportement à l’exécution sont expliqués dans le [guide associé](doc:{parent}). La validation par le moteur reste nécessaire.\n\n')
             for i,(path,rows) in enumerate(groups):
-                body+=f'## `{path}` {{#fields-{i}}}\n\n'
+                if path not in anchors:
+                    anchors[path] = f'fields-{next_anchor}'
+                    next_anchor += 1
+                body+=f'## `{path}` {{#{anchors[path]}}}\n\n'
                 body+=('| Field | Type or definition | Required | Constraints / default |\n' if locale=='en' else '| Champ | Type ou définition | Obligatoire | Contraintes / défaut |\n')+'| --- | --- | --- | --- |\n'
                 for field,kind,required,constraints in rows:
                     req=('yes' if required else 'no') if locale=='en' else ('oui' if required else 'non')

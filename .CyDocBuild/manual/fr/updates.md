@@ -5,7 +5,7 @@ description: Rechercher des mises à jour signées, choisir leur application et 
 section: Manuel
 parent: overview
 order: 30
-sourceRevision: 4
+sourceRevision: 5
 previous: maintenance
 next: troubleshooting
 ---
@@ -43,6 +43,14 @@ Les options, choix de composants et fichiers modifiables sont conservés selon l
 La préparation télécharge le payload applicatif, son manifeste et l’archive du moteur correspondant lorsqu’elle est fournie. Après le code `102`, `--apply` peut utiliser cet ensemble local vérifié sans contacter le serveur de releases. Un nouveau prérequis ou un hook éditeur nécessitant le réseau reste une exigence distincte. Gardez le cache jusqu’à l’application ; un fichier absent ou altéré est refusé ou doit être téléchargé à nouveau.
 
 La fenêtre de mise à jour prépare ces fichiers pendant que l’application reste ouverte, puis demande sa fermeture avant remplacement. Avec `--relaunch`, le moteur tente également de relancer la version encore installée si l’application de la mise à jour échoue ou s’il n’y a rien à mettre à jour ; conservez le diagnostic même si le logiciel se rouvre. Voir l’[intégration par processus](doc:integration#apply).
+
+## Mettre à jour une installation Linux .deb depuis GitHub {#linux-packages}
+
+Un paquet Debian/Ubuntu généré embarque son updater CyInstaller local. Utilisez la commande de mise à jour habituelle de l’application ou appelez le `_cyinstall/cyinstall` de cette installation. Recherches et téléchargements lisent la release GitHub signée ; aucun dépôt APT éditeur n’est nécessaire. Le paquet natif sélectionne `deb`, tandis que les installations `.run` sélectionnent `payload` et les copies portables `portable_payload`.
+
+La préparation télécharge/vérifie le `.deb` et le manifeste sans modifier les fichiers installés. L’application demande les droits administrateur, vérifie le nom, la version et l’architecture du paquet, puis appelle APT sur le fichier local vérifié. APT actualise sa propre base et conserve la propriété des fichiers installés ; CyInstaller n’extrait jamais de ZIP par-dessus. Une mise à jour applicative déjà préparée peut s’appliquer sans accès à GitHub, mais une dépendance système manquante peut encore nécessiter les dépôts de la distribution. N’interrompez pas dpkg pendant la validation de son opération.
+
+CyInstaller tente aussi de mettre en cache le paquet Debian précédent signé pour le retour arrière. Un ensemble complet conservé permet un retour arrière natif hors ligne ; sinon, la release GitHub signée d’origine doit rester accessible. La réparation réinstalle le `.deb` courant signé. Si une opération de paquet échoue, conservez l’erreur APT/dpkg et rétablissez un état de paquets cohérent avant de réessayer. La source APT éditeur facultative est une intégration système supplémentaire ; elle ne change pas la source utilisée par le menu de mise à jour CyInstaller.
 
 ## Annuler une opération {#cancel}
 

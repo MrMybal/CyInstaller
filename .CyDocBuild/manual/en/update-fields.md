@@ -4,7 +4,7 @@ title: update.json fields
 description: Field types and structural constraints.
 section: Reference
 order: 260
-revision: 1
+revision: 2
 parent: update-manifest
 ---
 
@@ -44,6 +44,7 @@ This reference follows `schema/update.schema.json` in the source distribution. A
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `payload` | `any` | yes | `{"required":["installed_size"]}` |
+| `deb` | `#/$defs/asset` | no | — |
 | `setup` | `#/$defs/asset` | no | — |
 | `engine` | `#/$defs/asset` | no | — |
 | `portable` | `#/$defs/asset` | no | — |

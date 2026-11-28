@@ -1,4 +1,5 @@
 #include "cyi/update.hpp"
+#include "cyi/debian.hpp"
 
 #include "cyi/archive.hpp"
 #include "cyi/error.hpp"
@@ -352,6 +353,10 @@ json build_update_json(const ReleaseManifestInput& in)
         assets[platform]["payload"]  = p;
         if (fs::exists(setup, ec)) assets[platform]["setup"] = ref(setup);
         if (fs::exists(engine, ec)) assets[platform]["engine"] = ref(engine);
+        if (platform.starts_with("linux-")) {
+            const auto deb = in.assets_dir / path_from_utf8(debian_asset_name(m, v, platform));
+            if (fs::exists(deb, ec)) assets[platform]["deb"] = ref(deb);
+        }
         const auto portable=in.assets_dir/widen(m.app.file_name+"-"+v+"-"+platform+"-portable.zip");
         const auto portable_payload=in.assets_dir/widen(m.app.file_name+"-"+v+"-"+platform+"-portable-payload.zip");
         if(fs::exists(portable,ec)&&fs::exists(portable_payload,ec)) {

@@ -169,6 +169,17 @@ std::vector<Issue> Project::validate(const fs::path& engine_dir, const fs::path&
     if (!build) return out;
     if (platform != os_name() + "-" + system_arch())
         add("platform", "Generate with the Studio and engine matching this target OS and architecture.", "Générez avec le Studio et le moteur correspondant au système et à l’architecture cibles.");
+    if (parsed.manifest && platform.starts_with("linux-")) {
+        const auto& config = parsed.manifest->linux_packages;
+        if (!config.run && !config.deb.enabled && !parsed.manifest->portable.linux_enabled)
+            add("/linux_packages", "Select .run, .deb or portable Linux output.", "Sélectionnez une sortie Linux .run, .deb ou portable.");
+        if (config.deb.enabled && os_name() == "linux" && find_in_path("dpkg-deb").empty())
+            add("dpkg-deb", "Install dpkg-deb to generate Debian packages.", "Installez dpkg-deb pour générer les paquets Debian.");
+        if (config.deb.apt.enabled && os_name() == "linux" && find_in_path("gpg").empty())
+            add("gpg", "Install gpg to validate the optional APT public key.", "Installez gpg pour valider la clé publique APT facultative.");
+        if (config.deb.apt.enabled && !fs::is_regular_file(manifest_file.parent_path() / path_from_utf8(config.deb.apt.key_file)))
+            add("/linux_packages/deb/apt/key_file", "Choose the APT repository's OpenPGP public key.", "Choisissez la clé publique OpenPGP du dépôt APT.");
+    }
     if (!fs::is_directory(app_dir)) add("app_dir", "Choose the complete compiled application folder.", "Choisissez le dossier complet de l’application compilée.");
     if(parsed.manifest) {
         const bool enabled=platform.starts_with("win-")?parsed.manifest->portable.windows:parsed.manifest->portable.linux_enabled;
@@ -225,6 +236,15 @@ ReleaseRequest Project::release_request(const fs::path& engine, const fs::path& 
     r.out_dir = release_dir(); r.version = version; r.platform = platform; r.engine_dir = engine;
     r.secret_key = read_secret(key); r.previous_update = previous_update; r.websetup = websetup;
     return r;
+}
+
+std::string Project::import_apt_key(const fs::path& source) const {
+    const auto bytes = read_file_bytes(source);
+    const std::string text(bytes.begin(), bytes.end());
+    if (!text.starts_with("-----BEGIN PGP PUBLIC KEY BLOCK-----") || text.find("PRIVATE KEY") != std::string::npos ||
+        text.find("-----END PGP PUBLIC KEY BLOCK-----") == std::string::npos)
+        throw Error(ExitCode::InvalidArgs, "select an ASCII-armored OpenPGP public key; private keys are never imported");
+    return import_asset(source);
 }
 
 std::string Project::import_asset(const fs::path& source) const {

@@ -1,6 +1,7 @@
 // check, update, rollback, skip, config and installation from a release (docs/08-updater.md).
 
 #include "cyi/operations.hpp"
+#include "cyi/debian.hpp"
 
 #include "cyi/archive.hpp"
 #include "cyi/error.hpp"
@@ -137,6 +138,13 @@ Fetched fetch_update(ReleaseSource& src, const Receipt& r, const std::string& ch
             throw Error(ExitCode::IntegrityFailed, "the release v" + exact_version + " holds the update.json of version " +
                                                        f.um.version.to_string());
 
+    if (!r.package_name.empty()) {
+        const auto version_cache = cache / "debian-releases" / path_from_utf8(f.um.version.to_string());
+        for (const char* name : {"update.json", "update.json.sig"}) {
+            const auto bytes = read_file_bytes(incoming / name);
+            write_text_atomic(version_cache / name, std::string(bytes.begin(), bytes.end()));
+        }
+    }
     // Verified: becomes the cached copy. Another engine doing the same at this moment is not an
     // error: its copy is as good as this one.
     for (const wchar_t* name : {L"update.json", L"update.json.sig"}) {
@@ -150,20 +158,26 @@ Fetched fetch_update(ReleaseSource& src, const Receipt& r, const std::string& ch
     return f;
 }
 
-std::optional<Fetched> cached_update(const Receipt& r)
+std::optional<Fetched> cached_update(const Receipt& r, const std::string& channel = "", const std::string& exact_version = "")
 {
     // The per-user cache is fine too: update.json is checked with its signature on every read.
+    // An elevated apply must also consider the newer release prepared by the invoking user.
+    std::optional<Fetched> newest;
     for (const fs::path& cache : {cache_dir(r), user_cache_dir(r)}) {
         std::error_code ec;
         if (!fs::exists(cache / L"update.json", ec) || !fs::exists(cache / L"update.json.sig", ec)) continue;
         try {
             Fetched f{verify_update_file(cache / L"update.json", cache / L"update.json.sig", r.publisher_key, r.app_id), true};
-            return f;
+            if (!exact_version.empty()) {
+                const auto wanted = SemVer::parse(exact_version);
+                if (!wanted || f.um.version != *wanted) continue;
+            } else if (!channel.empty() && f.um.channel != channel) continue;
+            if (!newest || f.um.version > newest->um.version) newest = std::move(f);
         } catch (const std::exception&) {
             // a damaged cache is ignored
         }
     }
-    return std::nullopt;
+    return newest;
 }
 
 std::string effective_channel(const Receipt& r, const UpdateSettings& s, const std::string& requested)
@@ -254,6 +268,34 @@ fs::path obtain_manifest(ReleaseSource& src, const Receipt& r, const UpdateManif
     return file;
 }
 
+std::optional<Fetched> cached_debian_version(const Receipt& r, const std::string& version)
+{
+    for (const auto& cache : {cache_dir(r), user_cache_dir(r)}) {
+        const auto dir = cache / "debian-releases" / path_from_utf8(version);
+        try {
+            auto um = verify_update_file(dir / "update.json", dir / "update.json.sig", r.publisher_key, r.app_id);
+            if (um.version.to_string() == version) return Fetched{std::move(um)};
+        } catch (const std::exception&) {}
+    }
+    return std::nullopt;
+}
+
+void prepare_debian_previous(ReleaseSource& src, const Receipt& r, OperationContext& ctx, EventSink& events)
+{
+    auto previous = cached_debian_version(r, r.version);
+    if (!previous) {
+        const auto dir = cache_dir(r) / "debian-releases" / path_from_utf8(r.version);
+        src.fetch("v" + r.version, "update.json", dir / "update.json", {});
+        src.fetch("v" + r.version, "update.json.sig", dir / "update.json.sig", {});
+        previous = Fetched{verify_update_file(dir / "update.json", dir / "update.json.sig", r.publisher_key, r.app_id)};
+        if (previous->um.version.to_string() != r.version) throw Error(ExitCode::IntegrityFailed, "the previous Debian release has the wrong version");
+    }
+    const auto asset = previous->um.asset(platform_of(r), "deb");
+    if (!asset) throw Error(ExitCode::InvalidManifest, "the previous release has no Debian package");
+    obtain_asset(src, r, previous->um, *asset, "download_previous_deb", ctx, events);
+    obtain_manifest(src, r, previous->um);
+}
+
 // Where the engine of a release is extracted before it is copied or run: the protected cache for
 // an elevated operation (nobody without rights can swap the executable in between), the temporary
 // folder otherwise.
@@ -279,7 +321,7 @@ json check_result(const Receipt& r, const UpdateManifest& um, const UpdateSettin
         return base;
     }
     const UpdateEvaluation e       = evaluate_update(um, installed);
-    const AssetRef*        payload = um.asset(platform_of(r), r.portable ? "portable_payload" : "payload");
+    const AssetRef*        payload = um.asset(platform_of(r), !r.package_name.empty() ? "deb" : r.portable ? "portable_payload" : "payload");
     const bool             ready   = payload && payload_ready(r, *payload);
     const bool skipped = !e.mandatory && std::find(s.skipped_versions.begin(), s.skipped_versions.end(),
                                                    um.version.to_string()) != s.skipped_versions.end();
@@ -829,7 +871,7 @@ json run_check(const CheckRequest& req, OperationContext& ctx)
     if (req.auto_mode) {
         const bool too_soon = now_unix() - s.last_check < static_cast<int64_t>(hours) * 3600;
         if (!s.auto_check || too_soon) {
-            if (auto c = cached_update(r)) return check_result(r, c->um, s, channel, true, false);
+            if (auto c = cached_update(r, channel)) return check_result(r, c->um, s, channel, true, false);
             if (!s.auto_check)
                 return {{"code", 0}, {"status", "disabled"}, {"app_id", r.app_id}, {"message", "automatic checks are disabled"}};
         }
@@ -843,7 +885,7 @@ json run_check(const CheckRequest& req, OperationContext& ctx)
         return check_result(r, f.um, s, channel, false, false);
     } catch (const Error& e) {
         if (e.code() != ExitCode::NetworkError) throw;
-        if (auto c = cached_update(r)) {
+        if (auto c = cached_update(r, channel)) {
             ev.log(LogLevel::Warn, std::string("offline: ") + e.what());
             return check_result(r, c->um, s, channel, true, true);
         }
@@ -886,6 +928,10 @@ json update_installation(const UpdateRequest& req, OperationContext& ctx)
     // Downloading only reads the installation: no administrator rights for a machine-wide one.
     detail::Opened o = detail::open_installation(req.app_id, req.scope, ctx.events, !req.download_only);
     Receipt&       r = o.receipt;
+    if (!r.package_name.empty()) {
+        validate_debian_installation(r);
+        if (!req.debian_previous_key.empty()) r.publisher_key = req.debian_previous_key;
+    }
 
     // Without rights (machine-wide, download only), nothing is written into %ProgramData%: no lock,
     // no operation log, no recovery; the download goes to the per-user cache.
@@ -906,17 +952,19 @@ json update_installation(const UpdateRequest& req, OperationContext& ctx)
 
     // update.json: what --download-only prepared, or a fresh one.
     std::optional<Fetched> f;
-    if (req.apply_only) f = cached_update(r);   // with or without an exact version: what was prepared, if it is that one
+    if (req.apply_only) f = cached_update(r, channel, req.version);
     if (f && !req.version.empty())
         if (const auto wanted = SemVer::parse(req.version); !wanted || f->um.version != *wanted) f.reset();
-    if (f && f->um.version <= *SemVer::parse(r.version)) f.reset();
+    if (f && f->um.version <= *SemVer::parse(r.version) && !req.reinstall && !req.allow_downgrade) f.reset();
+    if (!f && !r.package_name.empty() && !req.version.empty() && req.apply_only)
+        f = cached_debian_version(r, req.version);
     if (!f) f = fetch_update(*src, r, channel, req.version, ev, &ctx.cancel);
     const UpdateManifest& um = f->um;
 
     // An older version only on explicit request: --version <older> --allow-downgrade (docs/09 §3).
     const SemVer installed = *SemVer::parse(r.version);
     const bool   downgrade = req.allow_downgrade && !req.version.empty() && um.version < installed;
-    if (um.version <= installed && !downgrade) {
+    if (um.version <= installed && !downgrade && !req.reinstall) {
         if (!req.version.empty() && um.version < installed)
             throw Error(ExitCode::InvalidArgs, "version " + um.version.to_string() + " is older than the installed " + r.version +
                                                    " (add --allow-downgrade to install it anyway)");
@@ -930,13 +978,23 @@ json update_installation(const UpdateRequest& req, OperationContext& ctx)
         return delegate_to_release_engine(*src, r, um, req, ctx, ev);
     }
 
-    const AssetRef* asset = um.asset(platform_of(r), r.portable ? "portable_payload" : "payload");
+    const AssetRef* asset = um.asset(platform_of(r), !r.package_name.empty() ? "deb" : r.portable ? "portable_payload" : "payload");
     if (!asset) throw Error(ExitCode::InvalidArgs, "version " + um.version.to_string() + " has no package for " + platform_of(r));
+    if (!r.package_name.empty()) validate_debian_installation(r);
     const fs::path payload = obtain_asset(*src, r, um, *asset, "download", ctx, ev);
     // Everything the installation needs is here before the application is asked to quit: a prepared
     // update ("ready") is applied without the network.
     obtain_manifest(*src, r, um);
-    if (const AssetRef* engine = um.asset(platform_of(r), "engine")) obtain_asset(*src, r, um, *engine, "download_engine", ctx, ev);
+    if (r.package_name.empty())
+        if (const AssetRef* engine = um.asset(platform_of(r), "engine")) obtain_asset(*src, r, um, *engine, "download_engine", ctx, ev);
+
+    if (!r.package_name.empty() && um.version.to_string() != r.version) {
+        try { prepare_debian_previous(*src, r, ctx, ev); }
+        catch (const Error& error) {
+            if (error.code() == ExitCode::Cancelled) throw;
+            ev.log(LogLevel::Warn, std::string("the previous Debian package is not cached; rollback may need GitHub: ") + error.what());
+        }
+    }
 
     if (req.download_only)
         return {{"code", static_cast<int>(ExitCode::UpdateReady)},
@@ -952,7 +1010,15 @@ json update_installation(const UpdateRequest& req, OperationContext& ctx)
         ev.step("wait", StepStatus::Done);
     }
 
-    json result = apply_update(*src, o, um, *asset, payload, req, ctx, ev);
+    json result;
+    if (!r.package_name.empty()) {
+        auto next = load_manifest_file(obtain_manifest(*src, r, um));
+        if (!next.ok()) throw Error(ExitCode::InvalidManifest, next.error_summary());
+        if (next.manifest->signing.publisher_key != follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key))
+            throw Error(ExitCode::IntegrityFailed, "the Debian manifest publisher key is not authorized by the signed rotation chain");
+        result = apply_debian_package(r, *next.manifest, payload, asset->sha256, asset->size, um.version.to_string(),
+                                      req.reinstall, req.relaunch, req.relaunch_args, ctx, ev);
+    } else result = apply_update(*src, o, um, *asset, payload, req, ctx, ev);
     if (oplog) result["log"] = path_to_utf8(oplog->path());
     return result;
 }
@@ -993,6 +1059,7 @@ json run_update_from_package(const PackageUpdateRequest& req, OperationContext& 
     if(portable_root())throw Error(ExitCode::InvalidArgs,"use the portable updater and its signed portable release assets");
     detail::Opened o = detail::open_installation(req.app_id, req.scope, ctx.events);
     Receipt&       r = o.receipt;
+    if (!r.package_name.empty()) throw Error(ExitCode::InvalidArgs, "this installation belongs to a Debian package; use its signed GitHub .deb update or APT");
 
     const auto version = SemVer::parse(req.version);
     if (!version) throw Error(ExitCode::InvalidArgs, "invalid version \"" + req.version + "\"");
@@ -1043,6 +1110,26 @@ json run_rollback(const RollbackRequest& req, OperationContext& ctx)
 {
     detail::Opened o        = detail::open_installation(req.app_id, req.scope, ctx.events);
     Receipt&       r        = o.receipt;
+    if (!r.package_name.empty()) {
+        if (r.previous_version.empty()) throw Error(ExitCode::InvalidArgs, "no previous Debian package version is recorded");
+        UpdateRequest update;
+        const auto previous_receipt = app_state_dir(r.scope, r.app_id) / "previous-deb.json";
+        if (fs::is_regular_file(previous_receipt)) {
+            const auto previous = Receipt::from_json(read_json_file(previous_receipt));
+            if (previous.version != r.previous_version || previous.package_name != r.package_name || previous.app_id != r.app_id)
+                throw Error(ExitCode::IntegrityFailed, "the native rollback point does not match this installation");
+            update.debian_previous_key = previous.publisher_key;
+        }
+        update.app_id = r.app_id; update.scope = r.scope; update.version = r.previous_version;
+        update.allow_downgrade = true; update.apply_only = true;
+        auto result = run_update(update, ctx);
+        auto restored = find_installed(r.app_id, r.scope);
+        if (restored) { restored->previous_version.clear(); save_receipt(*restored); }
+        clear_pending_confirmation(r.scope, r.app_id);
+        run_skip(r.app_id, r.scope, r.version);
+        result["status"] = "rolled_back";
+        return result;
+    }
     const fs::path previous = previous_version_dir(r.install_dir);
     std::error_code ec;
     if (!fs::exists(previous / L"_receipt.json", ec))
@@ -1136,7 +1223,7 @@ json run_startup(const std::string& app_id, std::optional<Scope> scope, bool cou
 
     auto p = load_pending_confirmation(r->scope, r->app_id);
     std::error_code ec;
-    const bool can_roll_back = fs::exists(previous_version_dir(r->install_dir) / L"_receipt.json", ec);
+    const bool can_roll_back = !r->package_name.empty() ? !r->previous_version.empty() : fs::exists(previous_version_dir(r->install_dir) / L"_receipt.json", ec);
     if (!p || p->version != r->version || !can_roll_back) {
         if (p) clear_pending_confirmation(r->scope, r->app_id);   // stale: another version, or nothing to go back to
         base.update({{"code", 0}, {"status", "ok"}, {"message", r->name + " " + r->version + ": nothing to confirm"}});

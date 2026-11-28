@@ -1,4 +1,5 @@
 #include "cyi/release.hpp"
+#include "cyi/debian.hpp"
 
 #include "cyi/archive.hpp"
 #include "cyi/error.hpp"
@@ -130,6 +131,10 @@ json build_release(const ReleaseRequest& request, EventSink& ev)
         if (!fs::is_regular_file(req.engine_dir / name, ec))
             throw Error(ExitCode::InvalidArgs, "engine not found: " + path_to_utf8(req.engine_dir / name));
     const std::string setup_ext = os_name() == "win" ? ".exe" : ".run";
+    if (os == "linux" && !m.linux_packages.run && !m.linux_packages.deb.enabled && !m.portable.linux_enabled)
+        throw Error(ExitCode::InvalidArgs, "select a Linux .run, .deb or portable output");
+    if (os == "linux" && m.linux_packages.deb.enabled && find_in_path("dpkg-deb").empty())
+        throw Error(ExitCode::InvalidArgs, "Debian output requires dpkg-deb (the dpkg package)");
 
     if (!req.previous_update.empty() && fs::exists(req.previous_update, ec)) {
         const UpdateManifest prev = UpdateManifest::parse(read_json_file(req.previous_update));
@@ -183,6 +188,7 @@ json build_release(const ReleaseRequest& request, EventSink& ev)
         fs::copy_file(req.manifest_file, req.out_dir / L"cyinstaller.json", fs::copy_options::overwrite_existing);
 
         // --- Setups -----------------------------------------------------------------------------
+        if (os != "linux" || m.linux_packages.run) {
         ev.step("setup", StepStatus::Start, "Building the setups");
         PackRequest pack;
         pack.manifest_file = req.manifest_file;
@@ -202,6 +208,10 @@ json build_release(const ReleaseRequest& request, EventSink& ev)
             sign_exe(req.sign_command, pack.out_file, ev);
         }
         ev.step("setup", StepStatus::Done);
+        }
+        if (os == "linux" && m.linux_packages.deb.enabled)
+            build_debian_package(m, req.manifest_file, payload, work / "engine", v, req.platform.substr(dash + 1),
+                                 work, req.out_dir / path_from_utf8(debian_asset_name(m, v, req.platform)), ev);
 
         build_portable(req,m,work,ev);
 

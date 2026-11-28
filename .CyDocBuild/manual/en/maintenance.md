@@ -5,7 +5,7 @@ description: Maintain an installed application and control which data is retaine
 section: Manual
 parent: overview
 order: 20
-revision: 2
+revision: 3
 previous: install
 next: updates
 ---
@@ -44,6 +44,14 @@ An unreadable `receipt.json` is set aside as `receipt.damaged.json`. For an alre
 Reopening a known offline setup against that managed directory can also recover it: the same version repairs, a newer version updates, and an older version is refused. This does not import an arbitrary nonempty legacy folder. Network access may still be needed to obtain repair files when no local package is supplied.
 
 Portable copies use a different recovery procedure: re-extract a known portable archive while preserving the declared local user-data folders. Installed-mode `repair`, `modify` and uninstall are not the portable maintenance interface; see [portable updates](doc:updates#portable).
+
+## Maintain a native Debian package {#debian}
+
+For a `.deb` installation, **Repair** reinstalls the signed current GitHub package through APT and retains personal application data. If only the global CyInstaller receipt was lost, `repair --dir /opt/<app.id>` can restore it from the package-owned template. If that template is missing too, reinstall the known `.deb` with APT; do not rebuild it as a `.run` installation or extract a ZIP into `/opt`.
+
+Component modification is unavailable because the native package has a fixed file inventory. **Uninstall** uses APT removal; its optional purge removes package conffiles, including a package-supplied APT source. Personal XDG application data is retained. This native purge does not perform CyInstaller's per-user data cleanup. Locally edited or obsolete conffiles follow dpkg's retention rules.
+
+Keep the package name and installation directory stable. An external APT upgrade of a generated package refreshes the CyInstaller registration as well. Do not run independent package operations concurrently; an APT/dpkg lock error should be resolved by waiting for the current operation, not by deleting its lock files.
 
 ## Change components and settings {#modify}
 

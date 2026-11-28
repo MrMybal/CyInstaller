@@ -122,6 +122,14 @@ cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG
 
 The application's version `1.0.0` in this example is independent of CyInstaller's `0.1.0`. On Linux, use a Linux engine and application folder. Follow the [complete quickstart](Documentation/Documentation.html#/en/quickstart) for key creation, target selection and publication.
 
+### Linux .run and .deb installers
+
+Choose **.run**, **.deb** or both in Studio's **Package → Linux installer formats**. The engine reads `linux_packages.run` (default `true`) and `linux_packages.deb.enabled` (default `false`) from the manifest. Debian output also requires a package maintainer and `dpkg-deb` on the Linux build machine; configure the package name and native `Depends` field for your application.
+
+Both formats use signed **GitHub Releases** for CyInstaller updates. An installed `.deb` downloads the signed Debian asset and installs the verified local file through APT, keeping dpkg's file ownership and package database consistent. No publisher APT repository is required. The `.run` keeps CyInstaller's normal installation/update path; portable archives remain a separate choice.
+
+An **optional APT repository** setting accepts an HTTPS URL, suite, components and OpenPGP public key, adding a `Signed-By` source to the `.deb`. It also requires `gpg` for generation. Repository hosting/signing stays under your control; enabling the option does not publish a repository. See [Linux formats and optional APT configuration](Documentation/Documentation.html#/en/publishing/linux-packages).
+
 ### Portable releases that update themselves
 
 For a portable-ready application, enable **Windows portable release** and/or **Linux portable release** on Studio's Package page, or set `"portable": { "windows": true, "linux": true }` in a manifest declaring both targets. A separate portable application folder can be selected in Studio or passed as `release --portable-app-dir`. Publish all generated release assets together, including `*-portable.zip` and `*-portable-payload.zip`, to the application's anonymously readable GitHub release repository.

@@ -88,3 +88,15 @@ TEST_CASE("Studio paths on a different Windows drive survive save and reload") {
     CHECK(Project::open(p.project_file).app_dir==p.app_dir);
 #endif
 }
+
+TEST_CASE("Studio imports only public APT keys before copying them into a project") {
+    Workspace w; auto p = w.project();
+    const auto private_key = w.dir / "private.asc";
+    write_text_atomic(private_key, std::string("-----BEGIN PGP ") + "PRIVATE KEY BLOCK-----\nfixture\n-----END PGP " + "PRIVATE KEY BLOCK-----\n");
+    CHECK_THROWS(p.import_apt_key(private_key));
+    CHECK_FALSE(fs::exists(p.manifest_file.parent_path() / "assets" / "private.asc"));
+    const auto public_key = w.dir / "archive.asc";
+    write_text_atomic(public_key, "-----BEGIN PGP PUBLIC KEY BLOCK-----\nfixture\n-----END PGP PUBLIC KEY BLOCK-----\n");
+    const auto imported = p.import_apt_key(public_key);
+    CHECK(fs::is_regular_file(p.manifest_file.parent_path() / path_from_utf8(imported)));
+}

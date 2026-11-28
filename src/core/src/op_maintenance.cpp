@@ -1,6 +1,7 @@
 // verify, repair and modify (docs/05-installer.md §6-8).
 
 #include "cyi/operations.hpp"
+#include "cyi/debian.hpp"
 
 #include "cyi/archive.hpp"
 #include "cyi/error.hpp"
@@ -160,7 +161,7 @@ json run_verify(const VerifyRequest& req, OperationContext& ctx)
     ev.start("verify", r->app_id);
 
     const auto         m      = detail::load_installed_manifest(*r);
-    const VerifyReport report = verify_installation(*r, m ? &*m : nullptr, ev);
+    const VerifyReport report = verify_installation(*r, r->package_name.empty() && m ? &*m : nullptr, ev);
     for (const auto& f : report.missing) ev.log(LogLevel::Warn, "missing: " + f);
     for (const auto& f : report.modified) ev.log(LogLevel::Warn, "modified: " + f);
     for (const auto& i : report.integrations_missing) ev.log(LogLevel::Warn, "missing: " + describe_integration(i));
@@ -260,6 +261,8 @@ Receipt rebuild_receipt(const RepairRequest& req, EventSink& ev)
                                                          "give it with --dir)");
     const fs::path dir  = found->first;
     const json     info = found->second;
+    if (info.contains("package"))
+        throw Error(ExitCode::InvalidArgs, "the Debian registration template is missing; reinstall the trusted .deb with APT before using maintenance");
     auto loaded = load_manifest_file(dir / kEngineFolder / L"cyinstaller.json");
     if (!loaded.ok() || loaded.manifest->app.id != req.app_id)
         throw Error(ExitCode::InvalidManifest, "the manifest copy in " + path_to_utf8(dir / kEngineFolder) + " is missing or invalid");
@@ -326,8 +329,23 @@ json run_repair(const RepairRequest& req, OperationContext& ctx)
     // What an operation that died left is undone first, then the state is read.
     detail::recover_interrupted(req.app_id, req.scope, ctx.events);
     const auto found   = find_installed(req.app_id, req.scope);
+    if (found && !found->package_name.empty()) {
+        if (req.reset_config || !req.payload.empty())
+            throw Error(ExitCode::InvalidArgs, "Debian repair reinstalls the signed GitHub package and retains user data; do not supply a ZIP payload or reset configuration");
+        UpdateRequest update;
+        update.app_id = found->app_id; update.scope = found->scope; update.version = found->version; update.reinstall = true; update.apply_only = true;
+        return run_update(update, ctx);
+    }
     const bool rebuilt = !found || found->rebuilt;   // lost or damaged receipt: every file is restored
-    if (!found) rebuild_receipt(req, ctx.events);
+    if (!found) {
+        if (!req.install_dir.empty() && fs::is_regular_file(req.install_dir / kEngineFolder / "deb-install.json")) {
+            const auto registration = register_debian_package(req.install_dir, false, ctx.events);
+            UpdateRequest update; update.app_id = registration.at("app_id").get<std::string>(); update.scope = Scope::Machine;
+            update.version = registration.at("version").get<std::string>(); update.reinstall = true; update.apply_only = true;
+            return run_update(update, ctx);
+        }
+        rebuild_receipt(req, ctx.events);
+    }
     Opened           o = open_installation(req.app_id, req.scope, ctx.events);
     Receipt&         r = o.receipt;
     const Manifest&  m = o.manifest;
@@ -492,6 +510,7 @@ json run_modify(const ModifyRequest& req, OperationContext& ctx)
     Opened          o = open_installation(req.app_id, req.scope, ctx.events);
     const Receipt&  r = o.receipt;
     const Manifest& m = o.manifest;
+    if (!r.package_name.empty()) throw Error(ExitCode::InvalidArgs, "Debian packages have a fixed component selection; change the package and rebuild it");
     if (r.rebuilt)
         throw Error(ExitCode::VerifyFailed, "the installation record of " + r.name + " was rebuilt and is incomplete: run repair first");
 

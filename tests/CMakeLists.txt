@@ -11,6 +11,7 @@ add_executable(cyinstall_tests
     test_phase7.cpp
     test_portable.cpp
     test_packages.cpp
+    test_debian.cpp
 )
 if(WIN32)   # Windows paths and prerequisites detected through the registry
     target_sources(cyinstall_tests PRIVATE test_fs_safety.cpp test_phase4.cpp)
@@ -35,6 +36,14 @@ if(NOT WIN32)
         COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/e2e_linux/basic.py"
                 --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"
                 --work-dir "${CMAKE_CURRENT_BINARY_DIR}/e2e_linux")
+    find_program(CYI_DPKG_DEB dpkg-deb)
+    if(CYI_DPKG_DEB)
+        add_test(NAME e2e_linux_debian
+            COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/e2e_linux/debian.py"
+                    --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"
+                    --work-dir "${CMAKE_CURRENT_BINARY_DIR}/e2e_linux_debian")
+        set_tests_properties(e2e_linux_debian PROPERTIES TIMEOUT 300)
+    endif()
     add_test(NAME e2e_linux_release
         COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/e2e_linux/release.py"
                 --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"

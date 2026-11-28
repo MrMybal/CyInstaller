@@ -206,6 +206,8 @@ def main():
     print('no window')
     saved = dict(env)
     env['DISPLAY'] = ':9876'   # no server there: the window cannot open
+    # Exercise an unavailable X11 display, not SDL's direct KMS/DRM console fallback.
+    env['SDL_VIDEO_DRIVER'] = 'x11'
     env.pop('WAYLAND_DISPLAY', None)
     # Nor the default Wayland socket of the session (wayland-0 in XDG_RUNTIME_DIR, as under WSLg):
     # without this, a real window opens and waits for somebody to click.

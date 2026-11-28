@@ -9,6 +9,9 @@ namespace cyi::ui {
 void register_translations()
 {
     const cyui::TranslationCatalog fr = {
+        {"The signed GitHub .deb is reinstalled through APT. Personal application data is retained.", "Le .deb GitHub signé est réinstallé par APT. Les données applicatives personnelles sont conservées."},
+        {"Also remove package configuration (APT purge)", "Supprimer aussi la configuration du paquet (purge APT)"},
+        {"APT removes the package. Personal application data is retained.", "APT supprime le paquet. Les données applicatives personnelles sont conservées."},
         {"Welcome", "Bienvenue"},
         {"This application is installed for all users: the system will ask for administrator rights to go back.",
          "Cette application est installée pour tous les utilisateurs : le système demandera les droits d'administrateur pour revenir en arrière."},

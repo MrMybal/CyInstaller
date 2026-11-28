@@ -236,7 +236,26 @@ struct PrereqRequirement {
     json          definition;    // null = catalog entry
 };
 
+struct LinuxPackagesConfig {
+    bool run = true;
+    struct Debian {
+        bool enabled = false;
+        std::string package;       // defaults to app.id
+        std::string maintainer;    // explicit Debian Maintainer field
+        std::string depends;
+        std::string section = "utils";
+        struct Apt {
+            bool enabled = false;  // optional publisher repository; GitHub updates still work without it
+            std::string uri;
+            std::string suite = "stable";
+            std::vector<std::string> components{"main"};
+            std::string key_file;  // ASCII-armored OpenPGP public key, relative to the manifest
+        } apt;
+    } deb;
+};
+
 struct Manifest {
+    LinuxPackagesConfig linux_packages;
     struct PortableConfig {
         bool windows = false;
         bool linux_enabled = false;

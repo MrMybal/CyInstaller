@@ -122,6 +122,14 @@ cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG
 
 La version applicative `1.0.0` de cet exemple est indépendante de la version `0.1.0` de CyInstaller. Sur Linux, utilisez un moteur et un dossier d’application Linux. Suivez le [démarrage complet](Documentation/Documentation.html#/fr/quickstart) pour créer les clés, sélectionner la cible et publier.
 
+### Installateurs Linux .run et .deb
+
+Choisissez **.run**, **.deb** ou les deux dans **Paquet → Formats d’installation Linux** du Studio. Le moteur lit `linux_packages.run` (`true` par défaut) et `linux_packages.deb.enabled` (`false` par défaut) dans le manifeste. La génération Debian nécessite aussi un mainteneur de paquet et `dpkg-deb` sur le Linux de compilation ; configurez le nom du paquet et son champ natif `Depends` selon votre application.
+
+Les deux formats utilisent les **GitHub Releases** signées pour les mises à jour CyInstaller. Une installation `.deb` télécharge l’asset Debian signé et fait installer le fichier local vérifié par APT, qui conserve la propriété des fichiers et une base de paquets cohérente. Aucun dépôt APT éditeur n’est nécessaire. Le `.run` conserve le parcours habituel d’installation/mise à jour CyInstaller ; les archives portables restent un choix distinct.
+
+Un réglage de **dépôt APT facultatif** accepte une URL HTTPS, une suite, des composants et une clé publique OpenPGP, puis ajoute une source `Signed-By` dans le `.deb`. Il nécessite aussi `gpg` lors de la génération. L’hébergement et la signature du dépôt restent sous votre contrôle ; activer ce choix ne publie pas de dépôt. Voir les [formats Linux et la configuration APT facultative](Documentation/Documentation.html#/fr/publishing/linux-packages).
+
 ### Releases portables avec leur propre updater
 
 Pour une application compatible avec un fonctionnement portable, activez **Release portable Windows** et/ou **Release portable Linux** sur la page Paquet du Studio, ou ajoutez `"portable": { "windows": true, "linux": true }` dans un manifeste déclarant les deux cibles. Un dossier applicatif portable distinct peut être sélectionné dans le Studio ou fourni à `release --portable-app-dir`. Publiez ensemble tous les fichiers générés, dont `*-portable.zip` et `*-portable-payload.zip`, dans le dépôt de releases de l’application accessible anonymement.

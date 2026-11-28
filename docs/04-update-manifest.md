@@ -131,3 +131,7 @@ Le fichier est **toujours** vérifié avant usage, dans cet ordre :
 - `check --auto` ne refait pas de requête avant `update.check_interval_hours`.
 - `check` sans `--auto` interroge toujours le réseau.
 - Sans réseau, `check` renvoie le dernier résultat en cache avec `"offline": true`.
+
+## Asset Debian natif
+
+Une release peut ajouter `assets["linux-x64"].deb` ou `assets["linux-arm64"].deb`, avec le nom du `.deb`, sa taille et son SHA-256. Une installation gérée par dpkg sélectionne cet asset signé et demande à APT d’installer le fichier local vérifié ; elle ne sélectionne pas le payload ZIP. Les installations `.run` et portables conservent leurs assets respectifs. Voir les [mises à jour natives](../Documentation/Documentation.html#/fr/updates/linux-packages).

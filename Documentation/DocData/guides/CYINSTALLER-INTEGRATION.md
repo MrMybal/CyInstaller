@@ -162,6 +162,14 @@ The window downloads and verifies the application payload, manifest and release 
 
 For cancellation from the application, use the [process cancellation contract](../../Documentation.html#/en/integration/cancel): the Windows C++ client supports `cancel(pid)` and an optional PID output from `run`; Linux uses SIGINT/SIGTERM. Wait for the final result instead of forcibly deleting/killing the updater. Preserve the application's save/close prompts throughout the handoff.
 
+<a id="app-adoption--linux-packages"></a>
+
+### Integrate Linux .run and .deb installations
+
+Use the same local-engine process adapter for both installed formats. A `.run` installation updates its CyInstaller payload; a generated `.deb` records its package identity and updates by installing the signed GitHub `.deb` through APT. The application still calls `check`, `update`, `startup` and `confirm` through its own `_cyinstall/` engine. The `.deb` needs administrator rights only for package changes; checks/downloads use the user's cache. No publisher APT repository is needed.
+
+For `.deb`, retain the application's normal per-user XDG storage. Its package-owned `app-install.json` identifies the machine installation and package; its `paths`/`options` objects do not supply per-user data directories. The native package contains all components and does not run the CyInstaller installation wizard's hooks, migration actions or option pages. Configure native dependencies and optional APT integration in [Linux publishing](../../Documentation.html#/en/publishing/linux-packages); keep the installed package format stable across updates.
+
 <a id="app-adoption--portable"></a>
 
 ### Support autonomous portable copies

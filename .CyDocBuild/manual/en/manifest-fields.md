@@ -4,7 +4,7 @@ title: cyinstaller.json fields
 description: Field types and structural constraints.
 section: Reference
 order: 210
-revision: 1
+revision: 2
 parent: manifest
 ---
 
@@ -21,6 +21,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `app` | `object` | yes | `{"additionalProperties":false,"required":["id","name","publisher"]}` |
 | `source` | `object` | yes | `{"required":["github"]}` |
 | `platforms` | `object` | yes | `{"additionalProperties":false}` |
+| `linux_packages` | `object` | no | `{"additionalProperties":false}` |
 | `portable` | `object` | no | `{"additionalProperties":false}` |
 | `install` | `object` | no | `{"additionalProperties":false}` |
 | `paths` | `object` | no | `{"additionalProperties":false}` |
@@ -78,6 +79,34 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `archs` | `array` | no | `{"uniqueItems":true,"default":["x64"]}` |
 | `min_os` | `string` | no | `{"pattern":"^\\d+(\\.\\d+){0,3}$"}` |
 | `main_executable` | `string` | yes | — |
+
+## `root.linux_packages` {#fields-40}
+
+| Field | Type or definition | Required | Constraints / default |
+| --- | --- | --- | --- |
+| `run` | `boolean` | no | `{"default":true}` |
+| `deb` | `object` | no | `{"additionalProperties":false}` |
+
+## `root.linux_packages.deb` {#fields-41}
+
+| Field | Type or definition | Required | Constraints / default |
+| --- | --- | --- | --- |
+| `enabled` | `boolean` | no | `{"default":false}` |
+| `package` | `string` | no | — |
+| `maintainer` | `string` | no | `{"pattern":"^[^\\r\\n\\u0000]*$"}` |
+| `depends` | `string` | no | `{"pattern":"^[^\\r\\n\\u0000]*$"}` |
+| `section` | `string` | no | `{"default":"utils","pattern":"^[^\\r\\n\\u0000]*$"}` |
+| `apt` | `object` | no | `{"additionalProperties":false}` |
+
+## `root.linux_packages.deb.apt` {#fields-42}
+
+| Field | Type or definition | Required | Constraints / default |
+| --- | --- | --- | --- |
+| `enabled` | `boolean` | no | `{"default":false}` |
+| `uri` | `string` | no | `{"pattern":"^$\|^https://[^\\s@?#]+$"}` |
+| `suite` | `string` | no | `{"default":"stable"}` |
+| `components` | `array` | no | — |
+| `key_file` | `string` | no | `{"pattern":"^$\|^(?!/)(?![A-Za-z]:)(?!.*(?:^\|/)\\.\\.(?:/\|$))[^\\\\\\u0000]+$"}` |
 
 ## `root.portable` {#fields-6}
 

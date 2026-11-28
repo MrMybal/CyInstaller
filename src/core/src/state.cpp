@@ -75,6 +75,7 @@ json Receipt::to_json() const
         {"previous_version", previous_version.empty() ? json() : json(previous_version)},
         {"payload", {{"file", payload.file}, {"sha256", payload.sha256}, {"size", payload.size}}},
     };
+    if (!package_name.empty()) result["package"] = {{"type", "deb"}, {"name", package_name}, {"version", package_version}};
     if (rebuilt) result["rebuilt"] = true;
     if(portable) {
         const auto relative=[&](const fs::path& path)->std::string {
@@ -109,6 +110,15 @@ Receipt Receipt::from_json(const json& j)
         r.channel   = j.value("channel", "stable");
         r.scope     = scope_from_string(j.value("scope", "user")).value_or(Scope::User);
         r.portable  = j.value("portable",false);
+        if (j.contains("package")) {
+            const auto& package = j.at("package");
+            if (package.value("type", "") != "deb" || r.portable || r.scope != Scope::Machine)
+                throw Error(ExitCode::InvalidManifest, "invalid native Debian installation receipt");
+            r.package_name = package.at("name").get<std::string>();
+            r.package_version = package.at("version").get<std::string>();
+            if (r.package_name.empty() || r.package_version.empty())
+                throw Error(ExitCode::InvalidManifest, "incomplete native Debian installation receipt");
+        }
         r.arch      = j.value("arch", "x64");
         r.install_dir = json_path(j, "install_dir");
         if (j.contains("source")) r.github = j["source"].value("github", "");
@@ -261,6 +271,12 @@ std::vector<Receipt> list_receipts(Scope scope)
 std::optional<Receipt> find_installed(std::string_view app_id, std::optional<Scope> scope)
 {
     if (scope) return load_receipt(*scope, app_id);
+    // A bundled engine belongs to its own copy even if a user-scope installation has the same ID.
+    const auto exe = current_executable();
+    if (!portable_root() && app_id_of_engine(exe) == app_id) {
+        const auto info = read_json_file(exe.parent_path() / "app-install.json");
+        if (const auto own_scope = scope_from_string(info.value("scope", ""))) return load_receipt(*own_scope, app_id);
+    }
     if (auto r = load_receipt(Scope::User, app_id)) return r;
     return load_receipt(Scope::Machine, app_id);
 }

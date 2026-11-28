@@ -37,6 +37,7 @@ struct Project {
     std::vector<Issue> validate(const fs::path& engine_dir, const fs::path& secret_file, bool for_build) const;
     ReleaseRequest release_request(const fs::path& engine_dir, const fs::path& secret_file) const;
     std::string import_asset(const fs::path& source) const;
+    std::string import_apt_key(const fs::path& source) const;
 };
 
 // Refuses existing files and any destination inside a project/payload/output tree.

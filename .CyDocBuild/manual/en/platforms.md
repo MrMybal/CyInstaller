@@ -5,7 +5,7 @@ description: Match the engine to its operating system and understand current int
 section: Manual
 parent: overview
 order: 40
-revision: 2
+revision: 3
 previous: overview
 next: install
 ---
@@ -15,7 +15,7 @@ next: install
 | Target | Current implementation |
 | --- | --- |
 | Windows x64 | CLI, CyUI/DirectX 11 wizard, executable setups, native system integrations. |
-| Linux x64 | CLI, CyUI/SDL3 wizard, executable `.run` setups, XDG integrations and package-manager prerequisites. |
+| Linux x64 | CLI, CyUI/SDL3 wizard, selectable `.run`/`.deb` installers, XDG integrations and package-manager prerequisites. Native `.deb` lifecycle uses APT/dpkg. |
 | Linux arm64 | Architecture-specific engine builds and release workflow, using the same Linux features. |
 | Windows arm64 / x86 | A manifest or prerequisite architecture does not establish a supplied engine build; the engine release workflow currently builds Windows x64. |
 | macOS | No native platform implementation or release workflow. |

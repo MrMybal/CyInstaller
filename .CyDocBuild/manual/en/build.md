@@ -5,7 +5,7 @@ description: Compile the engine and graphical interface on Windows or Linux.
 section: Developers
 parent: quickstart
 order: 160
-revision: 2
+revision: 3
 previous: quickstart
 next: quickstart#prepare
 ---
@@ -42,6 +42,8 @@ ctest --test-dir build --output-on-failure
 SDL3 is fetched and linked statically. `build/bin/CyInstallerStudio`, `cyinstall` and `cyinstall-ui` use the host architecture. Keep them together and run `cmake --build build --target studio_bundle` to create the Studio ZIP under `build/studio-dist/`. HTTPS requires the distribution's runtime libcurl. X11/Wayland/OpenGL are loaded through SDL3 as needed; static C++ runtime linking does not remove every operating-system dependency.
 
 A native build inherits its host's glibc requirements. Generating a portable application archive does not lower those binary requirements; use the release build below when targeting glibc 2.28.
+
+To generate `.deb` application installers, also install `dpkg-deb` (the `dpkg` package). The optional publisher APT repository configuration additionally needs `gpg` to validate its OpenPGP public key. Neither tool is needed to generate `.run` installers. Packaging does not lower the application or engine binary’s glibc requirements; see [Linux formats](doc:publishing#linux-packages).
 
 ## Portable Linux release builds {#portable}
 

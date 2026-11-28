@@ -45,6 +45,7 @@
             "required": ["installed_size"],
             "description": "Application package (.zip); installed_size is the total of its files, for the disk space check."
           },
+          "deb": { "$ref": "#/$defs/asset", "description": "Debian package installed through APT from the signed GitHub release; selected only by dpkg-owned copies." },
           "setup": { "$ref": "#/$defs/asset", "description": "Offline setup (.exe on Windows, .run on Linux)." },
           "engine": { "$ref": "#/$defs/asset", "description": "Engine archive (cyinstall-<platform>.zip)." },
           "portable": { "$ref": "#/$defs/asset", "description": "Complete autonomous portable archive, including its updater and local state." },

@@ -108,6 +108,8 @@ struct UpdateRequest {
     bool                 relaunch      = false;
     std::string          relaunch_args;
     fs::path             engine_dir;              // engine to install when the release has none
+    std::string          debian_previous_key;      // protected native rollback trust anchor, never a CLI argument
+    bool                 reinstall = false;       // native Debian repair, same signed version
     bool                 delegated = false;       // internal: already running a newer engine
     bool                 allow_downgrade = false; // with an exact `version` older than the installed one
     bool                 install_prereqs          = false;

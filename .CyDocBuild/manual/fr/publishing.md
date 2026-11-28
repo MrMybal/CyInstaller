@@ -5,7 +5,7 @@ description: Générer les fichiers signés et raccorder une application au work
 section: Développeurs
 parent: quickstart
 order: 130
-sourceRevision: 5
+sourceRevision: 6
 previous: integration
 next: security
 ---
@@ -18,7 +18,7 @@ next: security
 | --- | --- |
 | ZIP de l’application | Fichiers installés à la racine de l’application. |
 | `cyinstaller.json` | Manifeste utilisé pour cette release. |
-| `update.json` et `.sig` facultatif | Métadonnées et preuve Ed25519 ou bundle Sigstore/cosign. Le mode GitHub sans clé omet `.sig`. |
+| `update.json` et `.sig` facultatif | Métadonnées et leur signature Ed25519. Le mode GitHub sans clé omet `.sig`. |
 | ZIP du moteur | CLI et interface correspondantes pour la plateforme de release. |
 | Setup hors ligne | Contient le payload ; `.exe` sur Windows, `.run` sur Linux. |
 | Setup en ligne | Résout et télécharge la release signée. |
@@ -108,7 +108,7 @@ Les sources fournissent `.github/workflows/package.yml` et un exemple d’applic
 1. Remplacez la compilation d’exemple par votre vraie compilation, produisant le dossier de la plateforme demandée.
 2. Réglez les chemins du manifeste et du changelog, et épinglez `cyinstaller_version` sur la release du moteur souhaitée.
 3. Dirigez la référence du workflow réutilisable vers l’emplacement où vous publiez celui du moteur. Ne gardez pas un propriétaire/dépôt d’exemple ou une référence mouvante non examinée.
-4. Ed25519/racine : placez la clé de release dans `CYINSTALLER_SIGNING_KEY`, jamais le secret racine. Sigstore utilise `id-token: write` ; cosign utilise l’authentification KMS configurée ou ses secrets de clé chiffrée. Le mode GitHub sans clé ne nécessite aucun secret de signature.
+4. Ed25519/racine : placez la clé de release dans `CYINSTALLER_SIGNING_KEY`, jamais le secret racine. Le mode GitHub sans clé ne nécessite aucun secret de signature.
 5. Pour Authenticode sur Windows, fournissez éventuellement `WINDOWS_SIGNING_CERT` et `WINDOWS_SIGNING_CERT_PASSWORD` selon les entrées du workflow.
 6. Examinez les fichiers générés, puis publiez un tag de version de l’application par votre procédure habituelle.
 
@@ -124,16 +124,16 @@ Le workflow `release.yml` du moteur produit ses binaires Windows/Linux, le sché
 
 Actions est facultatif et peut consommer les minutes du compte. La signature locale et le mode GitHub sans clé ne nécessitent aucun travail distant. Un GitHub Secret ne peut pas être téléchargé dans le Studio. Pour compiler localement puis signer seulement les métadonnées préparées :
 
-1. Sélectionnez GitHub Actions dans le Studio ou utilisez `release --defer-signing`. La sortie contient `CYINSTALLER-SIGNING-PENDING.json` et n’est pas prête pour les utilisateurs. Les modes cosign nécessitent les ressources publiques du vérificateur du système cible en local pour construire les installateurs.
+1. Sélectionnez GitHub Actions dans le Studio ou utilisez `release --defer-signing`. La sortie contient `CYINSTALLER-SIGNING-PENDING.json` et n’est pas prête pour les utilisateurs.
 2. Copiez `templates/.github/workflows/sign-release.yml` dans le dépôt applicatif. Le Studio peut l’exporter sans écraser un workflow existant. Il démarre seulement sur demande explicite, jamais sur push. Révisez-le avant activation.
 3. Configurez `CYINSTALLER_ENGINE_URL` et `CYINSTALLER_ENGINE_SHA256` dans les variables du dépôt pour un **ZIP du moteur Linux x64 contenant `cyinstall`** avec les nouvelles commandes. Fixez un vrai build revu ; les anciens moteurs peuvent ne pas les proposer. Pour un téléchargement privé, ajoutez facultativement `CYINSTALLER_ENGINE_TOKEN` avec accès en lecture. Le workflow contrôle cette empreinte indépendante et n’exécute ni le moteur non signé ni les hooks de l’application.
-4. Ed25519/racine : secret `CYINSTALLER_SIGNING_KEY` pour la clé de release ; joignez l’autorisation publique en mode racine. Sigstore : fixez l’identité et l’émetteur exacts du workflow ; le modèle autorise `id-token: write`. Cosign : placez la référence KMS dans `CYINSTALLER_COSIGN_KEY` et ajoutez l’authentification/fédération du fournisseur à l’emplacement indiqué. Autre choix : `COSIGN_PRIVATE_KEY` chiffrée et `COSIGN_PASSWORD`, transmis par `env://COSIGN_PRIVATE_KEY`. L’authentification cloud n’est pas configurée automatiquement.
+4. Ed25519/racine : secret `CYINSTALLER_SIGNING_KEY` pour la clé de release ; joignez l’autorisation publique en mode racine.
 5. Installez GitHub CLI en local puis lancez `gh auth login`. Envoyez/lancez explicitement la signature dans le Studio ou avec la CLI ci-dessous. Le courtier envoie uniquement les fichiers publics décrits, attend sa propre demande, compare les métadonnées retournées octet par octet et vérifie la preuve localement. Un échec laisse le brouillon non publié.
 
 ```sh
 cyinstall release-sign-github --dir out/v1.0.0 --workflow sign-release.yml --ref main
 ```
 
-Pour cosign/Sigstore, ajoutez `--cosign` et, pour Sigstore, `--trusted-root` pour la vérification locale. Par défaut, le brouillon signé est conservé. La case explicite du Studio ou `--publish` publie **après** vérification. Une release déjà publiée n’est jamais écrasée. Le mode racine publie d’abord la prerelease publique de confiance indépendante. Assemblez toutes les plateformes dans un répertoire local cohérent avant l’envoi ; les fichiers sans rapport ne sont pas envoyés et les brouillons avec des fichiers supplémentaires inconnus sont refusés.
+Par défaut, le brouillon signé est conservé. La case explicite du Studio ou `--publish` publie **après** vérification. Une release déjà publiée n’est jamais écrasée. Le mode racine publie d’abord la prerelease publique de confiance indépendante. Assemblez toutes les plateformes dans un répertoire local cohérent avant l’envoi ; les fichiers sans rapport ne sont pas envoyés et les brouillons avec des fichiers supplémentaires inconnus sont refusés.
 
-Vous pouvez aussi finaliser localement avec `cyinstall release-sign --dir out/v1.0.0 --key /protected/publisher.key`, ou ses options cosign/Sigstore. La commande vérifie chaque fichier déclaré, retire le marqueur d’attente et recalcule les empreintes. La publication manuelle après revue reste possible.
+Vous pouvez aussi finaliser localement avec `cyinstall release-sign --dir out/v1.0.0 --key /protected/publisher.key`. La commande vérifie chaque fichier déclaré, retire le marqueur d’attente et recalcule les empreintes. La publication manuelle après revue reste possible.

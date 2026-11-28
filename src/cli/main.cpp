@@ -310,7 +310,7 @@ int cmd_info(Session& s, const GlobalOptions& g, const std::string& app_id)
               {"executable", path_to_utf8(current_executable())},
               {"elevated", is_elevated()},
               {"arch", system_arch()}};
-    r["security_modes"] = {"ed25519", "root", "sigstore", "cosign", "github"};
+    r["security_modes"] = {"ed25519", "root", "github"};
     if (auto sb = sandbox_root()) r["sandbox"] = path_to_utf8(*sb);
 
     std::string text = "CyInstaller " + std::string(kEngineVersion) + " (protocol " + std::to_string(kProtocol) + ")";
@@ -485,7 +485,8 @@ struct SetupRun {
             out.insert(out.end(), {"update", "--app", id, "--from-package", path_to_utf8(s.payload), "--package-manifest",
                                    path_to_utf8(s.manifest), "--package-version", version});
         } else if (online) {
-            out.insert(out.end(), {"install", "--repo", info.value("repo", ""), "--channel", info.value("channel", "stable")});
+            out.insert(out.end(), {"install", "--repo", info.value("repo", ""), "--channel", info.value("channel", "stable"),
+                                   "--trusted-manifest", path_to_utf8(s.manifest)});
             if (silent) out.push_back("--defaults");
         } else {
             out.insert(out.end(), {"install", "--manifest", path_to_utf8(s.manifest), "--payload", path_to_utf8(s.payload), "--version", version});
@@ -612,6 +613,9 @@ int main(int argc, char** cargv)
     bool                     install_interactive = false, install_defaults = false;
     auto* install = app.add_subcommand("install", "Install an application from its GitHub releases or from local files");
     install->add_option("--repo", install_req.repo, "GitHub repository (owner/repo): install from its releases");
+    std::string install_trusted_manifest;
+    install->add_option("--trusted-manifest", install_trusted_manifest,
+                        "With --repo: manifest whose verification policy the release must keep (an online setup gives its own)");
     install->add_option("--manifest", install_manifest, "cyinstaller.json of the application (with --payload)");
     install->add_option("--payload", install_req.payload, "Package: local .zip or https:// URL (with --manifest)");
     install->add_option("--version", install_req.version, "Version to install (x.y.z; with --repo: default latest)");
@@ -816,24 +820,16 @@ int main(int argc, char** cargv)
     release->add_option("--rotate-from", rel_rotate_from,
                         "Previous secret key file: the new signing.publisher_key is trusted by installed copies "
                         "(default: variable CYINSTALLER_ROTATE_FROM_KEY)");
-    std::string rel_cosign, rel_trusted_root, rel_root_policy;
-    release->add_option("--cosign", rel_cosign, "Approved official cosign 3.1.4 executable to package");
-    release->add_option("--trusted-root", rel_trusted_root, "Public Sigstore trusted_root.json to package");
-    release->add_option("--cosign-key", rel_req.signing_session.cosign_key, "Encrypted cosign key path or KMS URI; session input only");
+    std::string rel_root_policy;
     release->add_option("--root-policy", rel_root_policy, "Public root-signed cyinstaller-trust.json");
-    release->add_flag("--allow-sigstore-login", rel_req.signing_session.allow_identity_login, "Allow OIDC login and public Sigstore transparency logging");
     release->add_flag("--defer-signing", rel_req.defer_signing, "Prepare an unsigned draft for a separate release-sign step (not ready to publish)");
 
-    std::string sign_release_dir, finalize_key, finalize_cosign, finalize_trusted, finalize_root;
+    std::string sign_release_dir, finalize_key, finalize_root;
     SigningSession finalize_session;
     auto* release_sign = app.add_subcommand("release-sign", "Verify and sign a locally prepared release directory");
     release_sign->add_option("--dir", sign_release_dir, "Prepared release directory")->required();
     release_sign->add_option("--key", finalize_key, "Ed25519 release key file (or CYINSTALLER_SIGNING_KEY)");
-    release_sign->add_option("--cosign", finalize_cosign, "Approved official cosign 3.1.4 executable");
-    release_sign->add_option("--trusted-root", finalize_trusted, "Public Sigstore trusted root file");
-    release_sign->add_option("--cosign-key", finalize_session.cosign_key, "Encrypted cosign key path or KMS URI");
     release_sign->add_option("--root-policy", finalize_root, "Public root authorization document");
-    release_sign->add_flag("--allow-sigstore-login", finalize_session.allow_identity_login, "Allow OIDC login and public transparency logging");
 
     auto* trust = app.add_subcommand("trust", "Manage a separate root authority and its authorized release keys");
     trust->require_subcommand(1);
@@ -850,10 +846,6 @@ int main(int argc, char** cargv)
     authorize->add_option("--version", trust_version, "Strictly increasing root document version")->required();
     authorize->add_option("--days", trust_days, "Validity in days, default 30")->check(CLI::Range(1, 365));
     authorize->add_option("--out", trust_out, "Public cyinstaller-trust.json output file")->required();
-    auto* sigstore_root = trust->add_subcommand("sigstore-root", "Retrieve public trust roots through authenticated Sigstore TUF metadata");
-    std::string fetch_cosign, fetch_trusted_out;
-    sigstore_root->add_option("--cosign", fetch_cosign, "Approved official cosign 3.1.4 executable")->required();
-    sigstore_root->add_option("--out", fetch_trusted_out, "Public trusted root output JSON")->required();
     auto* trust_publish = trust->add_subcommand("publish", "Publish public root authorizations independently of application releases");
     std::string trust_publish_manifest, trust_publish_policy, trust_publish_gh;
     trust_publish->add_option("--manifest", trust_publish_manifest, "Application manifest with its root authority")->required();
@@ -861,13 +853,11 @@ int main(int argc, char** cargv)
     trust_publish->add_option("--gh", trust_publish_gh, "GitHub CLI executable (default PATH)");
     auto* github_sign = app.add_subcommand("release-sign-github", "Explicitly upload a draft and request signing through a configured GitHub Actions workflow");
     GitHubSigningRequest github_request;
-    std::string github_dir, github_gh, github_cosign, github_trusted, github_root;
+    std::string github_dir, github_gh, github_root;
     github_sign->add_option("--dir", github_dir, "Complete prepared release directory")->required();
     github_sign->add_option("--workflow", github_request.workflow, "Signing workflow filename");
     github_sign->add_option("--ref", github_request.ref, "Explicit workflow ref (default main)");
     github_sign->add_option("--gh", github_gh, "GitHub CLI executable (default PATH)");
-    github_sign->add_option("--cosign", github_cosign, "Local cosign used to verify the returned bundle");
-    github_sign->add_option("--trusted-root", github_trusted, "Local public Sigstore trusted root");
     github_sign->add_option("--root-policy", github_root, "Current local public root authorization");
     github_sign->add_flag("--publish", github_request.publish, "Publish only after verifying the signature; default retains a draft");
 
@@ -964,6 +954,10 @@ int main(int argc, char** cargv)
             if (install_req.repo.empty() && install_req.version.empty())
                 throw Error(ExitCode::InvalidArgs, "--version is required with --manifest and --payload");
             if (!install_manifest.empty()) install_req.manifest_file = fs::absolute(path_from_utf8(install_manifest));
+            if (!install_trusted_manifest.empty()) {
+                if (install_req.repo.empty()) throw Error(ExitCode::InvalidArgs, "--trusted-manifest is only for an installation from --repo");
+                install_req.trusted_manifest = fs::absolute(path_from_utf8(install_trusted_manifest));
+            }
             if (!g_setup_engine_dir.empty()) install_req.engine_dir = g_setup_engine_dir;   // not the setup itself
             install_req.scope         = parse_scope(g.scope);
             if (!install_dir.empty()) install_req.install_dir = path_from_utf8(install_dir);
@@ -1137,8 +1131,6 @@ int main(int argc, char** cargv)
             if (!rel_previous.empty()) rel_req.previous_update = fs::absolute(path_from_utf8(rel_previous));
             if (!rel_notes.empty()) rel_req.notes_file = fs::absolute(path_from_utf8(rel_notes));
             rel_req.secret_key         = read_secret_key(rel_key, "CYINSTALLER_SIGNING_KEY");
-            if (!rel_cosign.empty()) rel_req.signing_session.cosign_exe = fs::absolute(path_from_utf8(rel_cosign));
-            if (!rel_trusted_root.empty()) rel_req.signing_session.trusted_root = fs::absolute(path_from_utf8(rel_trusted_root));
             if (!rel_root_policy.empty()) rel_req.signing_session.root_policy = fs::absolute(path_from_utf8(rel_root_policy));
             rel_req.rotate_from_secret = read_secret_key(rel_rotate_from, "CYINSTALLER_ROTATE_FROM_KEY");
             json r       = build_release(rel_req, session.events());
@@ -1150,8 +1142,6 @@ int main(int argc, char** cargv)
 
         if (*release_sign) {
             finalize_session.secret_key = read_secret_key(finalize_key, "CYINSTALLER_SIGNING_KEY");
-            if (!finalize_cosign.empty()) finalize_session.cosign_exe = fs::absolute(path_from_utf8(finalize_cosign));
-            if (!finalize_trusted.empty()) finalize_session.trusted_root = fs::absolute(path_from_utf8(finalize_trusted));
             if (!finalize_root.empty()) finalize_session.root_policy = fs::absolute(path_from_utf8(finalize_root));
             return finish(session, finalize_release(path_from_utf8(sign_release_dir), finalize_session, current_executable().parent_path()));
         }
@@ -1171,11 +1161,6 @@ int main(int argc, char** cargv)
             return finish(session, {{"code", 0}, {"status", "ok"}, {"file", path_to_utf8(file)}, {"version", trust_version},
                                     {"root_key", public_key_of(secret)}, {"message", "public root authorization written"}});
         }
-        if (*sigstore_root) {
-            fetch_sigstore_trusted_root(fs::absolute(path_from_utf8(fetch_cosign)), fs::absolute(path_from_utf8(fetch_trusted_out)));
-            return finish(session, {{"code", 0}, {"status", "ok"}, {"file", fetch_trusted_out}, {"message", "authenticated public Sigstore trust root retrieved"}});
-        }
-
         if (*trust_publish) {
             const auto root_manifest = load_manifest_file(path_from_utf8(trust_publish_manifest));
             if (!root_manifest.ok()) throw Error(ExitCode::InvalidManifest, root_manifest.error_summary());
@@ -1185,8 +1170,6 @@ int main(int argc, char** cargv)
             github_request.directory = fs::absolute(path_from_utf8(github_dir));
             github_request.verifier_dir = current_executable().parent_path();
             if (!github_gh.empty()) github_request.gh_executable = fs::absolute(path_from_utf8(github_gh));
-            if (!github_cosign.empty()) github_request.verification_session.cosign_exe = fs::absolute(path_from_utf8(github_cosign));
-            if (!github_trusted.empty()) github_request.verification_session.trusted_root = fs::absolute(path_from_utf8(github_trusted));
             if (!github_root.empty()) github_request.verification_session.root_policy = fs::absolute(path_from_utf8(github_root));
             return finish(session, sign_release_on_github(github_request, session.ctx()));
         }

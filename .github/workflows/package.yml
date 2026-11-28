@@ -68,14 +68,6 @@ on:
       CYINSTALLER_SIGNING_KEY:
         description: Ed25519 secret key (cyinstall keygen) that signs update.json.
         required: false
-      CYINSTALLER_COSIGN_KEY:
-        description: KMS URI, or env://COSIGN_PRIVATE_KEY for an encrypted cosign key.
-        required: false
-      COSIGN_PRIVATE_KEY:
-        description: Encrypted cosign PEM, optional alternative to a KMS.
-        required: false
-      COSIGN_PASSWORD:
-        required: false
       CYINSTALLER_ROTATE_FROM_KEY:
         description: Previous secret key, only to change signing.publisher_key (key rotation, docs/09 §3).
         required: false
@@ -98,7 +90,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
-      id-token: write
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
@@ -145,30 +136,6 @@ jobs:
         run: |
           & $env:CYI manifest validate '${{ inputs.manifest }}'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Prepare the optional cosign verifier
-        shell: pwsh
-        env:
-          MANIFEST: ${{ inputs.manifest }}
-        run: |
-          $m = Get-Content $env:MANIFEST -Raw | ConvertFrom-Json
-          if ($m.signing.mode -notin @('sigstore', 'cosign')) { exit 0 }
-          $assets = @{
-            'win-x64' = @('cosign-windows-amd64.exe', 'cbe953787074611f1334cbf37dc1cf953995bb8c45398eb4fc7bb781d29c1f2a')
-            'linux-x64' = @('cosign-linux-amd64', '424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa')
-            'linux-arm64' = @('cosign-linux-arm64', 'ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2')
-          }
-          if (-not $assets.ContainsKey($env:PLATFORM)) { throw 'No pinned cosign asset for this platform; configure and review a native verifier first.' }
-          $name, $hash = $assets[$env:PLATFORM]
-          $exe = if ($IsLinux) { "$env:WORK/engine/cosign" } else { "$env:WORK/engine/cosign.exe" }
-          Invoke-WebRequest "https://github.com/sigstore/cosign/releases/download/v3.1.4/$name" -OutFile $exe
-          if ((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() -ne $hash) { throw 'cosign checksum mismatch' }
-          Invoke-WebRequest 'https://raw.githubusercontent.com/sigstore/cosign/v3.1.4/LICENSE' -OutFile "$env:WORK/engine/cosign-LICENSE.txt"
-          if ($IsLinux) { chmod +x $exe }
-          if ($m.signing.mode -eq 'sigstore') {
-            & $env:CYI trust sigstore-root --cosign $exe --out "$env:WORK/engine/sigstore-trusted-root.json"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
 
       - name: update.json of the previous release
         id: previous
@@ -252,9 +219,6 @@ jobs:
           CYINSTALLER_ROTATE_FROM_KEY: ${{ secrets.CYINSTALLER_ROTATE_FROM_KEY }}
           CYI_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
           SIGN_COMMAND: ${{ steps.cert.outputs.command }}
-          CYINSTALLER_COSIGN_KEY: ${{ secrets.CYINSTALLER_COSIGN_KEY }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
           MANIFEST: ${{ inputs.manifest }}
           ROOT_POLICY: ${{ inputs.root_policy }}
         run: |
@@ -267,13 +231,6 @@ jobs:
           if (Test-Path "$env:WORK/previous/update.json") { $cliArgs += @('--previous', "$env:WORK/previous/update.json") }
           if ($env:SIGN_COMMAND) { $cliArgs += @('--sign-command', $env:SIGN_COMMAND) }
           $m = Get-Content $env:MANIFEST -Raw | ConvertFrom-Json
-          if ($m.signing.mode -eq 'sigstore') { $cliArgs += '--allow-sigstore-login' }
-          if ($m.signing.mode -eq 'cosign') {
-            $key = $env:CYINSTALLER_COSIGN_KEY
-            if (-not $key -and $env:COSIGN_PRIVATE_KEY) { $key = 'env://COSIGN_PRIVATE_KEY' }
-            if (-not $key) { throw 'Configure a KMS reference with its provider authentication, or an encrypted cosign key.' }
-            $cliArgs += @('--cosign-key', $key)
-          }
           if ($m.signing.mode -eq 'root') { $cliArgs += @('--root-policy', $env:ROOT_POLICY) }
           & $env:CYI @cliArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

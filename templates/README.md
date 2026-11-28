@@ -19,7 +19,7 @@ templates/
 
 ## 1. Copier et adapter
 
-Le parcours ci-dessous utilise Ed25519. Le moteur et le Studio proposent aussi [Sigstore/cosign, une autorité racine séparée, KMS et GitHub sans clé](../Documentation/Documentation.html#/fr/security/trust-modes). Choisir avant la première distribution. Le modèle `sign-release.yml` permet de [compiler localement et signer seulement sur Actions](../Documentation/Documentation.html#/fr/publishing/signing-actions), sur demande explicite ; il est facultatif et peut consommer des minutes. Ne copier aucun workflow si vous choisissez une publication entièrement locale.
+Le parcours ci-dessous utilise Ed25519. Le moteur et le Studio proposent aussi [une autorité racine séparée et le mode GitHub sans clé](../Documentation/Documentation.html#/fr/security/trust-modes), depuis lequel une application peut passer plus tard à un mode signé. Le modèle `sign-release.yml` permet de [compiler localement et signer seulement sur Actions](../Documentation/Documentation.html#/fr/publishing/signing-actions), sur demande explicite ; il est facultatif et peut consommer des minutes. Ne copier aucun workflow si vous choisissez une publication entièrement locale.
 
 1. Copier `.cyinstaller/`, `.github/workflows/release.yml` et `CHANGELOG.md` dans le repo de l'app.
 2. Dans `cyinstaller.json`, renseigner :

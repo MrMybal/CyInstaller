@@ -4,14 +4,14 @@ title: Manifeste de mise à jour signé
 description: Comprendre update.json, les fichiers par plateforme, l’importance et la délégation de protocole.
 section: Référence
 order: 250
-sourceRevision: 2
+sourceRevision: 3
 previous: publishing
 next: update-fields
 ---
 
 ## Générer plutôt que modifier {#generate}
 
-`update.json` décrit une release et sa politique publique `signing`. `release` produit sa preuve `update.json.sig` (signature Ed25519 ou bundle Sigstore/cosign) selon le [mode choisi](doc:security#trust-modes) ; le mode GitHub sans clé omet cette preuve. `release-manifest` génère seulement le JSON, à signer séparément. Modifier le JSON après signature change les octets signés. La [référence des champs](doc:update-fields) présente la structure complète du schéma.
+`update.json` décrit une release et sa politique publique `signing`. `release` produit sa preuve `update.json.sig` (une signature Ed25519) selon le [mode choisi](doc:security#trust-modes) ; le mode GitHub sans clé omet cette preuve. `release-manifest` génère seulement le JSON, à signer séparément. Modifier le JSON après signature change les octets signés. La [référence des champs](doc:update-fields) présente la structure complète du schéma.
 
 | Champ | Sens |
 | --- | --- |

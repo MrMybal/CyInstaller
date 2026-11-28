@@ -23,14 +23,10 @@ int studio_main(std::vector<std::string> args) {
     cli.add_flag("--validate",validate,"Validate the project, writing JSON diagnostics");
     cli.add_flag("--build",build,"Generate the project release without opening a window");
     cli.add_option("--key",key,"Private key file, kept outside the project");
-    std::string cosign, trusted_root, cosign_key, root_policy, provider, gh, workflow, workflow_ref;
-    bool allow_sigstore = false, github_sign = false, publish = false;
-    cli.add_option("--cosign", cosign, "Approved official cosign 3.1.4 executable");
-    cli.add_option("--trusted-root", trusted_root, "Public Sigstore trusted root JSON");
-    cli.add_option("--cosign-key", cosign_key, "Encrypted cosign key path or KMS URI; session only");
+    std::string root_policy, provider, gh, workflow, workflow_ref;
+    bool github_sign = false, publish = false;
     cli.add_option("--root-policy", root_policy, "Public root-signed authorization document");
     cli.add_option("--signing-provider", provider, "local or github_actions")->check(CLI::IsMember({"local", "github_actions"}));
-    cli.add_flag("--allow-sigstore-login", allow_sigstore, "Allow OIDC login and public transparency logging");
     cli.add_flag("--sign-github", github_sign, "Explicitly start the configured GitHub signing workflow");
     cli.add_flag("--publish", publish, "Publish after remote signature verification (requires --sign-github)");
     cli.add_option("--gh", gh, "GitHub CLI executable, otherwise PATH");
@@ -44,11 +40,7 @@ int studio_main(std::vector<std::string> args) {
         const auto configure = [&](studio::Project& p) {
             if (!provider.empty()) p.signing_provider = provider;
             if (github_sign) p.signing_provider = "github_actions";
-            if (!cosign.empty()) p.signing_session.cosign_exe = fs::absolute(path_from_utf8(cosign));
-            if (!trusted_root.empty()) p.sigstore_root = fs::absolute(path_from_utf8(trusted_root));
             if (!root_policy.empty()) p.root_policy = fs::absolute(path_from_utf8(root_policy));
-            p.signing_session.cosign_key = cosign_key;
-            p.signing_session.allow_identity_login = allow_sigstore;
             if (!gh.empty()) p.github_cli = fs::absolute(path_from_utf8(gh));
             if (!workflow.empty()) p.signing_workflow = workflow;
             if (!workflow_ref.empty()) p.signing_ref = workflow_ref;

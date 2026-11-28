@@ -4,7 +4,7 @@ title: Command-line reference
 description: Public commands and options of cyinstall 0.1.0.
 section: Reference
 order: 300
-revision: 4
+revision: 5
 ---
 
 ## Using this reference {#usage}
@@ -106,6 +106,7 @@ Usage: cyinstall install [OPTIONS]
 Options:
   -h,--help                   Print this help message and exit
   --repo TEXT                 GitHub repository (owner/repo): install from its releases
+  --trusted-manifest TEXT     With --repo: manifest whose verification policy the release must keep (an online setup gives its own)
   --manifest TEXT             cyinstaller.json of the application (with --payload)
   --payload TEXT              Package: local .zip or https:// URL (with --manifest)
   --version TEXT              Version to install (x.y.z; with --repo: default latest)
@@ -388,11 +389,7 @@ Options:
   --notes-file TEXT           Write the release notes (Markdown) to this file
   --history INT               Versions kept in the changelog of update.json
   --rotate-from TEXT          Previous secret key file: the new signing.publisher_key is trusted by installed copies (default: variable CYINSTALLER_ROTATE_FROM_KEY)
-  --cosign TEXT               Approved official cosign 3.1.4 executable to package
-  --trusted-root TEXT         Public Sigstore trusted_root.json to package
-  --cosign-key TEXT           Encrypted cosign key path or KMS URI; session input only
   --root-policy TEXT          Public root-signed cyinstaller-trust.json
-  --allow-sigstore-login      Allow OIDC login and public Sigstore transparency logging
   --defer-signing             Prepare an unsigned draft for a separate release-sign step (not ready to publish)
 ```
 
@@ -517,11 +514,7 @@ Options:
   -h,--help                   Print this help message and exit
   --dir TEXT REQUIRED         Prepared release directory
   --key TEXT                  Ed25519 release key file (or CYINSTALLER_SIGNING_KEY)
-  --cosign TEXT               Approved official cosign 3.1.4 executable
-  --trusted-root TEXT         Public Sigstore trusted root file
-  --cosign-key TEXT           Encrypted cosign key path or KMS URI
   --root-policy TEXT          Public root authorization document
-  --allow-sigstore-login      Allow OIDC login and public transparency logging
 ```
 
 ## cyinstall trust {#trust}
@@ -535,7 +528,6 @@ Options:
 
 Subcommands:
   authorize                   Create or renew a root-signed authorization/revocation document
-  sigstore-root               Retrieve public trust roots through authenticated Sigstore TUF metadata
   publish                     Publish public root authorizations independently of application releases
 ```
 
@@ -551,8 +543,6 @@ Options:
   --workflow TEXT             Signing workflow filename
   --ref TEXT                  Explicit workflow ref (default main)
   --gh TEXT                   GitHub CLI executable (default PATH)
-  --cosign TEXT               Local cosign used to verify the returned bundle
-  --trusted-root TEXT         Local public Sigstore trusted root
   --root-policy TEXT          Current local public root authorization
   --publish                   Publish only after verifying the signature; default retains a draft
 ```
@@ -572,18 +562,6 @@ Options:
   --version UINT REQUIRED     Strictly increasing root document version
   --days INT:INT in [1 - 365] Validity in days, default 30
   --out TEXT REQUIRED         Public cyinstaller-trust.json output file
-```
-
-## cyinstall trust sigstore-root {#trust-sigstore-root}
-
-```text
-Retrieve public trust roots through authenticated Sigstore TUF metadata
-Usage: cyinstall trust sigstore-root [OPTIONS]
-
-Options:
-  -h,--help                   Print this help message and exit
-  --cosign TEXT REQUIRED      Approved official cosign 3.1.4 executable
-  --out TEXT REQUIRED         Public trusted root output JSON
 ```
 
 ## cyinstall trust publish {#trust-publish}

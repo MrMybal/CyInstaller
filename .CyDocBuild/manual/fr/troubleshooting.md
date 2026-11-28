@@ -5,7 +5,7 @@ description: Résoudre les erreurs courantes d’installation, de mise à jour, 
 section: Manuel
 parent: overview
 order: 50
-sourceRevision: 5
+sourceRevision: 6
 previous: updates
 next:
 ---
@@ -70,6 +70,4 @@ Ne partagez que l’extrait pertinent avec le mainteneur. Retirez les chemins pr
 
 ## Refus de confiance ou signature {#trust-modes}
 
-Vérifiez d’abord le mode enregistré dans le reçu. En Sigstore, contrôlez identité exacte, émetteur, bundle, cosign v3.1.4 officiel approuvé et racines publiques embarquées ; ne désactivez pas les contrôles de transparence. En mode racine, vérifiez la version mémorisée, l’expiration et les clés autorisées : une ancienne politique ne peut annuler une révocation. Pour KMS, les identifiants sont requis seulement chez l’éditeur. Un brouillon marqué `CYINSTALLER-SIGNING-PENDING.json` doit être finalisé avant publication. Le mode GitHub sans clé est un choix initial explicite, jamais une solution à une signature invalide. Voir [sécurité](doc:security#trust-modes) et [signature distante](doc:publishing#signing-actions).
-
-Un refus d’intégrité de cosign signifie que le vérificateur lui-même a été modifié, n’est pas approuvé ou ne peut pas être ouvert de manière protégée. Restaurez le binaire approuvé exact depuis l’archive d’installation de confiance ; modifier un fichier d’empreintes voisin ne le répare pas. L’update reste bloquée avant exécution du vérificateur, même si son payload est déjà téléchargé.
+Vérifiez d’abord le mode enregistré dans le reçu. En mode racine, vérifiez la version mémorisée, l’expiration de l’autorisation publiée et ses clés autorisées : une ancienne politique ne peut annuler une révocation. Une copie expirée dans un ancien setup ou une ancienne release ne bloque ni l’installation ni la mise à jour ; c’est l’autorisation publiée qui doit être en cours de validité. Un brouillon marqué `CYINSTALLER-SIGNING-PENDING.json` doit être finalisé avant publication. Le mode GitHub sans clé est un choix initial explicite, jamais une solution à une signature invalide. Voir [sécurité](doc:security#trust-modes) et [signature distante](doc:publishing#signing-actions).

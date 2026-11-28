@@ -4,7 +4,7 @@ title: License and third-party components
 description: MIT terms for CyInstaller and component license notices.
 section: Reference
 order: 400
-revision: 3
+revision: 4
 previous: overview
 next: license-notices
 ---
@@ -50,7 +50,6 @@ SOFTWARE.
 | [md4c · bundled with CyUI](https://github.com/mity/md4c) | [MIT](doc:license-notices#notice-md4c) | Markdown release-note rendering in the UI. |
 | [stb · bundled with CyUI](https://github.com/nothings/stb) | [MIT OR public domain](doc:license-notices#notice-stb) | Image handling and Linux capture support; component notices apply. |
 | [SDL3 · pinned revision fa2c02b](https://github.com/libsdl-org/SDL) | [zlib](doc:license-notices#notice-sdl) | Linux graphical host only. |
-| [cosign 3.1.4](https://github.com/sigstore/cosign) | [Apache-2.0](doc:license-notices#notice-cosign) | Optional external verifier, bundled only for Sigstore/cosign and KMS modes. |
 | [doctest 2.4.11](https://github.com/doctest/doctest) | [MIT](doc:license-notices#notice-doctest) | Development tests; not linked into installed engine executables. |
 | [CyDoc 0.2.0](https://github.com/MrMybal/CyDoc) | [MIT](doc:license-notices#notice-cydoc) | Local documentation reader and generation toolchain. |
 | [marked 17.0.6](https://github.com/markedjs/marked) | [MIT](doc:license-notices#notice-marked) | Documentation Markdown compilation at build time. |

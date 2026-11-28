@@ -4,7 +4,7 @@ title: CyInstaller
 description: Installer, maintenir et mettre à jour les applications avec un moteur commun.
 section: Manuel
 order: 0
-sourceRevision: 4
+sourceRevision: 5
 previous:
 next: install
 ---
@@ -40,7 +40,7 @@ L’implémentation cible Windows x64 et Linux x64/arm64. Windows utilise CyUI a
 {"type": "flow", "title": "De l’application compilée à l’application installée", "nodes": [{"id": "build", "label": "Application compilée + manifeste", "x": 0, "y": 0}, {"id": "release", "label": "Release signée + setup", "x": 360, "y": 0}, {"id": "install", "label": "Application installée", "x": 720, "y": 0}], "edges": [{"from": "build", "to": "release", "label": "Générer"}, {"from": "release", "to": "install", "label": "Installer"}], "description": "L’éditeur prépare une release signée ; le setup installe l’application et son propre moteur de maintenance."}
 ```
 
-Chaque application installée possède sa propre copie du moteur dans `_cyinstall/`. Elle peut l’appeler depuis n’importe quel langage, sans lier le moteur d’installation. La [politique de confiance](doc:security#trust-modes) choisit Sigstore/cosign, Ed25519, une autorité racine, KMS ou GitHub sans clé. Les fichiers téléchargés restent vérifiés par SHA-256.
+Chaque application installée possède sa propre copie du moteur dans `_cyinstall/`. Elle peut l’appeler depuis n’importe quel langage, sans lier le moteur d’installation. La [politique de confiance](doc:security#trust-modes) choisit le mode GitHub sans clé, Ed25519 ou une autorité racine ; la vérification est intégrée au moteur. Les fichiers téléchargés restent vérifiés par SHA-256.
 
 ## Vocabulaire du manuel {#terms}
 

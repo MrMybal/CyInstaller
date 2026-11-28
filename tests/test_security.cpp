@@ -5,11 +5,10 @@
 #include <cyi/error.hpp>
 #include <cyi/platform.hpp>
 #include <cyi/text.hpp>
-#include "cosign_runner.hpp"
 #include <doctest/doctest.h>
+#include <chrono>
 #include <ctime>
-#include <cstdlib>
-#include <fstream>
+#include <thread>
 
 using namespace cyi;
 namespace {
@@ -29,7 +28,7 @@ void write_signed(const fs::path& file, const json& doc, const std::string& secr
 }
 }
 
-TEST_CASE("Verification modes are explicit and an update cannot downgrade its installed policy") {
+TEST_CASE("Verification modes are explicit and an update cannot weaken its installed policy") {
     const auto release = generate_key_pair(), root = generate_key_pair();
     const auto legacy = signing_policy_from_json({{"publisher_key", release.public_key}});
     CHECK(legacy.mode == "ed25519");
@@ -39,26 +38,66 @@ TEST_CASE("Verification modes are explicit and an update cannot downgrade its in
     CHECK_THROWS(signing_policy_from_json({{"mode", "root"}, {"publisher_key", release.public_key}, {"root_key", release.public_key}}));
     CHECK_THROWS(signing_policy_from_json({{"mode", "invented"}}));
     CHECK_THROWS(validate_signing_transition(legacy, github));
-    CHECK_THROWS(validate_signing_transition(github, legacy));
     SigningConfig next = legacy; next.publisher_key = root.public_key;
     CHECK_THROWS(validate_signing_transition(legacy, next));
     CHECK_NOTHROW(validate_signing_transition(legacy, next, true));
+    SigningConfig rooted; rooted.mode = "root"; rooted.root_key = root.public_key; rooted.publisher_key = release.public_key;
+    CHECK_THROWS(validate_signing_transition(legacy, rooted, true));
+    CHECK_THROWS(validate_signing_transition(rooted, legacy, true));
+    CHECK_THROWS(validate_signing_transition(rooted, github, true));
 }
 
-TEST_CASE("Sigstore pins exact identity and issuer and never falls back to another verifier") {
-    auto p = signing_policy_from_json({{"mode", "sigstore"}, {"certificate_identity", "publisher@example.invalid"},
-                                      {"certificate_oidc_issuer", "https://oauth2.sigstore.dev/auth"}});
-    CHECK(needs_cosign(p));
-    CHECK_THROWS(signing_policy_from_json({{"mode", "sigstore"}, {"certificate_identity", ".*"}, {"certificate_oidc_issuer", p.certificate_oidc_issuer}}));
-    auto next = p; next.certificate_identity = "someone@example.invalid";
-    CHECK_THROWS(validate_signing_transition(p, next));
-    next = p; next.certificate_oidc_issuer = "https://issuer.example.invalid";
-    CHECK_THROWS(validate_signing_transition(p, next));
-    auto json_policy = signing_policy_json(p); json_policy["certificate_oidc_issuer"] = "http://issuer.example.invalid";
-    CHECK_THROWS(signing_policy_from_json(json_policy));
+TEST_CASE("The verification modes that needed an external verifier no longer exist") {
+    CHECK_THROWS(signing_policy_from_json({{"mode", "sigstore"}, {"certificate_identity", "publisher@example.invalid"},
+                                           {"certificate_oidc_issuer", "https://oauth2.sigstore.dev/auth"}}));
+    CHECK_THROWS(signing_policy_from_json({{"mode", "cosign"}, {"cosign_public_key", "-----BEGIN PUBLIC KEY-----\nfixture\n-----END PUBLIC KEY-----\n"}}));
+    CHECK_THROWS(signing_policy_from_json({{"mode", "github"}, {"certificate_identity", "publisher@example.invalid"}}));
+    SigningConfig github; github.mode = "github";
+    CHECK(security_engine_files(github).empty());
+    SigningConfig legacy; legacy.publisher_key = generate_key_pair().public_key;
+    CHECK(security_engine_files(legacy).empty());
+}
+
+TEST_CASE("A GitHub-only installation adopts a signed policy, one way, and only from a release signed with it") {
     Workspace w;
-    write_json_atomic(w.dir / "update.json", metadata(p));
-    CHECK_THROWS(verify_release_metadata(w.dir / "update.json", p, "example.security", w.dir));
+    const auto release = generate_key_pair(), other = generate_key_pair(), root = generate_key_pair();
+    SigningConfig github; github.mode = "github";
+    SigningConfig signed_policy; signed_policy.publisher_key = release.public_key;
+    CHECK_NOTHROW(validate_signing_transition(github, signed_policy));
+    CHECK_THROWS(validate_signing_transition(signed_policy, github));
+
+    // Ed25519: the release that introduces the key is the first one verified with it.
+    const auto file = w.dir / "update.json";
+    write_signed(file, metadata(signed_policy), release.secret_key);
+    CHECK(release_policy(file, github).mode == "ed25519");
+    CHECK(release_policy(file, github).publisher_key == release.public_key);
+    CHECK_NOTHROW(verify_release_metadata(file, github, "example.security", w.dir));
+    write_signed(file, metadata(signed_policy), other.secret_key);   // announces a key it is not signed with
+    CHECK_THROWS(verify_release_metadata(file, github, "example.security", w.dir));
+    fs::remove(w.dir / "update.json.sig");
+    CHECK_THROWS(verify_release_metadata(file, github, "example.security", w.dir));
+
+    // An installation that already has a key keeps it: what a release announces changes nothing.
+    SigningConfig installed; installed.publisher_key = other.public_key;
+    write_signed(file, metadata(signed_policy), release.secret_key);
+    CHECK(release_policy(file, installed).publisher_key == other.public_key);
+    CHECK_THROWS(verify_release_metadata(file, installed, "example.security", w.dir));
+
+    // Root: the authorization published with the release must be signed by the announced root.
+    SigningConfig rooted; rooted.mode = "root"; rooted.root_key = root.public_key; rooted.publisher_key = release.public_key;
+    write_signed(file, metadata(rooted), release.secret_key);
+    CHECK_THROWS(verify_release_metadata(file, github, "example.security", w.dir));   // no authorization
+    const auto future = static_cast<int64_t>(std::time(nullptr)) + 3600;
+    write_json_atomic(w.dir / "cyinstaller-trust.json", create_root_policy("example.security", root.secret_key, {release.public_key}, 1, future));
+    CHECK_NOTHROW(verify_release_metadata(file, github, "example.security", w.dir));
+    CHECK(release_proof_files(release_policy(file, github)).size() == 2);
+    write_json_atomic(w.dir / "cyinstaller-trust.json", create_root_policy("example.security", root.secret_key, {other.public_key}, 2, future));
+    CHECK_THROWS(verify_release_metadata(file, github, "example.security", w.dir));   // signer not authorized
+
+    // Unsigned releases keep working for it, and nothing is fetched or kept for them.
+    write_json_atomic(file, metadata(github));
+    CHECK(release_policy(file, github).mode == "github");
+    CHECK(release_proof_files(release_policy(file, github)).empty());
 }
 
 TEST_CASE("Root authority binds the app, expiration, version and distinct authorized release keys") {
@@ -75,6 +114,34 @@ TEST_CASE("Root authority binds the app, expiration, version and distinct author
     CHECK_THROWS(create_root_policy("example.security", root.secret_key, {release.public_key, release.public_key}, 1, expiration));
     CHECK_THROWS(create_root_policy("example.security", root.secret_key, {release.public_key}, 1, 1));
     CHECK(verify_root_policy(create_root_policy("example.security", root.secret_key, {}, 8, expiration), "example.security", root.public_key)["keys"].empty());
+}
+
+TEST_CASE("The root document packaged with an engine must be current at build time, only authentic afterwards") {
+    Workspace w;
+    const auto root = generate_key_pair(), release = generate_key_pair();
+    SigningConfig p; p.mode = "root"; p.root_key = root.public_key; p.publisher_key = release.public_key;
+    const auto file = w.dir / "cyinstaller-trust.json";
+    write_json_atomic(file, create_root_policy("example.security", root.secret_key, {release.public_key}, 1,
+                                               static_cast<int64_t>(std::time(nullptr)) + 1));
+    CHECK_NOTHROW(validate_security_resources(p, w.dir));
+    std::this_thread::sleep_for(std::chrono::milliseconds(2200));
+    // What a setup or a release carries dates from its build: expired, it still installs...
+    CHECK_THROWS(validate_security_resources(p, w.dir));
+    CHECK_NOTHROW(validate_security_resources(p, w.dir, false));
+    // ...but it authorizes no release by itself,
+    write_signed(w.dir / "update.json", metadata(p), release.secret_key);
+    CHECK_THROWS(verify_release_metadata(w.dir / "update.json", p, "example.security", w.dir));
+    // while the authorization in force, published since, does.
+    const auto current = w.dir / "published.json";
+    write_json_atomic(current, create_root_policy("example.security", root.secret_key, {release.public_key}, 2,
+                                                  static_cast<int64_t>(std::time(nullptr)) + 3600));
+    CHECK_NOTHROW(verify_release_metadata(w.dir / "update.json", p, "example.security", w.dir, {current}));
+    // A document that is not the authority's is refused whatever its dates.
+    auto forged = read_json_file(file); forged["signed"]["version"] = 9;
+    write_json_atomic(file, forged);
+    CHECK_THROWS(validate_security_resources(p, w.dir, false));
+    fs::remove(file);
+    CHECK_THROWS(validate_security_resources(p, w.dir, false));
 }
 
 TEST_CASE("A newer root revocation rejects a formerly valid cached release and cannot be rolled back") {
@@ -110,74 +177,15 @@ TEST_CASE("GitHub-only metadata still validates app identity and schema without 
 
 TEST_CASE("Receipts retain the chosen public policy while legacy receipts retain their publisher key") {
     Receipt r; r.app_id = "example.security"; r.version = "1.0.0"; r.install_dir = fs::temp_directory_path() / "cyi-security-receipt";
-    r.signing.mode = "sigstore"; r.signing.certificate_identity = "publisher@example.invalid";
-    r.signing.certificate_oidc_issuer = "https://oauth2.sigstore.dev/auth";
+    r.signing.mode = "root"; r.signing.root_key = generate_key_pair().public_key;
+    r.publisher_key = r.signing.publisher_key = generate_key_pair().public_key;
     auto copied = Receipt::from_json(r.to_json());
     CHECK(signing_policy_json(installed_signing_policy(copied)) == signing_policy_json(r.signing));
+    r.signing = {}; r.signing.mode = "github"; r.publisher_key.clear();
+    copied = Receipt::from_json(r.to_json());
+    CHECK(installed_signing_policy(copied).mode == "github");
     r.signing = {}; r.publisher_key = generate_key_pair().public_key;
     copied = Receipt::from_json(r.to_json());
     CHECK(installed_signing_policy(copied).mode == "ed25519");
     CHECK(installed_signing_policy(copied).publisher_key == r.publisher_key);
-}
-
-// Optional upstream public fixture: no OIDC login, KMS credentials or transparency submission.
-TEST_CASE("Unapproved cosign files are refused before every command even with a writable checksum override") {
-    Workspace w;
-    const auto executable = w.dir / exe_name("cosign");
-    write_text_atomic(executable, "{\"gitVersion\":\"v3.1.4\"}");
-    write_text_atomic(w.dir / (exe_name("cosign") + ".sha256"), "a locally supplied hash is not a trust anchor");
-    for (const auto* command : {"version", "initialize", "public-key", "sign-blob", "verify-blob"}) {
-        try {
-            detail::run_pinned_cosign(executable, {command}, {{L"CYINSTALLER_COSIGN_SHA256", L"local-override"}});
-            FAIL("an unapproved cosign executable was accepted");
-        } catch (const Error& error) {
-            CHECK(error.code() == ExitCode::IntegrityFailed);
-        }
-    }
-    const auto& catalog = detail::approved_cosign_binaries();
-    CHECK(catalog.at("version") == "3.1.4");
-    for (const auto* platform : {"win-x64", "linux-x64", "linux-arm64"}) {
-        CHECK(catalog.at("binaries").at(platform).at("sha256").get<std::string>().size() == 64);
-        CHECK(catalog.at("binaries").at(platform).at("size").get<uint64_t>() > 0);
-    }
-}
-
-TEST_CASE("A previously accepted real cosign is rehashed when its content changes without changing size") {
-    const auto* fixture = std::getenv("CYI_COSIGN_FIXTURES");
-    if (!fixture) return;
-    Workspace w;
-    const auto executable = w.dir / exe_name("cosign");
-    fs::copy_file(path_from_utf8(fixture) / exe_name("cosign"), executable);
-    REQUIRE_NOTHROW(validate_cosign(executable));
-    const auto size = fs::file_size(executable);
-    { std::fstream edit(executable, std::ios::in | std::ios::out | std::ios::binary);
-      edit.seekg(64); char byte = 0; edit.read(&byte, 1); REQUIRE(edit.good());
-      byte ^= 1; edit.seekp(64); edit.write(&byte, 1); }
-    REQUIRE(fs::file_size(executable) == size);
-    try {
-        detail::run_pinned_cosign(executable, {"version", "--json"});
-        FAIL("modified cosign was accepted after a successful earlier validation");
-    } catch (const Error& error) {
-        CHECK(error.code() == ExitCode::IntegrityFailed);
-    }
-}
-
-TEST_CASE("Real cosign verifies a public Sigstore bundle and rejects wrong identity, issuer and content") {
-    const auto* fixture = std::getenv("CYI_COSIGN_FIXTURES");
-    if (!fixture) return;
-    const auto dir = path_from_utf8(fixture);
-    SigningConfig policy; policy.mode = "sigstore";
-    policy.certificate_identity = "keyless@projectsigstore.iam.gserviceaccount.com";
-    policy.certificate_oidc_issuer = "https://accounts.google.com";
-    const auto blob = dir / "cosign-windows-amd64.exe", bundle = dir / "cosign-windows-amd64.exe.sigstore.json";
-    REQUIRE_NOTHROW(verify_cosign_bundle(blob, bundle, policy, dir));
-    auto wrong = policy; wrong.certificate_identity = "another@example.invalid";
-    CHECK_THROWS(verify_cosign_bundle(blob, bundle, wrong, dir));
-    wrong = policy; wrong.certificate_oidc_issuer = "https://token.actions.githubusercontent.com";
-    CHECK_THROWS(verify_cosign_bundle(blob, bundle, wrong, dir));
-    Workspace work; write_text_atomic(work.dir / "tampered", "changed release contents");
-    CHECK_THROWS(verify_cosign_bundle(work.dir / "tampered", bundle, policy, dir));
-    auto doc = read_json_file(bundle); doc["verificationMaterial"]["tlogEntries"] = json::array();
-    write_json_atomic(work.dir / "without-transparency.json", doc);
-    CHECK_THROWS(verify_cosign_bundle(blob, work.dir / "without-transparency.json", policy, dir));
 }

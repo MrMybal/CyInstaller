@@ -41,7 +41,6 @@ jobs:
     uses: MrMybal/CyInstaller/.github/workflows/package.yml@v1
     permissions:
       contents: write
-      id-token: write
     with:
       artifact: app-win-x64
       cyinstaller_version: "0.1.0"        # engine shipped with the application (pinned)

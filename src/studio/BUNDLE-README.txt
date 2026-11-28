@@ -95,18 +95,19 @@ archives keep their independent update mode.
 
 Signing choices / Choix de signature
 -----------------------------------
-FR : Choisir Ed25519, racine separee, Sigstore/cosign, cosign avec cle chiffree
-ou KMS, ou GitHub sans cle. Choisir separement signature locale ou Actions.
-Actions peut consommer des minutes ; la generation locale ne lance aucun job.
-Les modes cosign necessitent cosign v3.1.4 officiel approuve pour la cible ; le
-verificateur et ses elements publics sont embarques pour l'update autonome.
-Le projet ne sauvegarde ni secret, ni mot de passe, ni reference KMS privee.
-Lire le manuel de securite avant de distribuer le premier installateur.
+FR : Choisir GitHub sans cle, Ed25519 ou racine separee. La verification est
+integree au moteur : rien d'autre n'est embarque avec l'application. Une
+application en mode GitHub peut passer plus tard a un mode signe (les copies
+installees adoptent la cle a leur prochaine mise a jour), jamais l'inverse.
+Choisir separement signature locale ou Actions. Actions peut consommer des
+minutes ; la generation locale ne lance aucun job. Le projet ne sauvegarde ni
+cle privee ni chemin prive. Lire le manuel de securite avant de distribuer le
+premier installateur.
 
-EN: Choose Ed25519, separate root authority, Sigstore/cosign, cosign with an
-encrypted key or KMS, or GitHub-only mode without a signing key. Choose local
-or Actions signing separately. Actions can consume minutes; local generation
-starts no job. Cosign modes require matching official cosign v3.1.4 approved by the engine;
-the verifier and public trust resources are bundled for autonomous updates.
-Projects save no secret, password or private KMS reference. Read the security
+EN: Choose GitHub-only, Ed25519 or a separate root authority. Verification is
+built into the engine: nothing else is bundled with the application. A
+GitHub-only application can move to a signed mode later (installed copies
+adopt the key at their next update), never the reverse. Choose local or
+Actions signing separately. Actions can consume minutes; local generation
+starts no job. Projects save no private key or private path. Read the security
 manual before distributing the first installer.

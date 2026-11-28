@@ -551,11 +551,10 @@
           "enum": [
             "ed25519",
             "root",
-            "sigstore",
-            "cosign",
             "github"
           ],
-          "default": "ed25519"
+          "default": "ed25519",
+          "description": "How installed copies verify an update: \"ed25519\" (publisher key), \"root\" (root authority and authorized release keys) or \"github\" (the configured repository over HTTPS, no signature). An update cannot change it, except from \"github\" to a signed mode."
         },
         "publisher_key": {
           "type": "string",
@@ -566,20 +565,6 @@
           "type": "string",
           "pattern": "^ed25519:[A-Za-z0-9+/]{43}=$",
           "description": "Separate Ed25519 root authority public key."
-        },
-        "cosign_public_key": {
-          "type": "string",
-          "maxLength": 32768,
-          "pattern": "^-----BEGIN PUBLIC KEY-----[\\s\\S]*-----END PUBLIC KEY-----\\s*$"
-        },
-        "certificate_identity": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[^\\r\\n\\u0000*]+$"
-        },
-        "certificate_oidc_issuer": {
-          "type": "string",
-          "pattern": "^https://[^/@?#\\s]+(?:/[^?#\\s]*)?$"
         },
         "authenticode_publisher": {
           "type": "string"
@@ -606,21 +591,6 @@
                   "required": [
                     "root_key"
                   ]
-                },
-                {
-                  "required": [
-                    "cosign_public_key"
-                  ]
-                },
-                {
-                  "required": [
-                    "certificate_identity"
-                  ]
-                },
-                {
-                  "required": [
-                    "certificate_oidc_issuer"
-                  ]
                 }
               ]
             }
@@ -643,108 +613,7 @@
             "required": [
               "publisher_key",
               "root_key"
-            ],
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "cosign_public_key"
-                  ]
-                },
-                {
-                  "required": [
-                    "certificate_identity"
-                  ]
-                },
-                {
-                  "required": [
-                    "certificate_oidc_issuer"
-                  ]
-                }
-              ]
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "mode": {
-                "enum": [
-                  "sigstore"
-                ]
-              }
-            },
-            "required": [
-              "mode"
             ]
-          },
-          "then": {
-            "required": [
-              "certificate_identity",
-              "certificate_oidc_issuer"
-            ],
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "publisher_key"
-                  ]
-                },
-                {
-                  "required": [
-                    "root_key"
-                  ]
-                },
-                {
-                  "required": [
-                    "cosign_public_key"
-                  ]
-                }
-              ]
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "mode": {
-                "enum": [
-                  "cosign"
-                ]
-              }
-            },
-            "required": [
-              "mode"
-            ]
-          },
-          "then": {
-            "required": [
-              "cosign_public_key"
-            ],
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "publisher_key"
-                  ]
-                },
-                {
-                  "required": [
-                    "root_key"
-                  ]
-                },
-                {
-                  "required": [
-                    "certificate_identity"
-                  ]
-                },
-                {
-                  "required": [
-                    "certificate_oidc_issuer"
-                  ]
-                }
-              ]
-            }
           }
         },
         {
@@ -771,21 +640,6 @@
                 {
                   "required": [
                     "root_key"
-                  ]
-                },
-                {
-                  "required": [
-                    "cosign_public_key"
-                  ]
-                },
-                {
-                  "required": [
-                    "certificate_identity"
-                  ]
-                },
-                {
-                  "required": [
-                    "certificate_oidc_issuer"
                   ]
                 }
               ]

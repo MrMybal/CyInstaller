@@ -5,12 +5,12 @@ description: Définir un fournisseur unique de mises à jour, préparer l’appl
 section: Développeurs
 parent: quickstart
 order: 105
-sourceRevision: 7
+sourceRevision: 8
 previous: quickstart
 next: updater-migration
 ---
 
-Le parcours ci-dessous utilise Ed25519. Vous pouvez choisir [Sigstore/cosign, une autorité racine, KMS ou GitHub sans clé](doc:security#trust-modes) avant la première distribution ; les appels d’update installés et portables restent les mêmes. La [signature via Actions](doc:publishing#signing-actions) est facultative et explicitement déclenchée.
+Le parcours ci-dessous utilise Ed25519. Vous pouvez choisir à la place [une autorité racine ou le mode GitHub sans clé](doc:security#trust-modes) avant la première distribution ; les appels d’update installés et portables restent les mêmes. Une application en mode GitHub peut [commencer à signer plus tard](doc:security#start-signing). La [signature via Actions](doc:publishing#signing-actions) est facultative et explicitement déclenchée.
 
 ## Architecture cible {#architecture}
 

@@ -4,7 +4,7 @@ title: Champs de update.json
 description: Types des champs et contraintes de structure.
 section: Référence
 order: 260
-sourceRevision: 3
+sourceRevision: 4
 parent: update-manifest
 ---
 
@@ -37,12 +37,9 @@ Cette référence suit `schema/update.schema.json` dans les sources distribuées
 
 | Champ | Type ou définition | Obligatoire | Contraintes / défaut |
 | --- | --- | --- | --- |
-| `mode` | `any` | non | `{"enum":["ed25519","root","sigstore","cosign","github"],"default":"ed25519"}` |
+| `mode` | `any` | non | `{"enum":["ed25519","root","github"],"default":"ed25519"}` |
 | `publisher_key` | `string` | non | `{"pattern":"^ed25519:[A-Za-z0-9+/]{43}=$"}` |
 | `root_key` | `string` | non | `{"pattern":"^ed25519:[A-Za-z0-9+/]{43}=$"}` |
-| `cosign_public_key` | `string` | non | `{"maxLength":32768,"pattern":"^-----BEGIN PUBLIC KEY-----[\\s\\S]*-----END PUBLIC KEY-----\\s*$"}` |
-| `certificate_identity` | `string` | non | `{"minLength":1,"pattern":"^[^\\r\\n\\u0000*]+$"}` |
-| `certificate_oidc_issuer` | `string` | non | `{"pattern":"^https://[^/@?#\\s]+(?:/[^?#\\s]*)?$"}` |
 | `authenticode_publisher` | `string` | non | — |
 
 ## `root.engine` {#fields-1}

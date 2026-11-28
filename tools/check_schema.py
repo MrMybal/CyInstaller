@@ -127,7 +127,7 @@ def main():
     check(call["secrets"]["CYINSTALLER_SIGNING_KEY"]["required"] is False, "Ed25519 secrets are optional for other signing modes")
     signing = yaml.safe_load((ROOT / "templates/.github/workflows/sign-release.yml").read_text(encoding="utf-8"))
     check(set(signing[True]) == {"workflow_dispatch"}, "remote signing requires an explicit manual dispatch")
-    check(signing["permissions"]["id-token"] == "write", "keyless signing can request an OIDC identity")
+    check(signing["permissions"] == {"contents": "write"}, "remote signing asks for no permission beyond the release itself")
     check("release edit" not in str(signing), "the signing workflow retains the draft for client verification")
     template = yaml.safe_load((ROOT / "templates/.github/workflows/release.yml").read_text(encoding="utf-8"))
     used = template["jobs"]["package"]
@@ -162,8 +162,6 @@ def main():
     policies = {
         "github": {"mode": "github"},
         "root": {"mode": "root", "publisher_key": KEY, "root_key": "ed25519:" + "B" * 43 + "="},
-        "sigstore": {"mode": "sigstore", "certificate_identity": "publisher@example.invalid", "certificate_oidc_issuer": "https://accounts.google.com"},
-        "cosign": {"mode": "cosign", "cosign_public_key": "-----BEGIN PUBLIC KEY-----\nfixture\n-----END PUBLIC KEY-----\n"},
     }
     for mode, policy in policies.items():
         doc = copy.deepcopy(tpl); doc["signing"] = policy; valid["verification mode " + mode] = doc

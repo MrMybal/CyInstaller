@@ -117,7 +117,6 @@ Project Project::open(const fs::path& input) {
     p.websetup = settings.value("websetup", false);
     p.signing_provider = settings.value("signing_provider", "local");
     p.root_policy = from_setting(settings, "root_policy", base);
-    p.sigstore_root = from_setting(settings, "sigstore_root", base);
     p.signing_workflow = settings.value("signing_workflow", "sign-release.yml");
     p.signing_ref = settings.value("signing_ref", "main");
     p.app_dir = from_setting(settings, "app_dir", base, p.root() / "dist" / path_from_utf8(p.platform));
@@ -152,7 +151,6 @@ void Project::save() const {
                      {"changelog", setting(changelog_file, base)}, {"previous_update", setting(previous_update, base)}};
     settings["signing_provider"] = signing_provider;
     if (!root_policy.empty()) settings["root_policy"] = setting(root_policy, base);
-    if (!sigstore_root.empty()) settings["sigstore_root"] = setting(sigstore_root, base);
     settings["signing_workflow"] = signing_workflow; settings["signing_ref"] = signing_ref;
     if (!changelog_file.empty()) write_text_atomic(changelog_file, changelog);
     write_json_atomic(manifest_file, manifest);
@@ -232,20 +230,6 @@ std::vector<Issue> Project::validate(const fs::path& engine_dir, const fs::path&
             if (public_key_of(read_secret(secret_file)) != policy.publisher_key)
                 add("key", "The private key does not match the manifest public key.", "La clé privée ne correspond pas à la clé publique du manifeste.");
         } catch (const std::exception&) { add("key", "Choose a readable matching Ed25519 private key.", "Choisissez une clé privée Ed25519 lisible correspondante."); }
-        if (needs_cosign(policy)) try {
-            validate_cosign(signing_session.cosign_exe.empty() ? engine_dir / exe_name("cosign") : signing_session.cosign_exe);
-            if (policy.mode == "sigstore") {
-                const auto trust = !sigstore_root.empty() ? sigstore_root : signing_session.trusted_root.empty() ?
-                    (signing_session.cosign_exe.empty() ? engine_dir : signing_session.cosign_exe.parent_path()) / "sigstore-trusted-root.json" : signing_session.trusted_root;
-                validate_sigstore_trusted_root(trust);
-                if (local && !signing_session.allow_identity_login) add("sigstore", "Allow identity login and public transparency logging before signing.", "Autorisez la connexion et le journal de transparence public avant de signer.");
-            } else if (local && signing_session.cosign_key.empty()) add("cosign_key", "Select an encrypted cosign key or KMS URI for this session.", "Choisissez une clé cosign chiffrée ou une URI KMS pour cette session.");
-            else if (local && signing_session.cosign_key.find("://") == std::string::npos && fs::is_regular_file(path_from_utf8(signing_session.cosign_key))) {
-                const auto key = path_from_utf8(signing_session.cosign_key);
-                if (inside(key, root()) || inside(key, app_dir) || inside(key, output_dir) || inside(key, portable_app_dir))
-                    add("cosign_key", "Choose a private cosign key outside the project, payload and output folders.", "Choisissez une clé cosign privée hors du projet, du payload et des sorties.");
-            }
-        } catch (const std::exception& e) { add("cosign", e.what(), e.what()); }
         if (policy.mode == "root") try {
             auto body = verify_root_policy(read_json_file(root_policy), parsed.manifest->app.id, policy.root_key);
             if (std::find(body["keys"].begin(), body["keys"].end(), policy.publisher_key) == body["keys"].end()) throw std::runtime_error("release key not authorized");
@@ -267,7 +251,6 @@ ReleaseRequest Project::release_request(const fs::path& engine, const fs::path& 
     r.out_dir = release_dir(); r.version = version; r.platform = platform; r.engine_dir = engine;
     r.signing_session = signing_session;
     r.signing_session.root_policy = root_policy;
-    if (!sigstore_root.empty()) r.signing_session.trusted_root = sigstore_root;
     const auto policy = signing_policy_from_json(manifest.at("signing"));
     r.defer_signing = signing_provider == "github_actions" && policy.mode != "github";
     if (!r.defer_signing && (policy.mode == "ed25519" || policy.mode == "root")) r.secret_key = read_secret(key);
@@ -284,8 +267,7 @@ GitHubSigningRequest Project::github_signing_request(const fs::path& engine) con
     request.directory = directory; request.verifier_dir = engine; request.gh_executable = github_cli;
     request.workflow = signing_workflow; request.ref = signing_ref; request.publish = publish_after_signing;
     request.verification_session = signing_session; request.verification_session.root_policy = root_policy;
-    if (!sigstore_root.empty()) request.verification_session.trusted_root = sigstore_root;
-    request.verification_session.secret_key.clear(); request.verification_session.cosign_key.clear(); request.verification_session.cosign_password.reset();
+    request.verification_session.secret_key.clear();
     return request;
 }
 

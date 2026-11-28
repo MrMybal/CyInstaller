@@ -327,6 +327,7 @@ int main(int argc, char** cargv)
                     if (!cfg.repo.empty()) {
                         r.repo    = cfg.repo;
                         r.channel = cfg.channel;
+                        r.trusted_manifest = cfg.manifest_file;   // the policy this online setup was built with
                     } else {
                         r.manifest_file  = cfg.manifest_file;
                         r.payload        = cfg.payload;

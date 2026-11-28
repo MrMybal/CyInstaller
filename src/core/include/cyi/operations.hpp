@@ -21,6 +21,7 @@ inline constexpr std::wstring_view kEngineFolder = L"_cyinstall";
 
 struct InstallRequest {
     std::string                             repo;             // "owner/repo": everything comes from its releases
+    fs::path                                trusted_manifest; // with repo: the manifest of an online setup, whose policy the release must keep
     fs::path                                manifest_file;    // cyinstaller.json
     std::string                             payload;          // local .zip path or https:// URL
     std::string                             payload_sha256;   // optional for a local file, required for a URL
@@ -109,6 +110,7 @@ struct UpdateRequest {
     std::string          relaunch_args;
     fs::path             engine_dir;              // engine to install when the release has none
     std::string          debian_previous_key;      // protected native rollback trust anchor, never a CLI argument
+    std::string          debian_previous_mode;     // verification mode of that previous release, same origin
     bool                 reinstall = false;       // native Debian repair, same signed version
     bool                 delegated = false;       // internal: already running a newer engine
     bool                 allow_downgrade = false; // with an exact `version` older than the installed one

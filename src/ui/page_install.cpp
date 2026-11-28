@@ -538,6 +538,7 @@ json App::run_install_task(OperationContext& ctx)
     if (!cfg_.repo.empty()) {
         r.repo    = cfg_.repo;
         r.channel = cfg_.channel;
+        r.trusted_manifest = cfg_.manifest_file;   // the policy this online setup was built with
     } else {
         r.manifest_file  = cfg_.manifest_file;
         r.payload        = cfg_.payload;

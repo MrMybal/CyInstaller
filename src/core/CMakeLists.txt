@@ -62,22 +62,18 @@ endif()
 
 list(APPEND CYI_CORE_SYSTEM src/debian.cpp)
 list(APPEND CYI_CORE_SYSTEM src/security.cpp)
-list(APPEND CYI_CORE_SYSTEM src/cosign_runner.cpp)
 list(APPEND CYI_CORE_SYSTEM src/github_publish.cpp)
 
 add_library(cyinstall_core STATIC
     ${CYI_CORE_PORTABLE}
     ${CYI_CORE_SYSTEM}
     "${CMAKE_CURRENT_BINARY_DIR}/catalog_prerequisites.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/cosign_trust.cpp"
 )
 
 # The prerequisite catalog is compiled into the engine.
 include("${PROJECT_SOURCE_DIR}/cmake/EmbedFile.cmake")
 cyi_embed_file("${PROJECT_SOURCE_DIR}/catalog/prerequisites.json"
                "${CMAKE_CURRENT_BINARY_DIR}/catalog_prerequisites.cpp" cyi_catalog_prerequisites)
-cyi_embed_file("${PROJECT_SOURCE_DIR}/catalog/cosign.json"
-               "${CMAKE_CURRENT_BINARY_DIR}/cosign_trust.cpp" cyi_cosign_trust)
 
 target_include_directories(cyinstall_core
     PUBLIC  "${CMAKE_CURRENT_SOURCE_DIR}/include"

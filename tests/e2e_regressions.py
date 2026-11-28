@@ -278,6 +278,88 @@ def main():
         codes += [p.wait() for p in batch]
     check(all(c == 100 for c in codes), '32 checks, 4 at a time, all answer "update available" (%s)' % sorted(set(codes)))
 
+    # --- trust: what is published cannot replace the policy of a setup or of an installation -------
+    env = environment('trust')
+    folder = work / 'trust'
+    app_id = 'example.regress4'
+    name = 'Demo regress4'
+    keys = {}
+    for who in ('publisher', 'stranger'):
+        check(run(env, 'keygen', '--out', folder / who)[0] == 0, 'keygen (%s)' % who)
+        keys[who] = ((folder / who / 'publisher.pub').read_text().strip(), folder / who / 'publisher.key')
+    manifests = {}
+    for policy, signing in (('unsigned', {'mode': 'github'}), ('publisher', {'publisher_key': keys['publisher'][0]}),
+                            ('stranger', {'publisher_key': keys['stranger'][0]})):
+        manifests[policy] = folder / policy / '.cyinstaller' / 'cyinstaller.json'
+        manifests[policy].parent.mkdir(parents=True)
+        shutil.copy2(manifest(folder / 'tmp', app_id, {'signing': signing}), manifests[policy])
+    dist = folder / 'dist'
+    dist.mkdir()
+    shutil.copy2(sample, dist / EXE)
+
+    def publish(policy, version):
+        """Builds the release of `version` under `policy` and makes it the one the repository serves."""
+        (dist / 'version.txt').write_text(version, encoding='utf-8')
+        (dist / 'origin.txt').write_text(policy, encoding='utf-8')
+        (folder / 'CHANGELOG.md').write_text('## [%s]\n\n- Release.\n' % version, encoding='utf-8')
+        out = folder / 'out' / ('%s-%s' % (policy, version))
+        if not out.exists():
+            parts = ['release', '--manifest', manifests[policy], '--changelog', folder / 'CHANGELOG.md', '--app-dir', dist,
+                     '--version', version, '--out', out, '--no-websetup']
+            if policy != 'unsigned':
+                parts += ['--key', keys[policy][1]]
+            code, result = run(env, *parts)
+            check(code == 0, 'release %s, %s (%s)' % (version, policy, result.get('message', '')))
+        served = folder / 'releases' / 'example' / 'regress4' / ('v' + version)
+        if served.exists():
+            shutil.rmtree(served)
+        shutil.copytree(out, served)
+
+    def online_setup(sandbox, trusted):
+        e = dict(env, CYI_SANDBOX=str(folder / sandbox))
+        code, _ = run(e, 'install', '--repo', 'example/regress4', '--trusted-manifest', manifests[trusted], '--defaults')
+        where = install_dir(e, name)
+        origin = (where / 'origin.txt').read_text() if (where / 'origin.txt').exists() else None
+        receipt = state_dir(e, app_id) / 'receipt.json'
+        return e, code, origin, json.loads(receipt.read_text(encoding='utf-8')) if receipt.exists() else {}
+
+    print('an online setup installs only what its own policy verifies')
+    publish('unsigned', '1.0.0')     # the release of a signed application, replaced by an unsigned one
+    _, code, origin, _ = online_setup('online-replaced', 'publisher')
+    check(code == 4 and origin is None, 'a release replaced by an unsigned one is not installed (code %d)' % code)
+    publish('stranger', '1.0.0')     # ...or by one signed with another key
+    _, code, origin, _ = online_setup('online-other-key', 'publisher')
+    check(code == 4 and origin is None, 'nor one signed with another key (code %d)' % code)
+    publish('publisher', '1.0.0')
+    _, code, origin, receipt = online_setup('online-genuine', 'publisher')
+    check(code == 0 and origin == 'publisher' and receipt.get('publisher_key') == keys['publisher'][0] and 'signing' not in receipt,
+          'the release of the publisher is installed and its key kept (code %d)' % code)
+
+    print('an installation that trusts its repository adopts signatures, one way')
+    publish('unsigned', '1.0.0')
+    e, code, origin, receipt = online_setup('adopt', 'unsigned')
+    where, state = install_dir(e, name), state_dir(e, app_id)
+    check(code == 0 and receipt.get('signing') == {'mode': 'github'}, 'installed without signature (code %d)' % code)
+    publish('unsigned', '1.0.1')
+    code, _ = run(e, 'update', '--app', app_id)
+    check(code == 0 and (where / 'version.txt').read_text() == '1.0.1', 'unsigned updates keep working (code %d)' % code)
+    publish('publisher', '1.1.0')    # the publisher starts signing
+    check(run(e, 'update', '--app', app_id, '--download-only')[0] == 102, 'the first signed release is prepared (102)')
+    os.rename(folder / 'releases', folder / 'releases-away')
+    code, result = run(e, 'update', '--app', app_id, '--apply')
+    os.rename(folder / 'releases-away', folder / 'releases')
+    receipt = json.loads((state / 'receipt.json').read_text(encoding='utf-8'))
+    check(code == 0 and (where / 'version.txt').read_text() == '1.1.0' and receipt.get('publisher_key') == keys['publisher'][0] and
+          'signing' not in receipt, 'and applied without the network: the key is adopted (code %d %s)' % (code, result.get('message', '')))
+    for policy, why in (('unsigned', 'an unsigned release'), ('stranger', 'a release signed with another key')):
+        publish(policy, '1.2.0')
+        code, _ = run(e, 'update', '--app', app_id)
+        check(code == 4 and (where / 'version.txt').read_text() == '1.1.0', '%s is now refused (code %d)' % (why, code))
+    publish('publisher', '1.2.0')
+    code, _ = run(e, 'update', '--app', app_id)
+    check(code == 0 and (where / 'origin.txt').read_text() == 'publisher' and (where / 'version.txt').read_text() == '1.2.0',
+          'the release signed by the publisher is installed (code %d)' % code)
+
     print()
     print('%d check(s) failed' % failures if failures else 'all regression checks passed')
     return 1 if failures else 0

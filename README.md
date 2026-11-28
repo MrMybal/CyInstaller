@@ -43,7 +43,7 @@ The screenshots use a demonstration application. Available pages and options com
 ## Features
 
 - **Installation and maintenance:** install, verify, repair, modify, standard/clean uninstall and controlled data retention.
-- **Update trust choices:** Sigstore/cosign identity signing, existing Ed25519, a separate root authority with revocable release keys, encrypted cosign keys or KMS, and explicit GitHub-only updates without a signing key. SHA-256 verification, channels, prepared updates, rollback and startup confirmation remain available.
+- **Update trust choices:** GitHub-only updates without any signing key, your own Ed25519 key, or a separate root authority with revocable release keys. A GitHub-only application can start signing later: installed copies adopt the key at their next update. SHA-256 verification, channels, prepared updates, rollback and startup confirmation remain available.
 - **Prepared updates and recovery:** cache the payload, manifest and matching engine before closing the app, apply prepared files offline, recover interrupted operations and repair damaged installation records. External prerequisites can still need the network.
 - **Application lifecycle:** normal close/save handling, relaunch after an apply failure or a no-op when requested, and cancellation through the process interface or Windows C++ client.
 - **Autonomous portable apps:** separate Windows/Linux archives with a bundled updater, local state and preserved data; update directly from the portable copy, including after moving its folder.
@@ -113,7 +113,7 @@ tools/build_linux_portable.sh build-portable-arm64 arm64
 
 Open CyInstallerStudio, create a project or import `cyinstaller.json`, select your compiled application folder and configure the release. The Studio saves its settings in `.cyinstaller/studio.json`, keeps private signing keys outside the project, and generates the same signed assets as the CLI. It requires no Node.js or Python at runtime. Optional GitHub Actions signing is a separate explicit command: it sends a draft and verifies the returned proof before any requested publication. Generate each platform on its matching OS and architecture.
 
-Choose the [trust mode](Documentation/Documentation.html#/en/security/trust-modes) before the first distribution. Sigstore/cosign requires a matching official cosign v3.1.4 executable approved by the engine, bundled with the needed public trust material. Users receive no secrets or KMS access. [Optional Actions signing](Documentation/Documentation.html#/en/publishing/signing-actions) can consume minutes; local signing and GitHub-only mode need none.
+Choose the [trust mode](Documentation/Documentation.html#/en/security/trust-modes) before the first distribution. Verification is built into the engine: nothing else is bundled with your application, and users receive no secrets. A GitHub-only application can move to a signed mode later, never the reverse. [Optional Actions signing](Documentation/Documentation.html#/en/publishing/signing-actions) can consume minutes; local signing and GitHub-only mode need none.
 
 Adapt the files in [templates/](templates/README.md), generate signing keys outside your repository and copy the public key into the manifest. With the built application in `dist/win-x64` and a matching changelog section:
 

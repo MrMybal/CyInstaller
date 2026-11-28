@@ -174,7 +174,7 @@ void build_debian_package(const Manifest& m, const fs::path& manifest_file, cons
     for (const auto& name : binaries) {
         if (!fs::is_regular_file(engine_dir / name)) continue;
         fs::copy_file(engine_dir / name, engine / name);
-        if (name == "cyinstall" || name == "cyinstall-ui" || name == "cosign") executable(engine / name);
+        if (name == "cyinstall" || name == "cyinstall-ui") executable(engine / name);
     }
     fs::copy_file(manifest_file, engine / "cyinstaller.json");
     executable(app / m.linux_platform.main_executable);

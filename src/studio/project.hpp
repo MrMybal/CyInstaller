@@ -31,7 +31,6 @@ struct Project {
     bool websetup = false;
     std::string signing_provider = "local"; // local | github_actions; never selects the verification policy
     fs::path root_policy; // public root authorization, safe to save relative to the project
-    fs::path sigstore_root; // authenticated public trust material, not a private key
     SigningSession signing_session; // credentials, key references and tool paths stay in memory
     fs::path github_cli; // authoring tool, session only
     std::string signing_workflow = "sign-release.yml", signing_ref = "main";

@@ -192,7 +192,9 @@ void copy_engine(const fs::path& engine_src_dir, const fs::path& manifest_file, 
     const auto policy_manifest = load_manifest_file(manifest_file);
     if (!policy_manifest.ok()) throw Error(ExitCode::InvalidManifest, "the engine manifest is invalid");
     for (const auto& name : security_engine_files(policy_manifest.manifest->signing)) engine_names.push_back(name);
-    validate_security_resources(policy_manifest.manifest->signing, engine_src_dir);
+    // Authentic, not necessarily current: the copy packaged with a setup or a release dates from its
+    // build, and the authorization in force is the newest one known or published.
+    validate_security_resources(policy_manifest.manifest->signing, engine_src_dir, false);
     for (const fs::path& name : engine_names) {
         const fs::path src = engine_src_dir / name;
         if (!fs::exists(src, ec)) continue;

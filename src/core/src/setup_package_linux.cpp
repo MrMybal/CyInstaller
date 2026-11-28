@@ -124,7 +124,7 @@ json pack_setup(const PackRequest& req)
         entries.emplace_back("license.txt", lic);
     }
     const fs::path zip = work / "setup.zip";
-    create_archive(zip, entries, {"engine/cyinstall", "engine/cyinstall-ui", "engine/cosign"});
+    create_archive(zip, entries, {"engine/cyinstall", "engine/cyinstall-ui"});
 
     // The engine, the zip, then the trailer.
     fs::create_directories(fs::absolute(req.out_file).parent_path());

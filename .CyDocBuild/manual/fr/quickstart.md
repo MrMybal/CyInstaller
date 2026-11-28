@@ -4,7 +4,7 @@ title: Distribuer votre première application
 description: Préparer un manifeste, créer les clés de signature et générer une release locale complète.
 section: Développeurs
 order: 100
-sourceRevision: 3
+sourceRevision: 4
 previous: overview
 next: app-adoption
 ---
@@ -13,7 +13,7 @@ next: app-adoption
 
 **Avant de commencer :** disposez d’une paire CLI/interface correspondante, d’une application exécutable sur cette plateforme, d’une identité applicative permanente, d’un emplacement de sauvegarde de la clé et d’une destination d’installation d’essai. Utilisez des données de démonstration.
 
-Le parcours ci-dessous utilise Ed25519. Vous pouvez choisir [Sigstore/cosign, une autorité racine, KMS ou GitHub sans clé](doc:security#trust-modes) avant la première distribution ; les appels d’update installés et portables restent les mêmes. La [signature via Actions](doc:publishing#signing-actions) est facultative et explicitement déclenchée.
+Le parcours ci-dessous utilise Ed25519. Vous pouvez choisir à la place [une autorité racine ou le mode GitHub sans clé](doc:security#trust-modes) avant la première distribution ; les appels d’update installés et portables restent les mêmes. Une application en mode GitHub peut [commencer à signer plus tard](doc:security#start-signing). La [signature via Actions](doc:publishing#signing-actions) est facultative et explicitement déclenchée.
 
 ## Préparer les fichiers {#prepare}
 

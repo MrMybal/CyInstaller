@@ -409,14 +409,14 @@ void Studio::draw_shortcuts() {
 void Studio::draw_signing() {
     auto& project = *project_;
     auto& signing = project.manifest["signing"];
-    const std::vector<std::string> modes = {"sigstore", "ed25519", "root", "cosign", "github"};
-    const char* labels_en[] = {"Sigstore / cosign — identity, no persistent signing key", "Ed25519 — existing key pair", "Root authority + authorized Ed25519 release keys", "Cosign public key — local encrypted key or KMS", "GitHub only — no publisher signature"};
-    const char* labels_fr[] = {"Sigstore / cosign — identité, sans clé de signature persistante", "Ed25519 — paire de clés actuelle", "Autorité racine + clés de release Ed25519 autorisées", "Clé publique cosign — clé chiffrée locale ou KMS", "GitHub seul — sans signature éditeur"};
+    const std::vector<std::string> modes = {"github", "ed25519", "root"};
+    const char* labels_en[] = {"GitHub only — no publisher signature", "Ed25519 — your own key pair", "Root authority + authorized Ed25519 release keys"};
+    const char* labels_fr[] = {"GitHub seul — sans signature éditeur", "Ed25519 — votre propre paire de clés", "Autorité racine + clés de release Ed25519 autorisées"};
     auto mode = signing.value("mode", "ed25519");
     int selected = static_cast<int>(std::find(modes.begin(), modes.end(), mode) - modes.begin());
     if (selected >= static_cast<int>(modes.size())) selected = 1;
     ImGui::TextUnformatted(tr("Update verification policy", "Politique de vérification des mises à jour"));
-    if (ImGui::Combo("##trust-mode", &selected, lang_ == "fr" ? labels_fr : labels_en, 5)) {
+    if (ImGui::Combo("##trust-mode", &selected, lang_ == "fr" ? labels_fr : labels_en, 3)) {
         const auto previous_key = signing.value("publisher_key", "");
         const auto previous_root = signing.value("root_key", "");
         mode = modes[selected]; signing = {{"mode", mode}};
@@ -434,8 +434,8 @@ void Studio::draw_signing() {
         if (ImGui::Combo(tr("Signing execution", "Exécution de la signature"), &provider, lang_ == "fr" ? provider_fr : provider_en, 2)) {
             project.signing_provider = provider ? "github_actions" : "local"; dirty_ = true;
         }
-        if (provider) ImGui::TextWrapped("%s", tr("Generation prepares a draft on this computer. Starting the signing workflow is a separate explicit action and consumes GitHub Actions minutes. Existing Ed25519 keys belong in CYINSTALLER_SIGNING_KEY; Sigstore uses GitHub OIDC; KMS credentials remain in the workflow environment.",
-            "La génération prépare un brouillon sur cet ordinateur. Le lancement du workflow de signature est une action explicite séparée et consomme des minutes GitHub Actions. Les clés Ed25519 existantes vont dans CYINSTALLER_SIGNING_KEY ; Sigstore utilise OIDC GitHub ; les accès KMS restent dans l’environnement du workflow."));
+        if (provider) ImGui::TextWrapped("%s", tr("Generation prepares a draft on this computer. Starting the signing workflow is a separate explicit action and consumes GitHub Actions minutes. The Ed25519 release key belongs in the CYINSTALLER_SIGNING_KEY secret of the repository.",
+            "La génération prépare un brouillon sur cet ordinateur. Le lancement du workflow de signature est une action explicite séparée et consomme des minutes GitHub Actions. La clé de release Ed25519 va dans le secret CYINSTALLER_SIGNING_KEY du dépôt."));
         if (provider) {
             if (input(tr("Signing workflow filename", "Nom du fichier de workflow de signature"), project.signing_workflow)) dirty_ = true;
             if (input(tr("Workflow ref", "Référence du workflow"), project.signing_ref)) dirty_ = true;
@@ -516,44 +516,8 @@ void Studio::draw_signing() {
             });
         }
     }
-    if (mode == "sigstore" || mode == "cosign") {
-        path_field("cosign-exe", "Approved cosign 3.1.4 executable — session only", "Exécutable cosign 3.1.4 approuvé — session uniquement", project.signing_session.cosign_exe, false, false);
-        if (mode == "sigstore") {
-            field("/signing/certificate_identity", "Expected certificate identity (exact)", "Identité de certificat attendue (exacte)");
-            field("/signing/certificate_oidc_issuer", "Expected OIDC issuer (HTTPS, exact)", "Émetteur OIDC attendu (HTTPS, exact)");
-            path_field("sigstore-root", "Public Sigstore trusted_root.json", "trusted_root.json public Sigstore", project.sigstore_root, false);
-            if (ImGui::Button(tr("Retrieve authenticated public Sigstore roots", "Récupérer les racines publiques Sigstore authentifiées"))) attempt([&] {
-                const auto tool = project.signing_session.cosign_exe.empty() ? engine_ / exe_name("cosign") : project.signing_session.cosign_exe;
-                if (project.sigstore_root.empty()) project.sigstore_root = project.manifest_file.parent_path() / "assets/sigstore-trusted-root.json";
-                fetch_sigstore_trusted_root(tool, project.sigstore_root); dirty_ = true;
-                status_ = tr("Public trust root retrieved through Sigstore TUF.", "Racine publique récupérée via TUF Sigstore.");
-            });
-            ImGui::TextWrapped("%s", tr("Sigstore creates an ephemeral signing key after identity login. No persistent publisher private key is needed. The bundle, identity and timestamps are public in transparency services; verification pins the exact identity and issuer, and checks the log and trust roots. Package cosign and the public trust root with each target engine.",
-                "Sigstore crée une clé de signature éphémère après connexion à votre identité. Aucune clé privée éditeur persistante n’est nécessaire. Le bundle, l’identité et les horodatages sont publics dans les services de transparence ; la vérification contrôle l’identité exacte, l’émetteur, le journal et les racines de confiance. Embarquez cosign et la racine publique avec chaque moteur cible."));
-            if (project.signing_provider == "local") ImGui::Checkbox(tr("Allow identity login and public Sigstore logging", "Autoriser la connexion et le journal public Sigstore"), &project.signing_session.allow_identity_login);
-        } else {
-            ImGui::TextUnformatted(tr("Pinned public key (PEM)", "Clé publique épinglée (PEM)"));
-            auto public_key = signing.value("cosign_public_key", "");
-            if (input("##cosign-public", public_key, true, 90)) { signing["cosign_public_key"] = public_key; dirty_ = true; }
-            if (project.signing_provider == "local") {
-                ImGui::TextUnformatted(tr("Encrypted key path or KMS URI — this session only", "Chemin de clé chiffrée ou URI KMS — cette session uniquement"));
-                input("##cosign-reference", project.signing_session.cosign_key);
-                bool password_override = project.signing_session.cosign_password.has_value();
-                if (ImGui::Checkbox(tr("Enter an encrypted-key password for this session", "Saisir le mot de passe de clé chiffrée pour cette session"), &password_override)) {
-                    if (password_override) project.signing_session.cosign_password = ""; else project.signing_session.cosign_password.reset();
-                }
-                if (project.signing_session.cosign_password) input(tr("Key password — never saved", "Mot de passe de clé — jamais enregistré"), *project.signing_session.cosign_password, false, 0, ImGuiInputTextFlags_Password);
-                if (ImGui::Button(tr("Read public key through cosign", "Lire la clé publique via cosign"))) attempt([&] {
-                    const auto tool = project.signing_session.cosign_exe.empty() ? engine_ / exe_name("cosign") : project.signing_session.cosign_exe;
-                    signing["cosign_public_key"] = cosign_public_key(tool, project.signing_session.cosign_key, project.signing_session.cosign_password); dirty_ = true;
-                });
-            }
-            ImGui::TextWrapped("%s", tr("Cosign supports provider-specific references such as awskms://, gcpkms://, azurekms://, hashivault://, openbao:// and ovhcloud://. Configure provider credentials in the authoring environment. End users verify with the embedded public key and need no KMS credentials or KMS access. This mode verifies that public key directly; it does not require a transparency log.",
-                "Cosign prend en charge les références propres aux fournisseurs : awskms://, gcpkms://, azurekms://, hashivault://, openbao:// et ovhcloud://. Configurez les accès du fournisseur dans l’environnement de publication. Les utilisateurs vérifient avec la clé publique embarquée, sans identifiant ni accès au KMS. Ce mode vérifie directement cette clé publique ; il ne nécessite pas de journal de transparence."));
-        }
-    }
-    if (mode == "github") ImGui::TextWrapped("%s", tr("No publisher signing key or cosign is required. Updates trust the configured GitHub repository over HTTPS and verify downloaded files against its checksums. Someone controlling the repository can replace both files and checksums. Existing signed installations cannot be switched to this mode by an update.",
-        "Aucune clé de signature éditeur ni cosign n’est nécessaire. Les mises à jour font confiance au dépôt GitHub configuré en HTTPS et comparent les fichiers aux empreintes qu’il fournit. Une personne contrôlant le dépôt peut remplacer à la fois les fichiers et leurs empreintes. Une mise à jour ne peut pas basculer une installation signée existante vers ce mode."));
+    if (mode == "github") ImGui::TextWrapped("%s", tr("No signing key is needed. Updates trust the configured GitHub repository over HTTPS and verify downloaded files against its checksums. Someone controlling the repository can replace both files and checksums. You can start signing later: once a release declares an Ed25519 or root policy, installed copies adopt it at their next update and require the signature from then on. The reverse is not possible: a signed installation cannot be switched back to this mode by an update.",
+        "Aucune clé de signature n’est nécessaire. Les mises à jour font confiance au dépôt GitHub configuré en HTTPS et comparent les fichiers aux empreintes qu’il fournit. Une personne contrôlant le dépôt peut remplacer à la fois les fichiers et leurs empreintes. Vous pourrez signer plus tard : dès qu’une release déclare une politique Ed25519 ou racine, les copies installées l’adoptent à leur prochaine mise à jour et exigent ensuite la signature. L’inverse est impossible : une mise à jour ne peut pas ramener une installation signée vers ce mode."));
     ImGui::Separator();
     field("/update/default_channel","Default update channel","Canal de mise à jour par défaut");
     auto& m=project_->manifest;const json::json_pointer ptr("/update/channels");

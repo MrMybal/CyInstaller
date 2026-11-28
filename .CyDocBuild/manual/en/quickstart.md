@@ -4,7 +4,7 @@ title: Package your first application
 description: Prepare a manifest, create signing keys and generate a complete local release.
 section: Developers
 order: 100
-revision: 3
+revision: 4
 previous: overview
 next: app-adoption
 ---
@@ -13,7 +13,7 @@ next: app-adoption
 
 **Before starting:** have a matching CLI/UI pair, an application build you can run on this platform, a permanent application identity, a backup location for the signing key and a disposable installation destination. Work with demonstration data.
 
-The walkthrough below uses Ed25519. You can choose [Sigstore/cosign, a root authority, KMS or GitHub-only mode](doc:security#trust-modes) before the first distribution; installed and portable update calls stay the same. [Actions signing](doc:publishing#signing-actions) is optional and explicitly initiated.
+The walkthrough below uses Ed25519. You can choose [a root authority or GitHub-only mode](doc:security#trust-modes) instead before the first distribution; installed and portable update calls stay the same. A GitHub-only application can [start signing later](doc:security#start-signing). [Actions signing](doc:publishing#signing-actions) is optional and explicitly initiated.
 
 ## Prepare the files {#prepare}
 

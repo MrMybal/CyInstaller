@@ -9,6 +9,9 @@
 #include <cyi/fs_util.hpp>
 #include <cyi/manifest.hpp>
 #include <cyi/operations.hpp>
+#include <cyi/security.hpp>
+#include <cyi/github_publish.hpp>
+#include <ctime>
 #include <cyi/platform.hpp>
 #include <cyi/prompt_relay.hpp>
 #include <cyi/release.hpp>
@@ -307,6 +310,7 @@ int cmd_info(Session& s, const GlobalOptions& g, const std::string& app_id)
               {"executable", path_to_utf8(current_executable())},
               {"elevated", is_elevated()},
               {"arch", system_arch()}};
+    r["security_modes"] = {"ed25519", "root", "sigstore", "cosign", "github"};
     if (auto sb = sandbox_root()) r["sandbox"] = path_to_utf8(*sb);
 
     std::string text = "CyInstaller " + std::string(kEngineVersion) + " (protocol " + std::to_string(kProtocol) + ")";
@@ -429,7 +433,7 @@ bool has_command(const std::vector<std::string>& args)
     static const std::set<std::string> commands = {
         "info", "list", "manifest", "install", "uninstall", "verify", "repair", "modify", "options", "check", "update",
         "prereq", "prereq-elevated", "rollback", "skip", "config", "keygen", "sign", "pack", "release", "release-manifest",
-        "startup", "confirm"};
+        "startup", "confirm", "release-sign", "release-sign-github", "trust"};
     // Options followed by a value: global ones, and those a setup accepts (`--choice modify` is no command).
     static const std::set<std::string> with_value = {"--log",     "--lang", "--scope",  "--relocated", "--event-file", "--dir", "--cancel-event",
                                                      "--options", "--set",  "--choice", "--capture-dir", "--setup-dir", "--prompt-dir"};
@@ -758,9 +762,10 @@ int main(int argc, char** cargv)
     config->add_option("value", config_value, "New value (set)");
 
     // publication tools (CI)
-    std::string keygen_out;
+    std::string keygen_out, keygen_role = "publisher";
     auto*       keygen = app.add_subcommand("keygen", "Create an Ed25519 key pair to sign releases");
-    keygen->add_option("--out", keygen_out, "Folder for publisher.key (secret) and publisher.pub")->required();
+    keygen->add_option("--out", keygen_out, "Folder for the private .key and public .pub files")->required();
+    keygen->add_option("--role", keygen_role, "publisher (default) or root: distinct key filenames")->check(CLI::IsMember({"publisher", "root"}));
 
     std::string sign_file, sign_key;
     auto*       sign = app.add_subcommand("sign", "Sign a file (writes <file>.sig)");
@@ -768,7 +773,7 @@ int main(int argc, char** cargv)
     sign->add_option("--key", sign_key, "Secret key file (default: environment variable CYINSTALLER_SIGNING_KEY)");
 
     PackRequest pack_req;
-    std::string pack_manifest, pack_payload, pack_out, pack_ui, pack_assets;
+    std::string pack_manifest, pack_payload, pack_out, pack_ui, pack_assets, pack_security;
     auto*       pack = app.add_subcommand("pack", "Build a setup executable (offline, or --online)");
     pack->add_option("--manifest", pack_manifest, "cyinstaller.json")->required();
     pack->add_option("--payload", pack_payload, "Package to embed (offline setup)");
@@ -778,6 +783,7 @@ int main(int argc, char** cargv)
     pack->add_option("--channel", pack_req.channel, "Channel of an online setup (default stable)");
     pack->add_option("--ui", pack_ui, "cyinstall-ui.exe to use (default: next to cyinstall.exe)");
     pack->add_option("--assets", pack_assets, "Folder of the icon and license (default: the manifest's folder)");
+    pack->add_option("--security-dir", pack_security, "Public verifier resources (default: next to cyinstall)");
 
     std::string pack_format = "native", deb_directory;
     pack->add_option("--format", pack_format, "Output format: native (default), exe (Windows), run or deb (Linux)")->check(CLI::IsMember({"native", "exe", "run", "deb"}));
@@ -810,6 +816,61 @@ int main(int argc, char** cargv)
     release->add_option("--rotate-from", rel_rotate_from,
                         "Previous secret key file: the new signing.publisher_key is trusted by installed copies "
                         "(default: variable CYINSTALLER_ROTATE_FROM_KEY)");
+    std::string rel_cosign, rel_trusted_root, rel_root_policy;
+    release->add_option("--cosign", rel_cosign, "Patched cosign v3 executable to package (3.1.4 or newer)");
+    release->add_option("--trusted-root", rel_trusted_root, "Public Sigstore trusted_root.json to package");
+    release->add_option("--cosign-key", rel_req.signing_session.cosign_key, "Encrypted cosign key path or KMS URI; session input only");
+    release->add_option("--root-policy", rel_root_policy, "Public root-signed cyinstaller-trust.json");
+    release->add_flag("--allow-sigstore-login", rel_req.signing_session.allow_identity_login, "Allow OIDC login and public Sigstore transparency logging");
+    release->add_flag("--defer-signing", rel_req.defer_signing, "Prepare an unsigned draft for a separate release-sign step (not ready to publish)");
+
+    std::string sign_release_dir, finalize_key, finalize_cosign, finalize_trusted, finalize_root;
+    SigningSession finalize_session;
+    auto* release_sign = app.add_subcommand("release-sign", "Verify and sign a locally prepared release directory");
+    release_sign->add_option("--dir", sign_release_dir, "Prepared release directory")->required();
+    release_sign->add_option("--key", finalize_key, "Ed25519 release key file (or CYINSTALLER_SIGNING_KEY)");
+    release_sign->add_option("--cosign", finalize_cosign, "Patched cosign v3 executable");
+    release_sign->add_option("--trusted-root", finalize_trusted, "Public Sigstore trusted root file");
+    release_sign->add_option("--cosign-key", finalize_session.cosign_key, "Encrypted cosign key path or KMS URI");
+    release_sign->add_option("--root-policy", finalize_root, "Public root authorization document");
+    release_sign->add_flag("--allow-sigstore-login", finalize_session.allow_identity_login, "Allow OIDC login and public transparency logging");
+
+    auto* trust = app.add_subcommand("trust", "Manage a separate root authority and its authorized release keys");
+    trust->require_subcommand(1);
+    auto* authorize = trust->add_subcommand("authorize", "Create or renew a root-signed authorization/revocation document");
+    std::string trust_app, trust_key, trust_out;
+    std::vector<std::string> trust_keys;
+    uint64_t trust_version = 0;
+    int trust_days = 30;
+    bool trust_revoke_all = false;
+    authorize->add_option("--app", trust_app, "Application ID bound to this authority document")->required();
+    authorize->add_option("--key", trust_key, "Root private key file (or CYINSTALLER_ROOT_KEY)");
+    authorize->add_option("--allow-key", trust_keys, "Authorized Ed25519 public release key; repeat to retain multiple keys");
+    authorize->add_flag("--revoke-all", trust_revoke_all, "Explicitly authorize no release keys until the next root document");
+    authorize->add_option("--version", trust_version, "Strictly increasing root document version")->required();
+    authorize->add_option("--days", trust_days, "Validity in days, default 30")->check(CLI::Range(1, 365));
+    authorize->add_option("--out", trust_out, "Public cyinstaller-trust.json output file")->required();
+    auto* sigstore_root = trust->add_subcommand("sigstore-root", "Retrieve public trust roots through authenticated Sigstore TUF metadata");
+    std::string fetch_cosign, fetch_trusted_out;
+    sigstore_root->add_option("--cosign", fetch_cosign, "Patched cosign v3 executable")->required();
+    sigstore_root->add_option("--out", fetch_trusted_out, "Public trusted root output JSON")->required();
+    auto* trust_publish = trust->add_subcommand("publish", "Publish public root authorizations independently of application releases");
+    std::string trust_publish_manifest, trust_publish_policy, trust_publish_gh;
+    trust_publish->add_option("--manifest", trust_publish_manifest, "Application manifest with its root authority")->required();
+    trust_publish->add_option("--policy", trust_publish_policy, "Public root-signed document")->required();
+    trust_publish->add_option("--gh", trust_publish_gh, "GitHub CLI executable (default PATH)");
+    auto* github_sign = app.add_subcommand("release-sign-github", "Explicitly upload a draft and request signing through a configured GitHub Actions workflow");
+    GitHubSigningRequest github_request;
+    std::string github_dir, github_gh, github_cosign, github_trusted, github_root;
+    github_sign->add_option("--dir", github_dir, "Complete prepared release directory")->required();
+    github_sign->add_option("--workflow", github_request.workflow, "Signing workflow filename");
+    github_sign->add_option("--ref", github_request.ref, "Explicit workflow ref (default main)");
+    github_sign->add_option("--gh", github_gh, "GitHub CLI executable (default PATH)");
+    github_sign->add_option("--cosign", github_cosign, "Local cosign used to verify the returned bundle");
+    github_sign->add_option("--trusted-root", github_trusted, "Local public Sigstore trusted root");
+    github_sign->add_option("--root-policy", github_root, "Current local public root authorization");
+    github_sign->add_flag("--publish", github_request.publish, "Publish only after verifying the signature; default retains a draft");
+
 
     ReleaseManifestInput rm_in;
     std::string          rm_manifest, rm_changelog, rm_assets, rm_out;
@@ -1028,20 +1089,19 @@ int main(int argc, char** cargv)
 
         if (*keygen) {
             const fs::path dir = path_from_utf8(keygen_out);
-            for (const wchar_t* name : {L"publisher.key", L"publisher.pub"})
-                if (fs::exists(dir / name))
-                    throw Error(ExitCode::InvalidArgs, path_to_utf8(dir / name) + " already exists: not overwritten");
-            const KeyPair kp = generate_key_pair();
-            fs::create_directories(dir);
-            write_text_atomic(dir / L"publisher.key", kp.secret_key + "\n");
-            write_text_atomic(dir / L"publisher.pub", kp.public_key + "\n");
-            return finish(session, {{"code", 0},
-                                    {"status", "ok"},
-                                    {"public_key", kp.public_key},
-                                    {"secret_key_file", path_to_utf8(dir / L"publisher.key")},
-                                    {"message", "public key (put it in signing.publisher_key): " + kp.public_key +
-                                                    "\nsecret key written to " + path_to_utf8(dir / L"publisher.key") +
-                                                    " - store it as the CYINSTALLER_SIGNING_KEY secret, never commit it"}});
+            const auto private_name = keygen_role + ".key", public_name = keygen_role + ".pub";
+            for (const auto& name : {private_name, public_name}) if (fs::exists(dir / name))
+                throw Error(ExitCode::InvalidArgs, path_to_utf8(dir / name) + " already exists: not overwritten");
+            const KeyPair keys = generate_key_pair(); fs::create_directories(dir);
+            write_text_atomic(dir / private_name, keys.secret_key + "\n");
+#ifndef _WIN32
+            fs::permissions(dir / private_name, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
+#endif
+            write_text_atomic(dir / public_name, keys.public_key + "\n");
+            return finish(session, {{"code", 0}, {"status", "ok"}, {"public_key", keys.public_key},
+                {"secret_key_file", path_to_utf8(dir / private_name)}, {"public_key_file", path_to_utf8(dir / public_name)},
+                {"message", "public key for signing." + std::string(keygen_role == "root" ? "root_key" : "publisher_key") + ": " + keys.public_key +
+                    "\nprivate key written to " + path_to_utf8(dir / private_name)}});
         }
 
         if (*sign) {
@@ -1077,12 +1137,58 @@ int main(int argc, char** cargv)
             if (!rel_previous.empty()) rel_req.previous_update = fs::absolute(path_from_utf8(rel_previous));
             if (!rel_notes.empty()) rel_req.notes_file = fs::absolute(path_from_utf8(rel_notes));
             rel_req.secret_key         = read_secret_key(rel_key, "CYINSTALLER_SIGNING_KEY");
+            if (!rel_cosign.empty()) rel_req.signing_session.cosign_exe = fs::absolute(path_from_utf8(rel_cosign));
+            if (!rel_trusted_root.empty()) rel_req.signing_session.trusted_root = fs::absolute(path_from_utf8(rel_trusted_root));
+            if (!rel_root_policy.empty()) rel_req.signing_session.root_policy = fs::absolute(path_from_utf8(rel_root_policy));
             rel_req.rotate_from_secret = read_secret_key(rel_rotate_from, "CYINSTALLER_ROTATE_FROM_KEY");
             json r       = build_release(rel_req, session.events());
             r["code"]    = 0;
-            r["status"]  = "ok";
+            r["status"]  = rel_req.defer_signing ? "signing_required" : "ok";
             r["message"] = "release " + r["tag"].get<std::string>() + " written to " + r["out_dir"].get<std::string>();
             return finish(session, r);
+        }
+
+        if (*release_sign) {
+            finalize_session.secret_key = read_secret_key(finalize_key, "CYINSTALLER_SIGNING_KEY");
+            if (!finalize_cosign.empty()) finalize_session.cosign_exe = fs::absolute(path_from_utf8(finalize_cosign));
+            if (!finalize_trusted.empty()) finalize_session.trusted_root = fs::absolute(path_from_utf8(finalize_trusted));
+            if (!finalize_root.empty()) finalize_session.root_policy = fs::absolute(path_from_utf8(finalize_root));
+            return finish(session, finalize_release(path_from_utf8(sign_release_dir), finalize_session, current_executable().parent_path()));
+        }
+        if (*authorize) {
+            if (trust_keys.empty() != trust_revoke_all)
+                throw Error(ExitCode::InvalidArgs, "supply --allow-key or explicitly choose --revoke-all");
+            const auto secret = read_secret_key(trust_key, "CYINSTALLER_ROOT_KEY");
+            const auto file = fs::absolute(path_from_utf8(trust_out));
+            if (fs::is_regular_file(file)) {
+                const auto previous = verify_root_policy(read_json_file(file), trust_app, public_key_of(secret), 0, false);
+                if (trust_version <= previous.at("version").get<uint64_t>())
+                    throw Error(ExitCode::InvalidArgs, "the root policy version must increase");
+            }
+            const auto doc = create_root_policy(trust_app, secret, trust_keys, trust_version,
+                static_cast<int64_t>(std::time(nullptr)) + static_cast<int64_t>(trust_days) * 86400);
+            write_json_atomic(file, doc);
+            return finish(session, {{"code", 0}, {"status", "ok"}, {"file", path_to_utf8(file)}, {"version", trust_version},
+                                    {"root_key", public_key_of(secret)}, {"message", "public root authorization written"}});
+        }
+        if (*sigstore_root) {
+            fetch_sigstore_trusted_root(fs::absolute(path_from_utf8(fetch_cosign)), fs::absolute(path_from_utf8(fetch_trusted_out)));
+            return finish(session, {{"code", 0}, {"status", "ok"}, {"file", fetch_trusted_out}, {"message", "authenticated public Sigstore trust root retrieved"}});
+        }
+
+        if (*trust_publish) {
+            const auto root_manifest = load_manifest_file(path_from_utf8(trust_publish_manifest));
+            if (!root_manifest.ok()) throw Error(ExitCode::InvalidManifest, root_manifest.error_summary());
+            return finish(session, publish_root_authorization(path_from_utf8(trust_publish_policy), *root_manifest.manifest, path_from_utf8(trust_publish_gh)));
+        }
+        if (*github_sign) {
+            github_request.directory = fs::absolute(path_from_utf8(github_dir));
+            github_request.verifier_dir = current_executable().parent_path();
+            if (!github_gh.empty()) github_request.gh_executable = fs::absolute(path_from_utf8(github_gh));
+            if (!github_cosign.empty()) github_request.verification_session.cosign_exe = fs::absolute(path_from_utf8(github_cosign));
+            if (!github_trusted.empty()) github_request.verification_session.trusted_root = fs::absolute(path_from_utf8(github_trusted));
+            if (!github_root.empty()) github_request.verification_session.root_policy = fs::absolute(path_from_utf8(github_root));
+            return finish(session, sign_release_on_github(github_request, session.ctx()));
         }
 
         if (*pack) {
@@ -1098,6 +1204,7 @@ int main(int argc, char** cargv)
             pack_req.ui_exe     = pack_ui.empty() ? current_executable().parent_path() / exe_name("cyinstall-ui")
                                                   : fs::absolute(path_from_utf8(pack_ui));
             if (!pack_assets.empty()) pack_req.assets_dir = fs::absolute(path_from_utf8(pack_assets));
+            if (!pack_security.empty()) pack_req.security_dir = fs::absolute(path_from_utf8(pack_security));
             json r;
             if (pack_format == "deb") {
                 if (pack_req.online) throw Error(ExitCode::InvalidArgs, "Debian packages are offline installers; publish them in the signed GitHub release");
@@ -1106,7 +1213,7 @@ int main(int argc, char** cargv)
                 const auto work = create_unique_directory(fs::temp_directory_path(), L"cyinstall-deb-");
                 try {
                     build_debian_package(*loaded_deb.manifest, pack_req.manifest_file, pack_req.payload_file,
-                        pack_req.cli_exe.parent_path(), pack_req.version, system_arch(), work, pack_req.out_file, session.events());
+                        pack_req.security_dir.empty() ? pack_req.cli_exe.parent_path() : pack_req.security_dir, pack_req.version, system_arch(), work, pack_req.out_file, session.events());
                 } catch (...) { std::vector<std::string> errors; remove_tree(work, errors); throw; }
                 std::vector<std::string> errors; remove_tree(work, errors);
                 r = {{"file", path_to_utf8(pack_req.out_file)}, {"format", "deb"}};

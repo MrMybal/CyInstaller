@@ -1,3 +1,4 @@
+#include "cyi/security.hpp"
 #include "cyi/manifest.hpp"
 #include "cyi/portable.hpp"
 #include "cyi/debian.hpp"
@@ -1100,12 +1101,8 @@ ManifestLoadResult parse_manifest(const json& doc)
 
     // signing
     if (const json* sign = r.object(doc, "signing", "", true)) {
-        r.unknown_keys(*sign, "/signing", {"publisher_key", "authenticode_publisher"});
-        m.signing.publisher_key = r.string(*sign, "publisher_key", "/signing", true);
-        static const std::regex key_re("^ed25519:[A-Za-z0-9+/]{43}=$");
-        if (!m.signing.publisher_key.empty() && !std::regex_match(m.signing.publisher_key, key_re))
-            r.error("/signing/publisher_key", "must be \"ed25519:\" followed by a base64 32-byte public key");
-        m.signing.authenticode_publisher = r.string(*sign, "authenticode_publisher", "/signing");
+        try { m.signing = signing_policy_from_json(*sign); }
+        catch (const std::exception& error) { r.error("/signing", error.what()); }
     }
 
     // Features described by the specification but implemented in later phases.

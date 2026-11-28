@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cyi/events.hpp"
+#include "cyi/security.hpp"
 
 #include <filesystem>
 #include <string>
@@ -31,10 +32,15 @@ struct ReleaseRequest {
     fs::path    notes_file;       // optional: writes the release notes (Markdown) there
     int         history = 20;
     std::string rotate_from_secret;   // previous secret key: adds a key rotation link (docs/09 §3)
+    SigningSession signing_session;
+    bool defer_signing = false; // explicit draft preparation for a remote/manual signing step
 };
 
 // Builds the release folder: payload zip, setup, websetup, engine zip, cyinstaller.json,
 // update.json (+ .sig) and SHA256SUMS.txt. Returns a summary. Throws cyi::Error.
 nlohmann::json build_release(const ReleaseRequest& request, EventSink& events);
+// Signs an already prepared directory after rechecking every asset against update.json.
+nlohmann::json finalize_release(const fs::path& directory, const SigningSession& session, const fs::path& verifier_dir);
+UpdateManifest inspect_prepared_release(const fs::path& directory);
 
 } // namespace cyi

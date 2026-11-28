@@ -4,7 +4,7 @@ title: Package your first application
 description: Prepare a manifest, create signing keys and generate a complete local release.
 section: Developers
 order: 100
-revision: 2
+revision: 3
 previous: overview
 next: app-adoption
 ---
@@ -12,6 +12,8 @@ next: app-adoption
 **Goal:** turn an already built application into an offline setup, install it in an isolated folder and verify that CyInstaller manages it. This tutorial creates local files; it does not require publishing a GitHub release. Application versions `1.0.0` and `1.1.0` below are examples, independent of engine version `0.1.0`.
 
 **Before starting:** have a matching CLI/UI pair, an application build you can run on this platform, a permanent application identity, a backup location for the signing key and a disposable installation destination. Work with demonstration data.
+
+The walkthrough below uses Ed25519. You can choose [Sigstore/cosign, a root authority, KMS or GitHub-only mode](doc:security#trust-modes) before the first distribution; installed and portable update calls stay the same. [Actions signing](doc:publishing#signing-actions) is optional and explicitly initiated.
 
 ## Prepare the files {#prepare}
 

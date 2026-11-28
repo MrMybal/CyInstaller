@@ -4,7 +4,7 @@ title: Application manifest
 description: Understand the sections of cyinstaller.json and how paths and variables are resolved.
 section: Reference
 order: 200
-revision: 1
+revision: 2
 previous: quickstart
 next: manifest-fields
 ---
@@ -47,6 +47,6 @@ Do not hardcode a development-machine path in a distributable manifest. See [pla
 
 `processes` describes the application processes that must stop before changing files. `hooks` defines commands at supported lifecycle points, with timeouts and failure policies. Hooks execute code with the current operation's rights: use controlled executables and quote arguments correctly.
 
-`legacy` describes older installers, migrations and known leftovers. Test a migration with a representative previous installation; a matching name does not make every folder safe to erase. `prerequisites` references the embedded catalog or local definitions. `update` controls update policy and `signing.publisher_key` establishes update trust.
+`legacy` describes older installers, migrations and known leftovers. Test a migration with a representative previous installation; a matching name does not make every folder safe to erase. `prerequisites` references the embedded catalog or local definitions. `update` controls update policy and `signing` defines the [verification mode and public trust material](doc:security#trust-modes).
 
 Continue with the [field reference](doc:manifest-fields), [prerequisites](doc:prerequisites) and [security model](doc:security).

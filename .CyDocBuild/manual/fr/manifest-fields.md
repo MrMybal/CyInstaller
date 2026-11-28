@@ -4,7 +4,7 @@ title: Champs de cyinstaller.json
 description: Types des champs et contraintes de structure.
 section: Référence
 order: 210
-sourceRevision: 2
+sourceRevision: 3
 parent: manifest
 ---
 
@@ -35,7 +35,7 @@ Cette référence suit `schema/cyinstaller.schema.json` dans les sources distrib
 | `hooks` | `object` | non | `{"additionalProperties":false}` |
 | `legacy` | `object` | non | `{"additionalProperties":false}` |
 | `update` | `object` | non | `{"additionalProperties":false}` |
-| `signing` | `object` | oui | `{"additionalProperties":false,"required":["publisher_key"]}` |
+| `signing` | `object` | oui | `{"additionalProperties":false}` |
 
 ## `root.app` {#fields-1}
 
@@ -329,7 +329,12 @@ Cette référence suit `schema/cyinstaller.schema.json` dans les sources distrib
 
 | Champ | Type ou définition | Obligatoire | Contraintes / défaut |
 | --- | --- | --- | --- |
-| `publisher_key` | `string` | oui | `{"pattern":"^ed25519:[A-Za-z0-9+/]{43}=$"}` |
+| `mode` | `any` | non | `{"enum":["ed25519","root","sigstore","cosign","github"],"default":"ed25519"}` |
+| `publisher_key` | `string` | non | `{"pattern":"^ed25519:[A-Za-z0-9+/]{43}=$"}` |
+| `root_key` | `string` | non | `{"pattern":"^ed25519:[A-Za-z0-9+/]{43}=$"}` |
+| `cosign_public_key` | `string` | non | `{"maxLength":32768,"pattern":"^-----BEGIN PUBLIC KEY-----[\\s\\S]*-----END PUBLIC KEY-----\\s*$"}` |
+| `certificate_identity` | `string` | non | `{"minLength":1,"pattern":"^[^\\r\\n\\u0000*]+$"}` |
+| `certificate_oidc_issuer` | `string` | non | `{"pattern":"^https://[^/@?#\\s]+(?:/[^?#\\s]*)?$"}` |
 | `authenticode_publisher` | `string` | non | — |
 
 ## `$defs.fileNameSafe` {#fields-28}

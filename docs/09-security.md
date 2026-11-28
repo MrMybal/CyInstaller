@@ -1,5 +1,7 @@
 # 09 — Sécurité et signature
 
+> Note technique du parcours Ed25519 initial. Pour les modes actuels (Sigstore/cosign, racine, KMS, GitHub sans clé) et la signature Actions facultative : [manuel français](../Documentation/Documentation.html#/fr/security/trust-modes) · [English manual](../Documentation/Documentation.html#/en/security/trust-modes).
+
 Un installeur s'exécute avec les droits de l'utilisateur, parfois de l'administrateur, et remplace des exécutables :
 c'est une cible. Les règles ci-dessous sont **non négociables** dans le moteur.
 

@@ -47,3 +47,7 @@ See [updates](Documentation/Documentation.html#/en/updates), [recovery](Document
 - Studio and autonomous portable updates have been built and exercised on Windows x64 and an existing Ubuntu 24.04 x64 VM. The real CyMD portable editor was also exercised through its Help update menu, with a portable-aware adapter in an isolated application copy. This native Ubuntu build does not validate the separate glibc 2.28 release target or Linux arm64 runtime coverage.
 
 The limits above are not an exhaustive list of bugs. Read [platform limits](Documentation/Documentation.html#/en/platforms) and [troubleshooting](Documentation/Documentation.html#/en/troubleshooting).
+
+## Signing and trust modes
+
+The engine and Studio offer Sigstore/cosign, Ed25519, a separate root authority, cosign with an encrypted key or KMS, and GitHub-only mode. Signing can run locally or through an explicitly requested Actions workflow; local generation starts no workflow. Root mode authorizes/revokes Ed25519 release keys with a versioned, expiring public document. Clients refuse implicit policy changes and retain observed revocations. See [security](Documentation/Documentation.html#/en/security/trust-modes) and [Actions prerequisites](Documentation/Documentation.html#/en/publishing/signing-actions). Live KMS authentication and each publisher’s OIDC identity require publisher configuration.

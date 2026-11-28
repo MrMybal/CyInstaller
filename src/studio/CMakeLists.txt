@@ -19,6 +19,10 @@ else()
 endif()
 add_dependencies(CyInstallerStudio cyinstall cyinstall-ui)
 cyi_apply_compile_options(CyInstallerStudio)
+add_custom_command(TARGET CyInstallerStudio POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:CyInstallerStudio>/templates"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${PROJECT_SOURCE_DIR}/templates/.github/workflows/sign-release.yml" "$<TARGET_FILE_DIR:CyInstallerStudio>/templates/sign-release.yml")
 
 if(WIN32)
     set(_studio_os win)
@@ -58,5 +62,15 @@ if(CYI_BUILD_TESTS)
             --studio "$<TARGET_FILE:CyInstallerStudio>" --engine "$<TARGET_FILE:cyinstall>" --sample "$<TARGET_FILE:cyi_sample_app>"
             --work "${CMAKE_BINARY_DIR}/portable-acceptance")
         set_tests_properties(studio_portable PROPERTIES TIMEOUT 240)
+        foreach(mode github root)
+            add_test(NAME studio_portable_${mode} COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tests/e2e_portable.py"
+                --studio "$<TARGET_FILE:CyInstallerStudio>" --engine "$<TARGET_FILE:cyinstall>" --sample "$<TARGET_FILE:cyi_sample_app>"
+                --work "${CMAKE_BINARY_DIR}/portable-${mode}-acceptance" --verification-mode ${mode})
+            set_tests_properties(studio_portable_${mode} PROPERTIES TIMEOUT 240)
+        endforeach()
+        add_test(NAME signing_github_broker COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tests/e2e_github_signing.py"
+            --cli "$<TARGET_FILE:cyinstall>" --gh "$<TARGET_FILE:cyi_fake_gh>" --sample "$<TARGET_FILE:cyi_sample_app>"
+            --work "${CMAKE_BINARY_DIR}/security-acceptance")
+        set_tests_properties(signing_github_broker PROPERTIES TIMEOUT 180)
     endif()
 endif()

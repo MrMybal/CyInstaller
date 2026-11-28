@@ -5,7 +5,7 @@ description: Résoudre les erreurs courantes d’installation, de mise à jour, 
 section: Manuel
 parent: overview
 order: 50
-sourceRevision: 3
+sourceRevision: 4
 previous: updates
 next:
 ---
@@ -67,3 +67,7 @@ Copiez les données importantes avant d’expérimenter sur une installation end
 Lors d’une proposition de retour arrière au démarrage, choisissez de garder la nouvelle version ou de restaurer la précédente disponible. Une application avec confirmation du démarrage doit appeler `confirm` après une initialisation réussie ; sinon les démarrages non confirmés répétés peuvent déclencher cette proposition même si elle semble utilisable.
 
 Ne partagez que l’extrait pertinent avec le mainteneur. Retirez les chemins privés, jetons et données applicatives des journaux avant toute publication publique.
+
+## Refus de confiance ou signature {#trust-modes}
+
+Vérifiez d’abord le mode enregistré dans le reçu. En Sigstore, contrôlez identité exacte, émetteur, bundle, cosign v3.1.4+ et racines publiques embarquées ; ne désactivez pas les contrôles de transparence. En mode racine, vérifiez la version mémorisée, l’expiration et les clés autorisées : une ancienne politique ne peut annuler une révocation. Pour KMS, les identifiants sont requis seulement chez l’éditeur. Un brouillon marqué `CYINSTALLER-SIGNING-PENDING.json` doit être finalisé avant publication. Le mode GitHub sans clé est un choix initial explicite, jamais une solution à une signature invalide. Voir [sécurité](doc:security#trust-modes) et [signature distante](doc:publishing#signing-actions).

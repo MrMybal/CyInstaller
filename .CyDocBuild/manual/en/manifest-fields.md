@@ -4,7 +4,7 @@ title: cyinstaller.json fields
 description: Field types and structural constraints.
 section: Reference
 order: 210
-revision: 2
+revision: 3
 parent: manifest
 ---
 
@@ -35,7 +35,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `hooks` | `object` | no | `{"additionalProperties":false}` |
 | `legacy` | `object` | no | `{"additionalProperties":false}` |
 | `update` | `object` | no | `{"additionalProperties":false}` |
-| `signing` | `object` | yes | `{"additionalProperties":false,"required":["publisher_key"]}` |
+| `signing` | `object` | yes | `{"additionalProperties":false}` |
 
 ## `root.app` {#fields-1}
 
@@ -329,7 +329,12 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
-| `publisher_key` | `string` | yes | `{"pattern":"^ed25519:[A-Za-z0-9+/]{43}=$"}` |
+| `mode` | `any` | no | `{"enum":["ed25519","root","sigstore","cosign","github"],"default":"ed25519"}` |
+| `publisher_key` | `string` | no | `{"pattern":"^ed25519:[A-Za-z0-9+/]{43}=$"}` |
+| `root_key` | `string` | no | `{"pattern":"^ed25519:[A-Za-z0-9+/]{43}=$"}` |
+| `cosign_public_key` | `string` | no | `{"maxLength":32768,"pattern":"^-----BEGIN PUBLIC KEY-----[\\s\\S]*-----END PUBLIC KEY-----\\s*$"}` |
+| `certificate_identity` | `string` | no | `{"minLength":1,"pattern":"^[^\\r\\n\\u0000*]+$"}` |
+| `certificate_oidc_issuer` | `string` | no | `{"pattern":"^https://[^/@?#\\s]+(?:/[^?#\\s]*)?$"}` |
 | `authenticode_publisher` | `string` | no | — |
 
 ## `$defs.fileNameSafe` {#fields-28}

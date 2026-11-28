@@ -7,7 +7,7 @@ namespace cyi::studio {
 class Studio {
 public:
     Studio(ui::Host& host, std::string lang, fs::path engine, fs::path capture = {});
-    void open(const fs::path& file);
+    void open(const fs::path& file, const std::function<void(Project&)>& configure = {}, const fs::path& secret = {});
     void frame();
     bool done() const { return done_; }
 private:
@@ -40,6 +40,11 @@ private:
     ui::Host& host_;
     std::string lang_;
     fs::path engine_, capture_, secret_;
+    fs::path root_secret_;
+    std::string root_keys_text_;
+    uint64_t root_version_ = 1;
+    int root_days_ = 30;
+    bool root_keys_initialized_ = false, root_revoke_all_ = false;
     std::optional<Project> project_;
     ui::Runner runner_;
     std::vector<Issue> issues_;

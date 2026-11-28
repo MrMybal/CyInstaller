@@ -1,3 +1,4 @@
+#include "cyi/security.hpp"
 #include "cyi/state.hpp"
 
 #include "cyi/error.hpp"
@@ -75,6 +76,7 @@ json Receipt::to_json() const
         {"previous_version", previous_version.empty() ? json() : json(previous_version)},
         {"payload", {{"file", payload.file}, {"sha256", payload.sha256}, {"size", payload.size}}},
     };
+    if (signing.mode != "ed25519") result["signing"] = signing_policy_json(installed_signing_policy(*this));
     if (!package_name.empty()) result["package"] = {{"type", "deb"}, {"name", package_name}, {"version", package_version}};
     if (rebuilt) result["rebuilt"] = true;
     if(portable) {
@@ -130,6 +132,8 @@ Receipt Receipt::from_json(const json& j)
         }
         r.manifest_sha256 = j.value("manifest_sha256", "");
         r.publisher_key   = j.value("publisher_key", "");
+        if (j.contains("signing")) r.signing = signing_policy_from_json(j.at("signing"));
+        else r.signing.publisher_key = r.publisher_key;
         r.options         = j.value("options", json::object());
         r.components      = j.value("components", std::vector<std::string>{});
         if (j.contains("paths") && j["paths"].is_object()) {

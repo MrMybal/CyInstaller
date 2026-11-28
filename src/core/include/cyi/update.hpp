@@ -68,6 +68,8 @@ struct UpdateManifest {
     std::map<std::string, std::map<std::string, AssetRef>> assets;   // "win-x64" -> "payload" | "setup" | "engine"
     std::vector<ChangelogEntry> changelog;                           // newest first
     std::vector<KeyRotation>    key_rotations;                       // oldest first
+    SigningConfig              signing;
+    bool                       has_signing_policy = false;
 
     static UpdateManifest parse(const nlohmann::json& j);   // throws Error(InvalidManifest)
     const AssetRef*       asset(const std::string& platform, const std::string& kind) const noexcept;

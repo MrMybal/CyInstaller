@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CyInstaller root authorization",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "signed",
+    "signature"
+  ],
+  "properties": {
+    "signed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "schema_version",
+        "app_id",
+        "version",
+        "expires",
+        "keys"
+      ],
+      "properties": {
+        "type": {
+          "const": "cyinstaller-root"
+        },
+        "schema_version": {
+          "const": 1
+        },
+        "app_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expires": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^ed25519:[A-Za-z0-9+/]{43}=$"
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        }
+      }
+    },
+    "signature": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

@@ -1,3 +1,4 @@
+#include "cyi/security.hpp"
 #include "cyi/update.hpp"
 #include "cyi/debian.hpp"
 
@@ -116,6 +117,10 @@ std::string follow_key_rotations(const std::vector<KeyRotation>& chain, const st
 
 std::vector<KeyRotation> release_key_rotations(const Manifest& m, const fs::path& previous_update, const std::string& rotate_from_secret)
 {
+    if (m.signing.mode != "ed25519") {
+        if (!rotate_from_secret.empty()) throw Error(ExitCode::InvalidArgs, "--rotate-from is only for the legacy Ed25519 mode");
+        return {};
+    }
     std::vector<KeyRotation> chain;
     std::error_code          ec;
     const bool               has_previous = !previous_update.empty() && fs::exists(previous_update, ec);
@@ -160,6 +165,7 @@ UpdateManifest UpdateManifest::parse(const json& j)
     if (u.schema_version > kUpdateSchemaVersion)
         throw Error(ExitCode::ProtocolTooOld, "update.json uses schema " + std::to_string(u.schema_version) +
                                                   ", newer than this engine supports");
+    if (j.contains("signing")) { u.signing = signing_policy_from_json(j.at("signing")); u.has_signing_policy = true; }
     u.app_id = j.value("app_id", "");
     if (!is_valid_app_id(u.app_id)) invalid("invalid app_id");
     const auto v = SemVer::parse(j.value("version", ""));
@@ -390,6 +396,7 @@ json build_update_json(const ReleaseManifestInput& in)
         {"assets", assets},
         {"changelog", changelog},
     };
+    doc["signing"] = signing_policy_json(m.signing);
     if (!self->minimum_version.empty()) doc["minimum_version"] = self->minimum_version;
     if (!in.key_rotations.empty()) {
         json chain = json::array();

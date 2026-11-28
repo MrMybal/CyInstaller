@@ -1,3 +1,5 @@
+#include "cyi/security.hpp"
+#include "cyi/fs_safety.hpp"
 #include "cyi/release.hpp"
 #include "cyi/debian.hpp"
 
@@ -61,7 +63,7 @@ void build_portable(const ReleaseRequest& req, const Manifest& original, const f
     receipt.portable=true;receipt.app_id=m.app.id;receipt.name=m.app.name;receipt.file_name=m.app.file_name;receipt.publisher=m.app.publisher;
     receipt.version=req.version;receipt.github=m.github;receipt.arch=req.platform.substr(req.platform.find('-')+1);
     receipt.install_dir=fs::absolute(work/L"portable");receipt.scope=Scope::User;receipt.channel=m.update.default_channel;
-    receipt.engine_version=kEngineVersion;receipt.engine_protocol=kProtocol;receipt.publisher_key=m.signing.publisher_key;
+    receipt.engine_version=kEngineVersion;receipt.engine_protocol=kProtocol;receipt.publisher_key=m.signing.publisher_key;receipt.signing=m.signing;
     receipt.installed_at=utc_now_iso8601();receipt.manifest_sha256=sha256_file(req.manifest_file);
     receipt.paths.config=receipt.install_dir/path_from_utf8(m.portable.config);receipt.paths.data=receipt.install_dir/path_from_utf8(m.portable.data);
     receipt.paths.cache=receipt.install_dir/path_from_utf8(m.portable.cache);receipt.paths.logs=receipt.install_dir/path_from_utf8(m.portable.logs);
@@ -79,7 +81,10 @@ void build_portable(const ReleaseRequest& req, const Manifest& original, const f
     }
     receipt.payload={path_to_utf8(portable_payload.filename()),sha256_file(portable_payload),fs::file_size(portable_payload)};
     const auto engine=receipt.install_dir/kEngineFolder;fs::create_directories(engine/L"state");
-    for(const char* binary:{"cyinstall","cyinstall-ui"})fs::copy_file(work/L"engine"/exe_name(binary),engine/exe_name(binary));
+    for(const auto& [name,file]:directory_entries(work/L"engine")) {
+        fs::copy_file(file,engine/path_from_utf8(name));
+        if (name == exe_name("cosign")) executable.insert("_cyinstall/"+name);
+    }
     fs::copy_file(req.manifest_file,engine/L"cyinstaller.json");
     write_json_atomic(engine/L"portable.json",{{"portable_format",1},{"app_id",m.app.id}});
     write_json_atomic(engine/L"state"/L"receipt.json",receipt.to_json());
@@ -90,6 +95,53 @@ void build_portable(const ReleaseRequest& req, const Manifest& original, const f
 }
 
 } // namespace
+
+UpdateManifest inspect_prepared_release(const fs::path& directory)
+{
+    const auto dir = fs::absolute(directory);
+    const auto loaded = load_manifest_file(dir / "cyinstaller.json");
+    if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "the prepared application manifest is invalid");
+    const auto& m = *loaded.manifest;
+    const auto update = UpdateManifest::parse(read_json_file(dir / "update.json"));
+    if (update.app_id != m.app.id || !update.has_signing_policy ||
+        signing_policy_json(update.signing) != signing_policy_json(m.signing))
+        throw Error(ExitCode::IntegrityFailed, "prepared metadata and application trust policy disagree");
+    if (update.manifest.file != "cyinstaller.json") throw Error(ExitCode::IntegrityFailed, "the prepared manifest must be cyinstaller.json");
+    if (m.signing.mode == "root") {
+        const auto root = verify_root_policy(read_json_file(dir / "cyinstaller-trust.json"), m.app.id, m.signing.root_key);
+        if (std::find(root["keys"].begin(), root["keys"].end(), m.signing.publisher_key) == root["keys"].end())
+            throw Error(ExitCode::IntegrityFailed, "the prepared release key is not authorized by the root");
+    }
+    const auto check = [&](const AssetRef& asset) {
+        const auto file = dir / path_from_utf8(asset.file);
+        if (!path_is_within(fs::weakly_canonical(file), fs::weakly_canonical(dir)) || !fs::is_regular_file(file) || fs::is_symlink(file) || fs::file_size(file) != asset.size || !iequals(sha256_file(file), asset.sha256))
+            throw Error(ExitCode::IntegrityFailed, "prepared release asset changed: " + asset.file);
+    };
+    check(update.manifest);
+    for (const auto& [platform, kinds] : update.assets) for (const auto& [kind, asset] : kinds) check(asset);
+    return update;
+}
+
+json finalize_release(const fs::path& directory, const SigningSession& session, const fs::path& verifier_dir)
+{
+    const auto dir = fs::absolute(directory);
+    const auto update = inspect_prepared_release(dir);
+    const auto loaded = load_manifest_file(dir / "cyinstaller.json");
+    const auto& m = *loaded.manifest;
+    const auto staged = create_unique_directory(fs::temp_directory_path(), L"cyinstall-sign-");
+    struct Cleanup { fs::path path; ~Cleanup() { std::vector<std::string> errors; remove_tree(path, errors); } } cleanup{staged};
+    auto signer = session;
+    if (m.signing.mode == "root" && signer.root_policy.empty()) signer.root_policy = dir / "cyinstaller-trust.json";
+    stage_security_resources(m.signing, verifier_dir, signer, staged);
+    sign_release_metadata(dir / "update.json", m, signer, staged);
+    std::error_code ec;
+    fs::remove(dir / "CYINSTALLER-SIGNING-PENDING.json", ec);
+    std::string sums;
+    for (const auto& [name, file] : directory_entries(dir)) if (name != "SHA256SUMS.txt") sums += sha256_file(file) + "  " + name + "\n";
+    write_text_atomic(dir / "SHA256SUMS.txt", sums);
+    return {{"code", 0}, {"status", "ok"}, {"app_id", m.app.id}, {"mode", m.signing.mode}, {"version", update.version.to_string()},
+            {"out_dir", path_to_utf8(dir)}, {"message", "prepared release signing completed"}};
+}
 
 json build_release(const ReleaseRequest& request, EventSink& ev)
 {
@@ -110,9 +162,25 @@ json build_release(const ReleaseRequest& request, EventSink& ev)
     if (!section || std::find(section->archs.begin(), section->archs.end(), req.platform.substr(dash + 1)) == section->archs.end())
         throw Error(ExitCode::InvalidArgs, "platform " + req.platform + " is not declared in the platforms of the manifest");
 
-    if (req.secret_key.empty()) throw Error(ExitCode::InvalidArgs, "no signing key (CYINSTALLER_SIGNING_KEY)");
-    if (public_key_of(req.secret_key) != m.signing.publisher_key)
-        throw Error(ExitCode::IntegrityFailed, "the signing key does not match signing.publisher_key of the manifest");
+    if (req.signing_session.secret_key.empty()) req.signing_session.secret_key = req.secret_key;
+    if (!req.defer_signing && (m.signing.mode == "ed25519" || m.signing.mode == "root")) {
+        if (req.signing_session.secret_key.empty()) throw Error(ExitCode::InvalidArgs, "no signing key (CYINSTALLER_SIGNING_KEY)");
+        if (public_key_of(req.signing_session.secret_key) != m.signing.publisher_key)
+            throw Error(ExitCode::IntegrityFailed, "the signing key does not match signing.publisher_key of the manifest");
+    }
+    if (!req.defer_signing && m.signing.mode == "sigstore" && !req.signing_session.allow_identity_login)
+        throw Error(ExitCode::InvalidArgs, "explicitly allow Sigstore identity login and public transparency logging");
+    if (!req.defer_signing && m.signing.mode == "cosign" && req.signing_session.cosign_key.empty())
+        throw Error(ExitCode::InvalidArgs, "select an encrypted cosign private key or a KMS key reference for this session");
+    const auto security_source = [&](const std::string& name) -> fs::path {
+        if (name == exe_name("cosign") && !req.signing_session.cosign_exe.empty()) return req.signing_session.cosign_exe;
+        if (name == "cyinstaller-trust.json" && !req.signing_session.root_policy.empty()) return req.signing_session.root_policy;
+        if (name == "sigstore-trusted-root.json" && !req.signing_session.trusted_root.empty()) return req.signing_session.trusted_root;
+        if (name == "cosign-LICENSE.txt" && !fs::is_regular_file(req.engine_dir / name)) return req.engine_dir / "licenses" / name;
+        if (name == "sigstore-trusted-root.json" && !req.signing_session.cosign_exe.empty())
+            return req.signing_session.cosign_exe.parent_path() / name;
+        return req.engine_dir / name;
+    };
 
     std::error_code ec;
     if (!fs::is_directory(req.app_dir, ec)) throw Error(ExitCode::InvalidArgs, "application folder not found: " + path_to_utf8(req.app_dir));
@@ -127,9 +195,24 @@ json build_release(const ReleaseRequest& request, EventSink& ev)
     std::vector<std::string> engine_files = {exe_name("cyinstall")};
     if (fs::is_regular_file(req.engine_dir / exe_name("cyinstall-ui"), ec) || os_name() == "win")
         engine_files.push_back(exe_name("cyinstall-ui"));   // no interface on Linux yet
+    for (const auto& name : security_engine_files(m.signing)) engine_files.push_back(name);
     for (const auto& name : engine_files)
-        if (!fs::is_regular_file(req.engine_dir / name, ec))
+        if (!fs::is_regular_file(security_source(name), ec))
             throw Error(ExitCode::InvalidArgs, "engine not found: " + path_to_utf8(req.engine_dir / name));
+    if (needs_cosign(m.signing)) validate_cosign(security_source(exe_name("cosign")));
+    if (m.signing.mode == "sigstore") validate_sigstore_trusted_root(security_source("sigstore-trusted-root.json"));
+    if (m.signing.mode == "root") {
+        const auto body = verify_root_policy(read_json_file(security_source("cyinstaller-trust.json")), m.app.id, m.signing.root_key);
+        if (std::find(body["keys"].begin(), body["keys"].end(), m.signing.publisher_key) == body["keys"].end())
+            throw Error(ExitCode::IntegrityFailed, "the prepared release key is not authorized by the root");
+    }
+    if (m.signing.mode == "cosign" && !req.signing_session.cosign_key.empty()) {
+        const auto key = path_from_utf8(req.signing_session.cosign_key);
+        std::error_code key_error;
+        if (fs::is_regular_file(key, key_error)) for (const auto& input : {req.app_dir, req.portable_app_dir, req.out_dir, req.manifest_file.parent_path()})
+            if (!input.empty() && path_is_within(fs::weakly_canonical(key), fs::weakly_canonical(input)))
+                throw Error(ExitCode::InvalidArgs, "a cosign private key must be outside the application, manifest and output folders");
+    }
     const std::string setup_ext = os_name() == "win" ? ".exe" : ".run";
     if (os == "linux" && !m.linux_packages.run && !m.linux_packages.deb.enabled && !m.portable.linux_enabled)
         throw Error(ExitCode::InvalidArgs, "select a Linux .run, .deb or portable output");
@@ -168,11 +251,17 @@ json build_release(const ReleaseRequest& request, EventSink& ev)
         // --- Engine: the copies shipped in this release (signed if a certificate is available) -----
         ev.step("engine", StepStatus::Start, "Preparing the engine");
         for (const auto& name : engine_files) {
-            fs::copy_file(req.engine_dir / name, work / L"engine" / name, fs::copy_options::overwrite_existing);
-            sign_exe(req.sign_command, work / L"engine" / name, ev);
+            fs::copy_file(security_source(name), work / L"engine" / name, fs::copy_options::overwrite_existing);
+            if (fs::path(name).extension() == ".exe") sign_exe(req.sign_command, work / L"engine" / name, ev);
         }
         const fs::path engine_zip = req.out_dir / widen("cyinstall-" + req.platform + ".zip");
-        create_archive(engine_zip, directory_entries(work / L"engine"), {engine_files.begin(), engine_files.end()});
+        validate_security_resources(m.signing, work / "engine");
+        if (m.signing.mode == "root") {
+            const auto policy = read_json_file(work / "engine/cyinstaller-trust.json");
+            (void)verify_root_policy(policy, m.app.id, m.signing.root_key);
+            write_json_atomic(req.out_dir / "cyinstaller-trust.json", policy);
+        }
+        create_archive(engine_zip, directory_entries(work / L"engine"), {exe_name("cyinstall"), exe_name("cyinstall-ui"), exe_name("cosign")});
         ev.step("engine", StepStatus::Done);
 
         // --- Payload ----------------------------------------------------------------------------
@@ -225,8 +314,8 @@ json build_release(const ReleaseRequest& request, EventSink& ev)
         in.history        = req.history;
         in.key_rotations  = key_rotations;
         write_json_atomic(req.out_dir / L"update.json", build_update_json(in));
-        const auto bytes = read_file_bytes(req.out_dir / L"update.json");
-        write_text_atomic(req.out_dir / L"update.json.sig", sign_data(bytes, req.secret_key) + "\n");
+        if (req.defer_signing) write_json_atomic(req.out_dir / "CYINSTALLER-SIGNING-PENDING.json", {{"mode", m.signing.mode}, {"app_id", m.app.id}});
+        else sign_release_metadata(req.out_dir / "update.json", m, req.signing_session, work / "engine");
         ev.step("update_json", StepStatus::Done);
     } catch (...) {
         remove_tree(work, errors);
@@ -251,7 +340,7 @@ json build_release(const ReleaseRequest& request, EventSink& ev)
             {"out_dir", path_to_utf8(req.out_dir)},
             {"files", files},
             {"signed_executables", !req.sign_command.empty()},
-            {"key_rotations", key_rotations.size()}};
+            {"key_rotations", key_rotations.size()}, {"signing_mode", m.signing.mode}, {"signing_pending", req.defer_signing}};
 }
 
 } // namespace cyi

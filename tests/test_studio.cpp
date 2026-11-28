@@ -100,3 +100,37 @@ TEST_CASE("Studio imports only public APT keys before copying them into a projec
     const auto imported = p.import_apt_key(public_key);
     CHECK(fs::is_regular_file(p.manifest_file.parent_path() / path_from_utf8(imported)));
 }
+
+TEST_CASE("Studio saves public signing configuration without passwords, key references or private paths") {
+    Workspace w; auto p=w.project(); identity(p);
+    p.signing_provider="github_actions";p.signing_workflow="sign-release.yml";p.signing_ref="main";
+    p.signing_session.cosign_key="awskms://session-only-provider-reference";
+    p.signing_session.cosign_password="session-only-password";
+    p.signing_session.cosign_exe=w.dir/"session-only-tool";
+    p.signing_session.secret_key="session-only-seed";
+    p.root_policy=w.dir/"public-root.json";p.save();
+    const auto saved=read_json_file(p.project_file).dump();
+    CHECK(saved.find("session-only")==std::string::npos);
+    const auto restored=Project::open(p.project_file);
+    CHECK(restored.signing_provider=="github_actions");CHECK(restored.signing_session.cosign_key.empty());
+    CHECK_FALSE(restored.signing_session.cosign_password.has_value());CHECK(restored.root_policy==p.root_policy);
+    p.manifest["app"]["description"]=std::string("-----BEGIN ")+"ENCRYPTED PRIVATE KEY-----\nfixture";
+    CHECK_THROWS(p.save());
+}
+
+TEST_CASE("Studio saves public signing configuration without passwords, key references or private paths") {
+    Workspace w; auto p=w.project(); identity(p);
+    p.signing_provider="github_actions";p.signing_workflow="sign-release.yml";p.signing_ref="main";
+    p.signing_session.cosign_key="awskms://session-only-provider-reference";
+    p.signing_session.cosign_password="session-only-password";
+    p.signing_session.cosign_exe=w.dir/"session-only-tool";
+    p.signing_session.secret_key="session-only-seed";
+    p.root_policy=w.dir/"public-root.json";p.save();
+    const auto saved=read_json_file(p.project_file).dump();
+    CHECK(saved.find("session-only")==std::string::npos);
+    const auto restored=Project::open(p.project_file);
+    CHECK(restored.signing_provider=="github_actions");CHECK(restored.signing_session.cosign_key.empty());
+    CHECK_FALSE(restored.signing_session.cosign_password.has_value());CHECK(restored.root_policy==p.root_policy);
+    p.manifest["app"]["description"]=std::string("-----BEGIN ")+"ENCRYPTED PRIVATE KEY-----\nfixture";
+    CHECK_THROWS(p.save());
+}

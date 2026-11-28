@@ -127,7 +127,12 @@ struct ProcessesConfig {
 };
 
 struct SigningConfig {
+    std::string mode = "ed25519";          // ed25519 | root | sigstore | cosign | github
     std::string publisher_key;            // "ed25519:<base64>"
+    std::string root_key;                 // separate Ed25519 authority (root mode)
+    std::string cosign_public_key;        // PEM SubjectPublicKeyInfo, never a KMS credential
+    std::string certificate_identity;     // exact Fulcio identity (no regular expression)
+    std::string certificate_oidc_issuer;  // exact HTTPS OIDC issuer
     std::string authenticode_publisher;   // reserved, see docs/09-security.md §4
 };
 

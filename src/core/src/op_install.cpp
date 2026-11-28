@@ -1,3 +1,4 @@
+#include "cyi/security.hpp"
 #include "cyi/operations.hpp"
 
 #include "cyi/archive.hpp"
@@ -317,6 +318,7 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
         r.engine_protocol             = kProtocol;
         r.manifest_sha256             = sha256_file(req.manifest_file);
         r.publisher_key               = m.signing.publisher_key;
+    r.signing = m.signing;
         detail::write_app_install_json(r, tx);
 
         hc = detail::hook_context(r, "install", ctx);

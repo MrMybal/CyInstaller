@@ -5,10 +5,12 @@ description: Establish one update provider, package the application and connect 
 section: Developers
 parent: quickstart
 order: 105
-revision: 6
+revision: 7
 previous: quickstart
 next: updater-migration
 ---
+
+The walkthrough below uses Ed25519. You can choose [Sigstore/cosign, a root authority, KMS or GitHub-only mode](doc:security#trust-modes) before the first distribution; installed and portable update calls stay the same. [Actions signing](doc:publishing#signing-actions) is optional and explicitly initiated.
 
 ## Target architecture {#architecture}
 

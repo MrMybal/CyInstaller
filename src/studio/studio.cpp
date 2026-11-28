@@ -1,4 +1,5 @@
 #include "studio.hpp"
+#include <ctime>
 #include "dialogs.hpp"
 #include "cyui_include.hpp"
 
@@ -24,8 +25,8 @@ int resize_text(ImGuiInputTextCallbackData* data) {
     }
     return 0;
 }
-bool input(const char* label, std::string& value, bool multi = false, float height = 120) {
-    const auto flags = ImGuiInputTextFlags_CallbackResize;
+bool input(const char* label, std::string& value, bool multi = false, float height = 120, ImGuiInputTextFlags extra = 0) {
+    const auto flags = ImGuiInputTextFlags_CallbackResize | extra;
     const bool visible = label[0] != '#';
     if(visible) { ImGui::TextUnformatted(label); ImGui::PushID(label); }
     const char* id = visible ? "##value" : label;
@@ -67,9 +68,11 @@ Studio::Studio(ui::Host& host, std::string lang, fs::path engine, fs::path captu
 const char* Studio::tr(const char* en, const char* fr) const { return lang_ == "fr" ? fr : en; }
 void Studio::error(const std::exception& e) { status_ = localize_message(e.what(), lang_); }
 void Studio::attempt(const std::function<void()>& action) { try { action(); } catch(const std::exception& e) { error(e); } }
-void Studio::open(const fs::path& file) {
-    project_ = Project::open(file); dirty_ = raw_dirty_ = false; secret_.clear(); issues_.clear(); path_buffers_.clear();
-    status_ = tr("Project opened. Choose its private key again before generation.", "Projet ouvert. Sélectionnez à nouveau sa clé privée avant génération.");
+void Studio::open(const fs::path& file, const std::function<void(Project&)>& configure, const fs::path& secret) {
+    project_ = Project::open(file);
+    if (configure) configure(*project_);
+    dirty_ = raw_dirty_ = false; secret_ = secret; root_secret_.clear(); root_keys_initialized_ = false; issues_.clear(); path_buffers_.clear();
+    status_ = tr("Project opened. Review its update trust settings before generation.", "Projet ouvert. Vérifiez sa politique de confiance avant génération.");
 }
 bool Studio::save() {
     if (!project_ || raw_dirty_) return false;
@@ -92,7 +95,7 @@ void Studio::generate() {
         const auto req = project_->release_request(engine_, secret_);
         runner_.start([req](OperationContext& ctx) { return build_release(req, ctx.events); }, lang_);
         result_seen_ = false;
-        status_ = tr("Generating the signed release…", "Génération de la release signée…");
+        status_ = tr("Generating the release…", "Génération de la release…");
     });
 }
 void Studio::request(Action action) {
@@ -105,7 +108,7 @@ void Studio::do_action(Action action) {
     if (action == Action::Close) { done_ = true; return; }
     if (action == Action::New) {
         if (const auto folder = ui::pick_folder(project_ ? project_->root() : fs::current_path())) {
-            project_ = Project::create(*folder); secret_.clear(); dirty_ = true; raw_dirty_ = false; issues_.clear(); path_buffers_.clear(); page_ = 1;
+            project_ = Project::create(*folder); secret_.clear(); root_secret_.clear(); root_keys_initialized_ = false; dirty_ = true; raw_dirty_ = false; issues_.clear(); path_buffers_.clear(); page_ = 1;
             status_ = tr("New project. Set its identity and distribution repository.", "Nouveau projet. Renseignez son identité et son dépôt de distribution.");
         }
     } else if (action == Action::Open) {
@@ -404,17 +407,153 @@ void Studio::draw_shortcuts() {
         "Les associations, protocoles URL, PATH, registre et hooks se configurent dans le manifeste avancé. Les entrées importées sont conservées."));
 }
 void Studio::draw_signing() {
-    field("/signing/publisher_key","Publisher public key","Clé publique de l’éditeur");
-    path_field("secret","Private key file — this session only","Fichier de clé privée — cette session uniquement",secret_,false,false);
-    if(ImGui::Button(tr("Use this key’s public key","Utiliser la clé publique correspondante"))){
-        attempt([&] {
-        project_->manifest["signing"]["publisher_key"]=public_key_of(read_secret(secret_));dirty_=true;
-        status_=tr("Public key set. Preserve the existing trust chain for already distributed applications.","Clé publique définie. Préservez la chaîne de confiance des applications déjà distribuées.");
-        });
+    auto& project = *project_;
+    auto& signing = project.manifest["signing"];
+    const std::vector<std::string> modes = {"sigstore", "ed25519", "root", "cosign", "github"};
+    const char* labels_en[] = {"Sigstore / cosign — identity, no persistent signing key", "Ed25519 — existing key pair", "Root authority + authorized Ed25519 release keys", "Cosign public key — local encrypted key or KMS", "GitHub only — no publisher signature"};
+    const char* labels_fr[] = {"Sigstore / cosign — identité, sans clé de signature persistante", "Ed25519 — paire de clés actuelle", "Autorité racine + clés de release Ed25519 autorisées", "Clé publique cosign — clé chiffrée locale ou KMS", "GitHub seul — sans signature éditeur"};
+    auto mode = signing.value("mode", "ed25519");
+    int selected = static_cast<int>(std::find(modes.begin(), modes.end(), mode) - modes.begin());
+    if (selected >= static_cast<int>(modes.size())) selected = 1;
+    ImGui::TextUnformatted(tr("Update verification policy", "Politique de vérification des mises à jour"));
+    if (ImGui::Combo("##trust-mode", &selected, lang_ == "fr" ? labels_fr : labels_en, 5)) {
+        const auto previous_key = signing.value("publisher_key", "");
+        const auto previous_root = signing.value("root_key", "");
+        mode = modes[selected]; signing = {{"mode", mode}};
+        if (mode == "ed25519" || mode == "root") signing["publisher_key"] = previous_key;
+        if (mode == "root") signing["root_key"] = previous_root;
+        if (mode == "github") project.signing_provider = "local";
+        root_keys_initialized_ = false; dirty_ = true;
     }
-    if(ImGui::Button(tr("Create a new signing key pair…","Créer une nouvelle paire de clés…"))) key_dialog_=true;
-    ImGui::TextWrapped("%s",tr("Private key contents and locations are never saved in studio.json. Choose a private folder outside the project and payload. Back up the key. Changing a published key requires the engine’s key-rotation procedure.",
-        "Le contenu et l’emplacement des clés privées ne sont jamais enregistrés dans studio.json. Choisissez un dossier privé hors du projet et du payload. Sauvegardez la clé. Changer une clé publiée exige la procédure de rotation du moteur."));
+    ImGui::TextWrapped("%s", tr("An installed application pins this choice. A release cannot silently change its authority, identity or switch to unsigned updates. Windows, Linux and portable editions of one application should share the same public policy.",
+        "Une application installée conserve ce choix. Une release ne peut pas changer silencieusement son autorité, son identité ou passer sans signature. Les éditions Windows, Linux et portables d’une même application utilisent la même politique publique."));
+    if (mode != "github") {
+        const char* provider_en[] = {"Sign on this computer", "Prepare locally; sign with GitHub Actions"};
+        const char* provider_fr[] = {"Signer sur cet ordinateur", "Préparer localement ; signer avec GitHub Actions"};
+        int provider = project.signing_provider == "github_actions" ? 1 : 0;
+        if (ImGui::Combo(tr("Signing execution", "Exécution de la signature"), &provider, lang_ == "fr" ? provider_fr : provider_en, 2)) {
+            project.signing_provider = provider ? "github_actions" : "local"; dirty_ = true;
+        }
+        if (provider) ImGui::TextWrapped("%s", tr("Generation prepares a draft on this computer. Starting the signing workflow is a separate explicit action and consumes GitHub Actions minutes. Existing Ed25519 keys belong in CYINSTALLER_SIGNING_KEY; Sigstore uses GitHub OIDC; KMS credentials remain in the workflow environment.",
+            "La génération prépare un brouillon sur cet ordinateur. Le lancement du workflow de signature est une action explicite séparée et consomme des minutes GitHub Actions. Les clés Ed25519 existantes vont dans CYINSTALLER_SIGNING_KEY ; Sigstore utilise OIDC GitHub ; les accès KMS restent dans l’environnement du workflow."));
+        if (provider) {
+            if (input(tr("Signing workflow filename", "Nom du fichier de workflow de signature"), project.signing_workflow)) dirty_ = true;
+            if (input(tr("Workflow ref", "Référence du workflow"), project.signing_ref)) dirty_ = true;
+            path_field("github-cli", "GitHub CLI executable (optional, otherwise PATH)", "Exécutable GitHub CLI (facultatif, sinon PATH)", project.github_cli, false, false);
+            ImGui::Checkbox(tr("Publish after the returned signature is verified", "Publier après vérification de la signature reçue"), &project.publish_after_signing);
+            if (ImGui::Button(tr("Export the manual signing workflow template", "Exporter le modèle de workflow de signature manuelle"))) attempt([&] {
+                if ((!project.signing_workflow.ends_with(".yml") && !project.signing_workflow.ends_with(".yaml")) ||
+                    project.signing_workflow.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-") != std::string::npos)
+                    throw std::runtime_error(tr("Use a workflow filename, not a path.", "Utilisez un nom de fichier de workflow, pas un chemin."));
+                const auto source = engine_ / "templates/sign-release.yml";
+                const auto destination = project.root() / ".github/workflows" / path_from_utf8(project.signing_workflow);
+                if (fs::exists(destination)) throw std::runtime_error(tr("A workflow already exists; review it without overwriting it.", "Un workflow existe déjà ; examinez-le sans l’écraser."));
+                fs::create_directories(destination.parent_path()); fs::copy_file(source, destination);
+                status_ = tr("Workflow template exported. Configure its pinned engine URL/checksum and secrets before use.", "Modèle exporté. Configurez son URL/empreinte moteur épinglées et ses secrets avant utilisation.");
+            });
+        }
+    }
+    if (mode == "ed25519" || mode == "root") {
+        field("/signing/publisher_key", "Release public key", "Clé publique de release");
+        if (project.signing_provider == "local") {
+            path_field("secret", "Release private key — this session only", "Clé privée de release — cette session uniquement", secret_, false, false);
+            if (ImGui::Button(tr("Use this key’s public key", "Utiliser la clé publique correspondante"))) attempt([&] {
+                signing["publisher_key"] = public_key_of(read_secret(secret_)); dirty_ = true;
+            });
+        }
+        if (ImGui::Button(tr("Create a new release key pair…", "Créer une paire de clés de release…"))) key_dialog_ = true;
+        ImGui::TextWrapped("%s", tr("A new key is for a new application or an authorized rotation. Private files and their locations are not saved in studio.json.",
+            "Une nouvelle clé sert à une nouvelle application ou à une rotation autorisée. Les fichiers privés et leurs emplacements ne sont pas enregistrés dans studio.json."));
+    }
+    if (mode == "root") {
+        ImGui::Separator();
+        field("/signing/root_key", "Root authority public key", "Clé publique de l’autorité racine");
+        path_field("root-policy", "Public authorization document", "Document public d’autorisation", project.root_policy, false);
+        if (ImGui::CollapsingHeader(tr("Manage root authorizations and revocations", "Gérer les autorisations et révocations racine"))) {
+            ImGui::TextWrapped("%s", tr("Keep the root private key separate from daily release keys. Publish the signed authorization as cyinstaller-trust.json in the cyinstaller-trust prerelease, independently of application releases. Revocation takes effect when clients receive the newer policy; expiration bounds offline reuse.",
+                "Gardez la clé privée racine séparée des clés de release courantes. Publiez l’autorisation signée sous cyinstaller-trust.json dans la prérelease cyinstaller-trust, indépendamment des releases applicatives. La révocation prend effet lorsque les clients reçoivent la nouvelle politique ; l’expiration limite sa réutilisation hors ligne."));
+            path_field("root-secret", "Root private key — this session only", "Clé privée racine — cette session uniquement", root_secret_, false, false);
+            if (ImGui::Button(tr("Create a separate root key pair…", "Créer une paire de clés racine séparée…"))) attempt([&] {
+                if (const auto folder = ui::pick_folder({})) { root_secret_ = path_from_utf8(create_signing_key(project, *folder, true)); dirty_ = true; root_keys_initialized_ = false; }
+            });
+            if (!root_keys_initialized_) {
+                root_keys_text_ = signing.value("publisher_key", ""); root_version_ = 1;
+                if (!project.root_policy.empty() && fs::is_regular_file(project.root_policy)) {
+                    const auto doc = read_json_file(project.root_policy).at("signed"); root_keys_text_ = lines(doc.at("keys")); root_version_ = doc.at("version").get<uint64_t>() + 1;
+                }
+                root_keys_initialized_ = true;
+            }
+            ImGui::TextUnformatted(tr("Authorized public release keys, one per line", "Clés publiques de release autorisées, une par ligne"));
+            input("##root-authorized", root_keys_text_, true, 75);
+            if (ImGui::Button(tr("Add the current release public key", "Ajouter la clé publique de release courante"))) {
+                auto keys = split_lines(root_keys_text_); const auto key = signing.value("publisher_key", "");
+                if (!key.empty() && std::find(keys.begin(), keys.end(), key) == keys.end()) keys.push_back(key);
+                root_keys_text_ = lines(keys);
+            }
+            ImGui::InputScalar(tr("Root policy version", "Version de la politique racine"), ImGuiDataType_U64, &root_version_);
+            ImGui::InputInt(tr("Validity in days (1–365)", "Validité en jours (1–365)"), &root_days_);
+            ImGui::Checkbox(tr("Revoke all release keys", "Révoquer toutes les clés de release"), &root_revoke_all_);
+            if (ImGui::Button(tr("Sign the public authorization document", "Signer le document public d’autorisation"))) attempt([&] {
+                const auto secret = read_secret(root_secret_);
+                if (public_key_of(secret) != signing.value("root_key", "")) throw std::runtime_error(tr("Root private and public keys do not match.", "Les clés privée et publique racine ne correspondent pas."));
+                auto keys = root_revoke_all_ ? std::vector<std::string>{} : split_lines(root_keys_text_).get<std::vector<std::string>>();
+                if ((!root_revoke_all_ && keys.empty()) || root_days_ < 1 || root_days_ > 365) throw std::runtime_error(tr("Set authorized keys and a validity of 1–365 days.", "Renseignez les clés autorisées et une validité de 1 à 365 jours."));
+                if (project.root_policy.empty()) project.root_policy = project.manifest_file.parent_path() / "assets/cyinstaller-trust.json";
+                if (fs::is_regular_file(project.root_policy)) {
+                    const auto old = verify_root_policy(read_json_file(project.root_policy), project.manifest["app"].value("id", ""), signing.value("root_key", ""), 0, false);
+                    if (root_version_ <= old.at("version").get<uint64_t>()) throw std::runtime_error(tr("The root policy version must increase.", "La version de la politique racine doit augmenter."));
+                }
+                write_json_atomic(project.root_policy, create_root_policy(project.manifest["app"].value("id", ""), secret, keys, root_version_, static_cast<int64_t>(std::time(nullptr)) + int64_t(root_days_) * 86400));
+                dirty_ = true; status_ = tr("Public root document signed; publish it to the trust prerelease.", "Document racine public signé ; publiez-le dans la prérelease de confiance.");
+            });
+            if (ImGui::Button(tr("Publish this public root authorization on GitHub", "Publier cette autorisation racine publique sur GitHub"))) attempt([&] {
+                if (!save()) return;
+                const auto loaded = load_manifest_file(project.manifest_file);
+                if (!loaded.ok()) throw std::runtime_error(tr("Save a valid project first.", "Enregistrez d’abord un projet valide."));
+                const auto manifest = *loaded.manifest; const auto document = project.root_policy; const auto gh = project.github_cli;
+                runner_.start([manifest, document, gh](OperationContext& context) { context.cancel.throw_if_cancelled(); auto result = publish_root_authorization(document, manifest, gh); result["operation"] = "publish_root"; return result; }, lang_);
+                result_seen_ = false;
+            });
+        }
+    }
+    if (mode == "sigstore" || mode == "cosign") {
+        path_field("cosign-exe", "Cosign v3 executable (3.1.4+) — session only", "Exécutable cosign v3 (3.1.4+) — session uniquement", project.signing_session.cosign_exe, false, false);
+        if (mode == "sigstore") {
+            field("/signing/certificate_identity", "Expected certificate identity (exact)", "Identité de certificat attendue (exacte)");
+            field("/signing/certificate_oidc_issuer", "Expected OIDC issuer (HTTPS, exact)", "Émetteur OIDC attendu (HTTPS, exact)");
+            path_field("sigstore-root", "Public Sigstore trusted_root.json", "trusted_root.json public Sigstore", project.sigstore_root, false);
+            if (ImGui::Button(tr("Retrieve authenticated public Sigstore roots", "Récupérer les racines publiques Sigstore authentifiées"))) attempt([&] {
+                const auto tool = project.signing_session.cosign_exe.empty() ? engine_ / exe_name("cosign") : project.signing_session.cosign_exe;
+                if (project.sigstore_root.empty()) project.sigstore_root = project.manifest_file.parent_path() / "assets/sigstore-trusted-root.json";
+                fetch_sigstore_trusted_root(tool, project.sigstore_root); dirty_ = true;
+                status_ = tr("Public trust root retrieved through Sigstore TUF.", "Racine publique récupérée via TUF Sigstore.");
+            });
+            ImGui::TextWrapped("%s", tr("Sigstore creates an ephemeral signing key after identity login. No persistent publisher private key is needed. The bundle, identity and timestamps are public in transparency services; verification pins the exact identity and issuer, and checks the log and trust roots. Package cosign and the public trust root with each target engine.",
+                "Sigstore crée une clé de signature éphémère après connexion à votre identité. Aucune clé privée éditeur persistante n’est nécessaire. Le bundle, l’identité et les horodatages sont publics dans les services de transparence ; la vérification contrôle l’identité exacte, l’émetteur, le journal et les racines de confiance. Embarquez cosign et la racine publique avec chaque moteur cible."));
+            if (project.signing_provider == "local") ImGui::Checkbox(tr("Allow identity login and public Sigstore logging", "Autoriser la connexion et le journal public Sigstore"), &project.signing_session.allow_identity_login);
+        } else {
+            ImGui::TextUnformatted(tr("Pinned public key (PEM)", "Clé publique épinglée (PEM)"));
+            auto public_key = signing.value("cosign_public_key", "");
+            if (input("##cosign-public", public_key, true, 90)) { signing["cosign_public_key"] = public_key; dirty_ = true; }
+            if (project.signing_provider == "local") {
+                ImGui::TextUnformatted(tr("Encrypted key path or KMS URI — this session only", "Chemin de clé chiffrée ou URI KMS — cette session uniquement"));
+                input("##cosign-reference", project.signing_session.cosign_key);
+                bool password_override = project.signing_session.cosign_password.has_value();
+                if (ImGui::Checkbox(tr("Enter an encrypted-key password for this session", "Saisir le mot de passe de clé chiffrée pour cette session"), &password_override)) {
+                    if (password_override) project.signing_session.cosign_password = ""; else project.signing_session.cosign_password.reset();
+                }
+                if (project.signing_session.cosign_password) input(tr("Key password — never saved", "Mot de passe de clé — jamais enregistré"), *project.signing_session.cosign_password, false, 0, ImGuiInputTextFlags_Password);
+                if (ImGui::Button(tr("Read public key through cosign", "Lire la clé publique via cosign"))) attempt([&] {
+                    const auto tool = project.signing_session.cosign_exe.empty() ? engine_ / exe_name("cosign") : project.signing_session.cosign_exe;
+                    signing["cosign_public_key"] = cosign_public_key(tool, project.signing_session.cosign_key, project.signing_session.cosign_password); dirty_ = true;
+                });
+            }
+            ImGui::TextWrapped("%s", tr("Cosign supports provider-specific references such as awskms://, gcpkms://, azurekms://, hashivault://, openbao:// and ovhcloud://. Configure provider credentials in the authoring environment. End users verify with the embedded public key and need no KMS credentials or KMS access. This mode verifies that public key directly; it does not require a transparency log.",
+                "Cosign prend en charge les références propres aux fournisseurs : awskms://, gcpkms://, azurekms://, hashivault://, openbao:// et ovhcloud://. Configurez les accès du fournisseur dans l’environnement de publication. Les utilisateurs vérifient avec la clé publique embarquée, sans identifiant ni accès au KMS. Ce mode vérifie directement cette clé publique ; il ne nécessite pas de journal de transparence."));
+        }
+    }
+    if (mode == "github") ImGui::TextWrapped("%s", tr("No publisher signing key or cosign is required. Updates trust the configured GitHub repository over HTTPS and verify downloaded files against its checksums. Someone controlling the repository can replace both files and checksums. Existing signed installations cannot be switched to this mode by an update.",
+        "Aucune clé de signature éditeur ni cosign n’est nécessaire. Les mises à jour font confiance au dépôt GitHub configuré en HTTPS et comparent les fichiers aux empreintes qu’il fournit. Une personne contrôlant le dépôt peut remplacer à la fois les fichiers et leurs empreintes. Une mise à jour ne peut pas basculer une installation signée existante vers ce mode."));
     ImGui::Separator();
     field("/update/default_channel","Default update channel","Canal de mise à jour par défaut");
     auto& m=project_->manifest;const json::json_pointer ptr("/update/channels");
@@ -451,6 +590,15 @@ void Studio::draw_generate() {
     if(ImGui::Button(tr("Validate generation","Valider la génération")))validate(true);
     ImGui::SameLine();
     if(ImGui::Button(tr("Generate release","Générer la release")))generate();
+    if (project_->signing_provider == "github_actions") {
+        if (ImGui::Button(tr("Send draft and start GitHub Actions signing", "Envoyer le brouillon et lancer la signature GitHub Actions"))) attempt([&] {
+            if (!save()) return;
+            const auto request = project_->github_signing_request(engine_);
+            runner_.start([request](OperationContext& context) { return sign_release_on_github(request, context); }, lang_);
+            result_seen_ = false;
+            status_ = tr("Explicit GitHub signing requested; the workflow consumes Actions minutes.", "Signature GitHub explicitement demandée ; le workflow consomme des minutes Actions.");
+        });
+    }
     if(ImGui::Button(tr("Open output folder","Ouvrir le dossier de sortie")))ui::open_path(path_to_utf8(project_->output_dir));
     ImGui::EndDisabled();
     if(runner_.started()){
@@ -512,7 +660,11 @@ void Studio::draw() {
 void Studio::frame() {
     if(host_.close_requested()){host_.clear_close_request();request(Action::Close);}
     if(runner_.finished()&&!result_seen_){result_seen_=true;const auto result=runner_.result();
-        status_=result.value("code",1)==0?tr("Installer and signed release generated successfully.","Installeur et release signée générés avec succès."):result.value("message",tr("Generation failed.","Échec de la génération."));}
+        if (result.value("code", 1) != 0) status_ = result.value("message", tr("Operation failed.", "Échec de l’opération."));
+        else if (result.value("operation", "") == "publish_root") status_ = tr("Public root authorization published.", "Autorisation racine publique publiée.");
+        else if (result.contains("draft")) status_ = result.value("draft", true) ? tr("Signed release verified; draft retained on GitHub.", "Release signée vérifiée ; brouillon conservé sur GitHub.") : tr("Signed release verified and published.", "Release signée vérifiée et publiée.");
+        else if (result.value("signing_pending", false)) status_ = tr("Local draft prepared; complete the signing step before publication.", "Brouillon local préparé ; terminez la signature avant publication.");
+        else status_ = tr("Installer and release generated successfully.", "Installeur et release générés avec succès.");}
     try{draw();}catch(const std::exception& e){error(e);}
     if(!capture_.empty()){
         ++frames_;

@@ -13,6 +13,8 @@ parser=argparse.ArgumentParser()
 for name in ('studio','engine','sample','work'):
     parser.add_argument('--'+name,required=True,type=Path)
 parser.add_argument('--updater-ui',action='store_true')
+parser.add_argument('--verification-mode',choices=('ed25519','github','root','cosign'),default='ed25519')
+parser.add_argument('--cosign',type=Path)
 args=parser.parse_args()
 args.work.mkdir(parents=True,exist_ok=True)
 work=Path(tempfile.mkdtemp(prefix='portable-',dir=args.work)).resolve()
@@ -47,9 +49,32 @@ run(args.engine,'keygen','--out',work/'private')
 engine_info=[json.loads(line) for line in run(args.engine,'--json','info').decode('utf-8').splitlines()]
 arch=next(event['arch'] for event in engine_info if event.get('type')=='result')
 key=work/'private'/'publisher.key'
+mode=args.verification_mode
+signing={'publisher_key':(key.parent/'publisher.pub').read_text().strip()}
+extra=[]
+root_policy=manifest_dir/'cyinstaller-trust.json'
+def authorize(version,keys):
+    parts=['trust','authorize','--app','example.portableacceptance','--key',work/'root-private'/'root.key','--version',version,'--out',root_policy]
+    for public in keys:parts+=['--allow-key',public]
+    if not keys:parts+=['--revoke-all']
+    run(args.engine,*parts)
+    remote=work/'releases'/'example'/'PortableDemo'/'cyinstaller-trust'
+    remote.mkdir(parents=True,exist_ok=True);shutil.copy2(root_policy,remote/root_policy.name)
+if mode=='github':signing={'mode':'github'}
+elif mode=='root':
+    run(args.engine,'keygen','--role','root','--out',work/'root-private')
+    signing.update(mode='root',root_key=(work/'root-private'/'root.pub').read_text().strip())
+    authorize(1,[signing['publisher_key']]);extra=['--root-policy',root_policy]
+elif mode=='cosign':
+    assert args.cosign and args.cosign.is_file()
+    environment['COSIGN_PASSWORD']='disposable-fixture-password'
+    private=work/'cosign-private';private.mkdir()
+    run(args.cosign,'generate-key-pair','--output-key-prefix',private/'publisher')
+    signing={'mode':'cosign','cosign_public_key':(private/'publisher.pub').read_text()}
+    extra=['--cosign',args.cosign,'--cosign-key',private/'publisher.key']
 manifest={'schema_version':1,'app':{'id':'example.portableacceptance','name':'Portable Demo','publisher':'Example'},
     'source':{'github':'example/PortableDemo'},'platforms':{'windows' if win else 'linux':{'archs':[arch],'main_executable':exe}},
-    'signing':{'publisher_key':(key.parent/'publisher.pub').read_text().strip()},
+    'signing':signing,
     'portable':{'windows':win,'linux':not win,'preserve':['profiles']},
     'update':{'confirm_startup':True},
     'integration':{'shortcuts':[{'location':'desktop','name':'{app.name}','target':'{install_dir}/'+exe}]}}
@@ -62,7 +87,7 @@ def release(version):
     settings['version']=version;write(project_file,settings)
     (project/'CHANGELOG.md').write_text('## ['+version+']\n\n- Portable release.\n\n## [1.0.0]\n\n- Initial release.\n' if version!='1.0.0' else '## [1.0.0]\n\n- Initial release.\n',encoding='utf-8')
     for directory in (normal,portable_input):(directory/'version.txt').write_text(version,encoding='utf-8')
-    run(args.studio,'--project',project_file,'--build','--key',key,'--lang','en')
+    run(args.studio,'--project',project_file,'--build','--key',key,'--lang','en',*extra,timeout=240)
     out=project/'out'/('v'+version+'-'+settings['platform'])
     archive=next(out.glob('*-portable.zip'))
     with zipfile.ZipFile(archive) as z:
@@ -72,6 +97,8 @@ def release(version):
         receipt=json.loads(z.read('_cyinstall/state/receipt.json'))
         assert receipt['portable'] is True and receipt['install_dir']=='.'
         assert not receipt['integrations']
+        if mode!='ed25519':assert receipt['signing']==signing
+        if mode=='cosign':assert '_cyinstall/'+('cosign.exe' if win else 'cosign') in names
     update=json.loads((out/'update.json').read_text(encoding='utf-8'))
     assert {'portable','portable_payload','payload','engine'}<=update['assets'][settings['platform']].keys()
     shutil.copytree(out,work/'releases'/'example'/'PortableDemo'/('v'+version))
@@ -100,6 +127,11 @@ run(engine_a,'--scope','machine','check',expected=2)
 run(engine_a,'config','set','auto_check','false')
 assert (copy_a/'_cyinstall'/'state'/'settings.json').is_file()
 settings['previous_update']=str(out1/'update.json')
+if mode=='root':
+    run(args.engine,'keygen','--out',work/'replacement-private')
+    key=work/'replacement-private'/'publisher.key'
+    signing['publisher_key']=(key.parent/'publisher.pub').read_text().strip()
+    authorize(2,[signing['publisher_key']]);write(manifest_dir/'cyinstaller.json',manifest)
 (portable_input/'UserData'/'data'/'defaults.txt').write_text('new publisher defaults',encoding='utf-8')
 out2,archive2=release('1.1.0')
 remote_payload=next((work/'releases'/'example'/'PortableDemo'/'v1.1.0').glob('*-portable-payload.zip'))
@@ -143,6 +175,16 @@ if args.updater_ui:
     assert (copy_b/'version.txt').read_text()=='1.1.0'
     assert (copy_b/'UserData'/'config'/'settings.ini').read_text()=='portable-B'
 normal_engine=installed/'_cyinstall'/('cyinstall.exe' if win else 'cyinstall')
+run(normal_engine,'update','--app','example.portableacceptance','--download-only',expected=102)
+run(normal_engine,'update','--app','example.portableacceptance','--apply')
+run(normal_engine,'repair','--app','example.portableacceptance')
+if mode=='root':
+    authorize(3,[])
+    run(engine_a,'check',expected=4)
+    assert any(p.name=='3.json' for p in (copy_a/'_cyinstall'/'state').rglob('*.json')),'Revocation was not retained after rejecting the release'
+    # Even a server serving an older, correctly signed authorization cannot undo an observed revocation.
+    shutil.copy2(out2/'cyinstaller-trust.json',work/'releases'/'example'/'PortableDemo'/'cyinstaller-trust'/'cyinstaller-trust.json')
+    run(engine_a,'check',expected=4)
 run(normal_engine,'--yes','uninstall','--app','example.portableacceptance')
 write(args.work/'latest-portable.json',{'work':str(work),'project':str(project_file),'portable_a':str(copy_a),'portable_b':str(copy_b),'archive':str(archive2)})
 print('Portable acceptance passed: standalone archive, separate payload, two copies plus installed app, moved folder, integrity refusal, download/apply, local settings, preserved data, startup/confirm and rollback after a second move.')

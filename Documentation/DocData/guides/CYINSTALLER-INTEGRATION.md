@@ -11,6 +11,8 @@ Developer guide for CyInstaller 0.1.0. Apply to one application at a time, from 
 
 ## Implement CyInstaller in an application
 
+The walkthrough below uses Ed25519. You can choose [Sigstore/cosign, a root authority, KMS or GitHub-only mode](../../Documentation.html#/en/security/trust-modes) before the first distribution; installed and portable update calls stay the same. [Actions signing](../../Documentation.html#/en/publishing/signing-actions) is optional and explicitly initiated.
+
 <a id="app-adoption--architecture"></a>
 
 ### Target architecture

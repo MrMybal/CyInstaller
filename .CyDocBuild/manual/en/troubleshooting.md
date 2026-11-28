@@ -5,7 +5,7 @@ description: Resolve common installation, update, signature and prerequisite err
 section: Manual
 parent: overview
 order: 50
-revision: 3
+revision: 4
 previous: updates
 next:
 ---
@@ -67,3 +67,7 @@ Copy important application data before experimenting with a broken installation.
 For a startup rollback suggestion, choose whether to keep the new version or restore the available previous one. An application with startup confirmation must call `confirm` after successful initialization; otherwise repeated unconfirmed launches can trigger this suggestion even when the program appears usable.
 
 Share only the relevant diagnostic excerpt with the maintainer. Remove private paths, tokens or application data from logs before posting them publicly.
+
+## Trust or signing refusal {#trust-modes}
+
+Check the mode recorded in the receipt first. For Sigstore check the exact identity, issuer, bundle, patched cosign v3.1.4+ and bundled public roots; do not disable transparency checks. For root mode check the retained version, expiry and authorized keys: an old policy cannot undo a revocation. KMS credentials are publisher-only. A `CYINSTALLER-SIGNING-PENDING.json` draft must be finalized before publication. GitHub-only mode is an explicit initial choice, never a fix for an invalid signature. See [security](doc:security#trust-modes) and [remote signing](doc:publishing#signing-actions).

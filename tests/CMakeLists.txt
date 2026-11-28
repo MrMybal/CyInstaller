@@ -12,6 +12,7 @@ add_executable(cyinstall_tests
     test_portable.cpp
     test_packages.cpp
     test_debian.cpp
+    test_security.cpp
 )
 if(WIN32)   # Windows paths and prerequisites detected through the registry
     target_sources(cyinstall_tests PRIVATE test_fs_safety.cpp test_phase4.cpp)
@@ -24,6 +25,9 @@ target_compile_definitions(cyinstall_tests PRIVATE
 cyi_apply_compile_options(cyinstall_tests)
 
 add_test(NAME unit COMMAND cyinstall_tests)
+add_executable(cyi_fake_gh fake_gh.cpp)
+target_link_libraries(cyi_fake_gh PRIVATE cyinstall_core)
+cyi_apply_compile_options(cyi_fake_gh)
 
 # End-to-end test: installs and uninstalls a sample application in a sandbox.
 add_executable(cyi_sample_app sample_app/main.cpp)

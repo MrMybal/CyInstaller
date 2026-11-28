@@ -52,6 +52,7 @@ struct Receipt {
     int                      engine_protocol = 0;
     std::string              manifest_sha256;
     std::string              publisher_key;
+    SigningConfig            signing;
     nlohmann::json           options = nlohmann::json::object();
     std::vector<std::string> components;
     ResolvedPaths            paths;

@@ -108,7 +108,7 @@ def main():
     print("workflows")
     workflows = {p: yaml.safe_load(p.read_text(encoding="utf-8"))
                  for p in [*ROOT.glob(".github/workflows/*.yml"), *ROOT.glob("templates/.github/workflows/*.yml")]}
-    check(len(workflows) == 4, f"4 workflow files ({len(workflows)})")
+    check(len(workflows) == 5, f"5 workflow files ({len(workflows)})")
     for path, doc in workflows.items():
         name = path.relative_to(ROOT).as_posix()
         on = doc.get(True, doc.get("on"))  # YAML 1.1 reads "on" as true
@@ -124,7 +124,11 @@ def main():
     call = package[True]["workflow_call"]
     check({"artifact", "cyinstaller_version", "platform", "manifest", "changelog", "websetup", "sign_app_binaries", "draft",
            "changelog_history"} <= set(call["inputs"]), "package.yml declares the documented inputs")
-    check(call["secrets"]["CYINSTALLER_SIGNING_KEY"]["required"] is True, "package.yml requires CYINSTALLER_SIGNING_KEY")
+    check(call["secrets"]["CYINSTALLER_SIGNING_KEY"]["required"] is False, "Ed25519 secrets are optional for other signing modes")
+    signing = yaml.safe_load((ROOT / "templates/.github/workflows/sign-release.yml").read_text(encoding="utf-8"))
+    check(set(signing[True]) == {"workflow_dispatch"}, "remote signing requires an explicit manual dispatch")
+    check(signing["permissions"]["id-token"] == "write", "keyless signing can request an OIDC identity")
+    check("release edit" not in str(signing), "the signing workflow retains the draft for client verification")
     template = yaml.safe_load((ROOT / "templates/.github/workflows/release.yml").read_text(encoding="utf-8"))
     used = template["jobs"]["package"]
     check(used["uses"].endswith("/.github/workflows/package.yml@v1"), "the template calls package.yml@v1")
@@ -155,6 +159,14 @@ def main():
     check(bool(errors(tpl)), "the template's placeholder key is rejected until it is replaced")
     tpl["signing"]["publisher_key"] = KEY
     valid["templates/.cyinstaller/cyinstaller.json"] = tpl
+    policies = {
+        "github": {"mode": "github"},
+        "root": {"mode": "root", "publisher_key": KEY, "root_key": "ed25519:" + "B" * 43 + "="},
+        "sigstore": {"mode": "sigstore", "certificate_identity": "publisher@example.invalid", "certificate_oidc_issuer": "https://accounts.google.com"},
+        "cosign": {"mode": "cosign", "cosign_public_key": "-----BEGIN PUBLIC KEY-----\nfixture\n-----END PUBLIC KEY-----\n"},
+    }
+    for mode, policy in policies.items():
+        doc = copy.deepcopy(tpl); doc["signing"] = policy; valid["verification mode " + mode] = doc
     for extra in [*args.extra, *map(str, (ROOT / "build/tests").glob("*/**/cyinstaller.json"))]:
         doc = json.loads(Path(extra).read_text(encoding="utf-8-sig"))
         if doc.get("app", {}).get("id") in ("mrmybal.renamed",):

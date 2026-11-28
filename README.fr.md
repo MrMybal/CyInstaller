@@ -43,7 +43,7 @@ Les captures utilisent une application de démonstration. Les pages et options d
 ## Fonctionnalités
 
 - **Installation et maintenance** : installer, vérifier, réparer, modifier, désinstaller en mode standard/complet et contrôler les données conservées.
-- **Mises à jour signées** : métadonnées Ed25519, vérification SHA-256, canaux stable/beta, téléchargement anticipé, retour à la version précédente et confirmation facultative du démarrage.
+- **Choix de confiance** : identité Sigstore/cosign, Ed25519 existant, autorité racine séparée avec clés de release révocables, clés cosign chiffrées ou KMS, et mode GitHub explicite sans clé. Vérification SHA-256, canaux, préparation, rollback et confirmation restent disponibles.
 - **Préparation et récupération** : payload, manifeste et moteur correspondant mis en cache avant fermeture du logiciel, application des fichiers préparés hors ligne, reprise après interruption et réparation d’un reçu endommagé. Les prérequis externes peuvent encore nécessiter le réseau.
 - **Cycle de vie applicatif** : demandes normales d’enregistrement/fermeture, relance après échec ou mise à jour devenue inutile lorsqu’elle est demandée, et annulation par processus ou client C++ Windows.
 - **Applications portables autonomes** : archives distinctes Windows/Linux avec updater embarqué, état local et données préservées ; mise à jour depuis la copie portable, même après déplacement du dossier.
@@ -111,7 +111,9 @@ tools/build_linux_portable.sh build-portable-arm64 arm64
 
 ### Distribuer une application
 
-Ouvrez CyInstallerStudio, créez un projet ou importez `cyinstaller.json`, sélectionnez le dossier de votre application compilée et configurez la release. Le Studio enregistre ses réglages dans `.cyinstaller/studio.json`, conserve les clés privées hors du projet et génère les mêmes fichiers signés que la CLI. Son utilisation ne nécessite ni Node.js ni Python et ne publie rien sur GitHub. Générez chaque plateforme sur le système et l’architecture correspondants.
+Ouvrez CyInstallerStudio, créez un projet ou importez `cyinstaller.json`, sélectionnez le dossier de votre application compilée et configurez la release. Le Studio enregistre ses réglages dans `.cyinstaller/studio.json`, conserve les clés privées hors du projet et génère les mêmes fichiers signés que la CLI. Son utilisation ne nécessite ni Node.js ni Python. La signature facultative via GitHub Actions est une commande explicite séparée : elle envoie un brouillon et vérifie la preuve retournée avant toute publication demandée. Générez chaque plateforme sur le système et l’architecture correspondants.
+
+Choisissez le [mode de confiance](Documentation/Documentation.html#/fr/security/trust-modes) avant la première distribution. Sigstore/cosign nécessite un exécutable cosign v3.1.4+ (majeure 3) pour le système cible, embarqué avec les éléments publics nécessaires. Les utilisateurs ne reçoivent aucun secret ni accès KMS. La [signature Actions facultative](Documentation/Documentation.html#/fr/publishing/signing-actions) peut consommer des minutes ; le mode local et le mode GitHub sans clé n’en ont pas besoin.
 
 Adaptez les fichiers de [templates/](templates/README.md), générez les clés hors du dépôt et recopiez la clé publique dans le manifeste. Avec l’application compilée dans `dist/win-x64` et une section de changelog correspondante :
 

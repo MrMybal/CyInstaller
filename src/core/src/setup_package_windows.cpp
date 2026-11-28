@@ -1,3 +1,4 @@
+#include "cyi/security.hpp"
 #include "cyi/setup_package.hpp"
 
 #include "cyi/archive.hpp"
@@ -115,6 +116,9 @@ json pack_setup(const PackRequest& req)
     const auto loaded = load_manifest_file(req.manifest_file);
     if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest:\n" + loaded.error_summary());
     const Manifest& m = *loaded.manifest;
+    const auto security = req.security_dir.empty() ? req.cli_exe.parent_path() : req.security_dir;
+    validate_security_resources(m.signing, security);
+    if (m.signing.mode == "root") (void)verify_root_policy(read_json_file(security / "cyinstaller-trust.json"), m.app.id, m.signing.root_key);
     const auto      v = SemVer::parse(req.version);
     if (!v) throw Error(ExitCode::InvalidArgs, "invalid version \"" + req.version + "\"");
 
@@ -145,6 +149,10 @@ json pack_setup(const PackRequest& req)
         if (!req.online) u.add_file(L"CYI_PAYLOAD", req.payload_file);
         u.add_file(L"CYI_ENGINE_CLI", req.cli_exe);
         u.add_file(L"CYI_ENGINE_UI", req.ui_exe);
+        for (const auto& name : security_engine_files(m.signing)) {
+            const auto resource = widen("CYI_SECURITY_" + name);
+            u.add_file(resource.c_str(), (req.security_dir.empty() ? req.cli_exe.parent_path() : req.security_dir) / name);
+        }
         if (!m.app.license.empty()) {
             const fs::path lic = assets / path_from_utf8(m.app.license);
             if (!fs::is_regular_file(lic, ec)) throw Error(ExitCode::InvalidArgs, "license file not found: " + path_to_utf8(lic));
@@ -189,6 +197,12 @@ EmbeddedSetup extract_embedded_setup(const fs::path& dir)
     write_resource(L"CYI_MANIFEST", s.manifest);
     write_resource(L"CYI_ENGINE_CLI", s.engine_dir / L"cyinstall.exe");
     write_resource(L"CYI_ENGINE_UI", s.engine_dir / L"cyinstall-ui.exe");
+    const auto manifest = load_manifest_file(s.manifest);
+    if (!manifest.ok()) throw Error(ExitCode::InvalidManifest, "invalid embedded signing policy");
+    for (const auto& name : security_engine_files(manifest.manifest->signing)) {
+        const auto resource = widen("CYI_SECURITY_" + name);
+        write_resource(resource.c_str(), s.engine_dir / name);
+    }
     if (!info->value("online", false)) {
         s.payload = dir / widen(info->value("payload_file", "payload.zip"));
         write_resource(L"CYI_PAYLOAD", s.payload);

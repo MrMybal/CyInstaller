@@ -30,6 +30,7 @@ struct PackRequest {
     std::string channel = "stable";
     fs::path    ui_exe;          // cyinstall-ui.exe used as the setup program
     fs::path    cli_exe;         // cyinstall.exe
+    fs::path    security_dir;    // optional verifier resources (default: beside cli_exe)
     fs::path    assets_dir;      // where app.icon and app.license are (default: the manifest's folder)
     fs::path    out_file;
 };

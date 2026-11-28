@@ -4,7 +4,7 @@ title: Manifeste d’application
 description: Comprendre les sections de cyinstaller.json et la résolution des chemins et variables.
 section: Référence
 order: 200
-sourceRevision: 1
+sourceRevision: 2
 previous: quickstart
 next: manifest-fields
 ---
@@ -47,6 +47,6 @@ Ne codez pas en dur un chemin de machine de développement dans un manifeste dis
 
 `processes` décrit les processus à fermer avant de modifier les fichiers. `hooks` définit les commandes des étapes du cycle de vie prises en charge, avec délais et politiques d’échec. Les hooks exécutent du code avec les droits de l’opération : utilisez des exécutables maîtrisés et citez correctement les arguments.
 
-`legacy` décrit les anciens installeurs, migrations et restes connus. Essayez une migration avec une installation antérieure représentative ; un nom correspondant ne rend pas chaque dossier supprimable. `prerequisites` référence le catalogue embarqué ou des définitions locales. `update` définit la politique de mise à jour et `signing.publisher_key` établit la confiance.
+`legacy` décrit les anciens installeurs, migrations et restes connus. Essayez une migration avec une installation antérieure représentative ; un nom correspondant ne rend pas chaque dossier supprimable. `prerequisites` référence le catalogue embarqué ou des définitions locales. `update` définit la politique de mise à jour et `signing` définit le [mode et les éléments publics de confiance](doc:security#trust-modes).
 
 Poursuivez avec la [référence des champs](doc:manifest-fields), les [prérequis](doc:prerequisites) et le [modèle de sécurité](doc:security).

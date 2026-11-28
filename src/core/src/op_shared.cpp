@@ -1,3 +1,4 @@
+#include "cyi/security.hpp"
 #include "op_common.hpp"
 
 #include "cyi/error.hpp"
@@ -187,7 +188,12 @@ void copy_engine(const fs::path& engine_src_dir, const fs::path& manifest_file, 
     const fs::path backup = sibling(engine_dir,L".cy-backup");
 
     bool copied = false;
-    for (const fs::path& name : {fs::path(exe_name("cyinstall")), fs::path(exe_name("cyinstall-ui"))}) {
+    std::vector<fs::path> engine_names = {exe_name("cyinstall"), exe_name("cyinstall-ui")};
+    const auto policy_manifest = load_manifest_file(manifest_file);
+    if (!policy_manifest.ok()) throw Error(ExitCode::InvalidManifest, "the engine manifest is invalid");
+    for (const auto& name : security_engine_files(policy_manifest.manifest->signing)) engine_names.push_back(name);
+    validate_security_resources(policy_manifest.manifest->signing, engine_src_dir);
+    for (const fs::path& name : engine_names) {
         const fs::path src = engine_src_dir / name;
         if (!fs::exists(src, ec)) continue;
         const fs::path dst = engine_dir / name;
@@ -396,7 +402,7 @@ Opened open_installation(const std::string& app_id, std::optional<Scope> scope, 
     if (!m && !r->package_name.empty()) {
         Manifest native;
         native.app.id = r->app_id; native.app.name = r->name; native.github = r->github;
-        native.signing.publisher_key = r->publisher_key;
+        native.signing = installed_signing_policy(*r);
         m = std::move(native);
     }
     if (!m)

@@ -4,14 +4,14 @@ title: Signed update manifest
 description: Understand update.json, platform assets, release importance and protocol delegation.
 section: Reference
 order: 250
-revision: 1
+revision: 2
 previous: publishing
 next: update-fields
 ---
 
 ## Generate rather than edit {#generate}
 
-`update.json` describes a release and is accompanied by `update.json.sig`. Generate both with `release` or `release-manifest`. Editing the JSON after signing changes the signed bytes. The [field reference](doc:update-fields) lists the schema's complete structure.
+`update.json` describes a release and its public `signing` policy. `release` produces `update.json.sig` (Ed25519 signature or Sigstore/cosign bundle) according to the [chosen mode](doc:security#trust-modes); GitHub-only mode omits this proof. `release-manifest` generates JSON only and needs a separate signing step. Editing the JSON after signing changes the signed bytes. The [field reference](doc:update-fields) lists the schema's complete structure.
 
 | Field | Meaning |
 | --- | --- |

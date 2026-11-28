@@ -2,6 +2,7 @@
 
 #include <cyi/manifest.hpp>
 #include <cyi/release.hpp>
+#include <cyi/github_publish.hpp>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,13 @@ struct Project {
     std::string version = "1.0.0";
     std::string platform;
     bool websetup = false;
+    std::string signing_provider = "local"; // local | github_actions; never selects the verification policy
+    fs::path root_policy; // public root authorization, safe to save relative to the project
+    fs::path sigstore_root; // authenticated public trust material, not a private key
+    SigningSession signing_session; // credentials, key references and tool paths stay in memory
+    fs::path github_cli; // authoring tool, session only
+    std::string signing_workflow = "sign-release.yml", signing_ref = "main";
+    bool publish_after_signing = false;
 
     static Project create(const fs::path& root);
     static Project open(const fs::path& file);
@@ -36,12 +44,13 @@ struct Project {
     fs::path release_dir() const;
     std::vector<Issue> validate(const fs::path& engine_dir, const fs::path& secret_file, bool for_build) const;
     ReleaseRequest release_request(const fs::path& engine_dir, const fs::path& secret_file) const;
+    GitHubSigningRequest github_signing_request(const fs::path& engine_dir) const;
     std::string import_asset(const fs::path& source) const;
     std::string import_apt_key(const fs::path& source) const;
 };
 
 // Refuses existing files and any destination inside a project/payload/output tree.
-std::string create_signing_key(Project& project, const fs::path& folder);
+std::string create_signing_key(Project& project, const fs::path& folder, bool root_authority = false);
 std::string read_secret(const fs::path& file);
 
 } // namespace cyi::studio

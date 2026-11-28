@@ -1,5 +1,7 @@
 # 10 — Pipeline CI
 
+> Note technique du parcours Ed25519 initial. Pour les modes actuels (Sigstore/cosign, racine, KMS, GitHub sans clé) et la signature Actions facultative : [manuel français](../Documentation/Documentation.html#/fr/security/trust-modes) · [English manual](../Documentation/Documentation.html#/en/security/trust-modes).
+
 Le dépôt CyInstaller fournit un **workflow GitHub réutilisable** : chaque application construit ses fichiers
 (dans son langage), puis l’appelle. `cyinstall release` peut également produire les mêmes fichiers localement ;
 voir le [manuel de publication](../Documentation/Documentation.html#/fr/publishing).

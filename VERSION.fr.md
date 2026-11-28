@@ -47,3 +47,7 @@ Consultez les [mises à jour](Documentation/Documentation.html#/fr/updates), la 
 - Le Studio et les mises à jour portables autonomes ont été compilés et exercés sur Windows x64 et dans une VM Ubuntu 24.04 x64 existante. Le véritable éditeur portable CyMD a aussi été exercé par son menu Aide, avec un connecteur adapté au portable dans une copie applicative isolée. Cette compilation Ubuntu native ne valide pas la cible de release glibc 2.28 ni l’exécution Linux arm64.
 
 Les limites ci-dessus ne constituent pas une liste exhaustive des bugs. Consultez les [limites des plateformes](Documentation/Documentation.html#/fr/platforms) et le [dépannage](Documentation/Documentation.html#/fr/troubleshooting).
+
+## Modes de signature et de confiance
+
+Le moteur et le Studio proposent Sigstore/cosign, Ed25519, une autorité racine séparée, cosign avec clé chiffrée ou KMS, et le mode GitHub sans clé. Une signature locale ou un workflow Actions explicitement demandé peut être choisi ; la génération locale ne lance aucun workflow. La racine autorise/révoque les clés Ed25519 par un document public versionné et expirant. Les clients refusent les changements implicites de politique et conservent les révocations observées. Voir le [guide de sécurité](Documentation/Documentation.html#/fr/security/trust-modes) et les [prérequis Actions](Documentation/Documentation.html#/fr/publishing/signing-actions). L’authentification KMS réelle et l’identité OIDC propre à chaque éditeur nécessitent sa configuration.

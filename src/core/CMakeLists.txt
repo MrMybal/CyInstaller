@@ -61,6 +61,8 @@ else()
 endif()
 
 list(APPEND CYI_CORE_SYSTEM src/debian.cpp)
+list(APPEND CYI_CORE_SYSTEM src/security.cpp)
+list(APPEND CYI_CORE_SYSTEM src/github_publish.cpp)
 
 add_library(cyinstall_core STATIC
     ${CYI_CORE_PORTABLE}

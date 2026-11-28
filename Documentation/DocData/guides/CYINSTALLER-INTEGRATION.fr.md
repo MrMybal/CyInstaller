@@ -11,6 +11,8 @@ Guide développeur pour CyInstaller 0.1.0. Appliquer à une application à la fo
 
 ## Implémenter CyInstaller dans une application
 
+Le parcours ci-dessous utilise Ed25519. Vous pouvez choisir [Sigstore/cosign, une autorité racine, KMS ou GitHub sans clé](../../Documentation.html#/fr/security/trust-modes) avant la première distribution ; les appels d’update installés et portables restent les mêmes. La [signature via Actions](../../Documentation.html#/fr/publishing/signing-actions) est facultative et explicitement déclenchée.
+
 <a id="app-adoption--architecture"></a>
 
 ### Architecture cible

@@ -13,7 +13,9 @@ la version, le depot GitHub des releases et les notes de version.
 Generer ou choisir une cle de signature conservee hors du projet, des sources
 applicatives et des fichiers publies. Sauvegarder cette cle separement.
 Valider puis generer : le Studio produit localement les fichiers signes et
-les setups, sans publier sur GitHub. Chaque systeme genere ses propres binaires.
+les setups. Chaque systeme genere ses propres binaires. La signature facultative
+sur GitHub Actions se lance par une commande explicite separee ; elle envoie
+un brouillon et verifie la preuve retournee avant toute publication demandee.
 
 Pour une application compatible avec un fonctionnement portable, activer
 la release portable Windows et/ou Linux dans Paquet. Un dossier applicatif
@@ -48,7 +50,9 @@ built application folder, main executable, version, GitHub release repository
 and release notes. Generate or select a signing key outside the project,
 application inputs and published files. Back up that private key separately.
 Validate and generate the signed release files and setups locally. Studio
-does not publish to GitHub. Build Windows releases on Windows and Linux
+only starts GitHub Actions signing through its separate explicit command,
+which uploads a draft and verifies the returned proof before any requested
+publication. Build Windows releases on Windows and Linux
 releases on Linux using the matching application and engine architecture.
 
 For portable-ready applications, enable the Windows and/or Linux portable
@@ -88,3 +92,21 @@ local .deb without requiring a publisher APT repository. Optional repository
 configuration needs an HTTPS URL, suite, components and an OpenPGP public key
 (gpg validates it). Repository hosting/publication remain separate. Portable
 archives keep their independent update mode.
+
+Signing choices / Choix de signature
+-----------------------------------
+FR : Choisir Ed25519, racine separee, Sigstore/cosign, cosign avec cle chiffree
+ou KMS, ou GitHub sans cle. Choisir separement signature locale ou Actions.
+Actions peut consommer des minutes ; la generation locale ne lance aucun job.
+Les modes cosign necessitent cosign v3.1.4+ (majeure 3) pour la cible ; le
+verificateur et ses elements publics sont embarques pour l'update autonome.
+Le projet ne sauvegarde ni secret, ni mot de passe, ni reference KMS privee.
+Lire le manuel de securite avant de distribuer le premier installateur.
+
+EN: Choose Ed25519, separate root authority, Sigstore/cosign, cosign with an
+encrypted key or KMS, or GitHub-only mode without a signing key. Choose local
+or Actions signing separately. Actions can consume minutes; local generation
+starts no job. Cosign modes require matching cosign v3.1.4+ within major 3;
+the verifier and public trust resources are bundled for autonomous updates.
+Projects save no secret, password or private KMS reference. Read the security
+manual before distributing the first installer.

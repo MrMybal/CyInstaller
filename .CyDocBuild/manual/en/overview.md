@@ -4,7 +4,7 @@ title: CyInstaller
 description: Install, maintain and update applications with one shared engine.
 section: Manual
 order: 0
-revision: 3
+revision: 4
 previous:
 next: install
 ---
@@ -40,7 +40,7 @@ The implementation targets Windows x64 and Linux x64/arm64. Windows uses CyUI wi
 {"type": "flow", "title": "From application build to installed application", "nodes": [{"id": "build", "label": "Built application + manifest", "x": 0, "y": 0}, {"id": "release", "label": "Signed release + setup", "x": 360, "y": 0}, {"id": "install", "label": "Installed application", "x": 720, "y": 0}], "edges": [{"from": "build", "to": "release", "label": "Package"}, {"from": "release", "to": "install", "label": "Install"}], "description": "The publisher prepares a signed release; the setup installs the application and its own maintenance engine."}
 ```
 
-Every installed application has its own `_cyinstall/` engine copy. The application can call that copy from any language; it does not need to link the installation engine. Update manifests are signed with Ed25519 and downloaded assets are checked against their SHA-256 digests.
+Every installed application has its own `_cyinstall/` engine copy. The application can call that copy from any language; it does not need to link the installation engine. The [trust policy](doc:security#trust-modes) selects Sigstore/cosign, Ed25519, a root authority, KMS or GitHub-only mode. Downloaded assets remain SHA-256 checked.
 
 ## Terms used in this manual {#terms}
 

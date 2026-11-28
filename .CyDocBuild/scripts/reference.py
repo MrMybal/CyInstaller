@@ -34,7 +34,7 @@ def cli(engine):
     top = help_for([])
     names = [line.split()[0] for line in top.split('Subcommands:', 1)[1].splitlines() if line.strip()]
     topics = [(name, help_for([name])) for name in names]
-    for name in ('manifest', 'prereq', 'deb'):
+    for name in ('manifest', 'prereq', 'deb', 'trust'):
         help_text = dict(topics)[name]
         if 'Subcommands:' in help_text:
             for line in help_text.split('Subcommands:',1)[1].splitlines():

@@ -1,3 +1,4 @@
+#include "cyi/security.hpp"
 // check, update, rollback, skip, config and installation from a release (docs/08-updater.md).
 
 #include "cyi/operations.hpp"
@@ -69,36 +70,9 @@ DownloadOptions progress_options(std::string_view step, OperationContext& ctx, E
 // Verifies the signature and the content of a downloaded update.json. The trusted key is the one
 // of the receipt, or the key it leads to through the rotation chain of update.json (each link is
 // signed by the previous key, so the unverified chain cannot introduce a key by itself).
-UpdateManifest verify_update_file(const fs::path& json_file, const fs::path& sig_file, const std::string& public_key,
-                                  const std::string& app_id)
+UpdateManifest verify_update_file(const fs::path& json_file, const fs::path&, const Receipt& receipt)
 {
-    if (public_key.empty()) throw Error(ExitCode::IntegrityFailed, "no publisher key: updates cannot be verified");
-    const auto  bytes     = read_file_bytes(json_file);
-    const auto  sig_bytes = read_file_bytes(sig_file);
-    const std::string sig(sig_bytes.begin(), sig_bytes.end());
-    const auto invalid_signature = [] {
-        return Error(ExitCode::IntegrityFailed, "update.json signature is invalid: the release was not published by the expected key");
-    };
-    json doc;
-    try {
-        doc = json::parse(bytes.begin(), bytes.end());
-    } catch (const json::exception&) {
-        throw invalid_signature();
-    }
-    UpdateManifest um;
-    try {
-        um = UpdateManifest::parse(doc);
-    } catch (const Error&) {
-        if (!verify_signature(bytes, sig, public_key)) throw invalid_signature();
-        throw;   // signed but not understood (newer schema...)
-    } catch (const json::exception& e) {   // a field of an unexpected type
-        if (!verify_signature(bytes, sig, public_key)) throw invalid_signature();
-        throw Error(ExitCode::InvalidManifest, std::string("update.json: unexpected content (") + e.what() + ")");
-    }
-    if (!verify_signature(bytes, sig, follow_key_rotations(um.key_rotations, app_id, public_key))) throw invalid_signature();
-    if (um.app_id != app_id)
-        throw Error(ExitCode::IntegrityFailed, "update.json belongs to another application (" + um.app_id + ")");
-    return um;
+    return verify_installed_release(json_file, receipt);
 }
 
 struct Fetched {
@@ -131,8 +105,8 @@ Fetched fetch_update(ReleaseSource& src, const Receipt& r, const std::string& ch
     DownloadOptions quiet;
     if (cancel) quiet.progress = [cancel](uint64_t, uint64_t) { return !cancel->cancelled(); };
     src.fetch(tag, "update.json", incoming / L"update.json", quiet);
-    src.fetch(tag, "update.json.sig", incoming / L"update.json.sig", quiet);
-    Fetched f{verify_update_file(incoming / L"update.json", incoming / L"update.json.sig", r.publisher_key, r.app_id)};
+    fetch_release_proofs(src, tag, incoming, installed_signing_policy(r), quiet);
+    Fetched f{verify_update_file(incoming / L"update.json", incoming / L"update.json.sig", r)};
     if (!exact_version.empty())
         if (const auto wanted = SemVer::parse(exact_version); wanted && f.um.version != *wanted)
             throw Error(ExitCode::IntegrityFailed, "the release v" + exact_version + " holds the update.json of version " +
@@ -140,14 +114,16 @@ Fetched fetch_update(ReleaseSource& src, const Receipt& r, const std::string& ch
 
     if (!r.package_name.empty()) {
         const auto version_cache = cache / "debian-releases" / path_from_utf8(f.um.version.to_string());
-        for (const char* name : {"update.json", "update.json.sig"}) {
+        auto names = release_proof_files(installed_signing_policy(r)); names.push_back("update.json");
+        for (const auto& name : names) {
             const auto bytes = read_file_bytes(incoming / name);
             write_text_atomic(version_cache / name, std::string(bytes.begin(), bytes.end()));
         }
     }
     // Verified: becomes the cached copy. Another engine doing the same at this moment is not an
     // error: its copy is as good as this one.
-    for (const wchar_t* name : {L"update.json", L"update.json.sig"}) {
+    auto proof_names = release_proof_files(installed_signing_policy(r)); proof_names.push_back("update.json");
+    for (const auto& name : proof_names) {
         try {
             if (!sys::rename_path(incoming / name, cache / name, true))
                 throw Error(ExitCode::Error, "cannot update the cache in " + path_to_utf8(cache));
@@ -165,9 +141,9 @@ std::optional<Fetched> cached_update(const Receipt& r, const std::string& channe
     std::optional<Fetched> newest;
     for (const fs::path& cache : {cache_dir(r), user_cache_dir(r)}) {
         std::error_code ec;
-        if (!fs::exists(cache / L"update.json", ec) || !fs::exists(cache / L"update.json.sig", ec)) continue;
+        if (!fs::exists(cache / L"update.json", ec)) continue;
         try {
-            Fetched f{verify_update_file(cache / L"update.json", cache / L"update.json.sig", r.publisher_key, r.app_id), true};
+            Fetched f{verify_update_file(cache / L"update.json", cache / L"update.json.sig", r), true};
             if (!exact_version.empty()) {
                 const auto wanted = SemVer::parse(exact_version);
                 if (!wanted || f.um.version != *wanted) continue;
@@ -273,7 +249,7 @@ std::optional<Fetched> cached_debian_version(const Receipt& r, const std::string
     for (const auto& cache : {cache_dir(r), user_cache_dir(r)}) {
         const auto dir = cache / "debian-releases" / path_from_utf8(version);
         try {
-            auto um = verify_update_file(dir / "update.json", dir / "update.json.sig", r.publisher_key, r.app_id);
+            auto um = verify_update_file(dir / "update.json", dir / "update.json.sig", r);
             if (um.version.to_string() == version) return Fetched{std::move(um)};
         } catch (const std::exception&) {}
     }
@@ -315,8 +291,8 @@ void prepare_debian_previous(ReleaseSource& src, const Receipt& r, OperationCont
     if (!previous) {
         const auto dir = cache_dir(r) / "debian-releases" / path_from_utf8(r.version);
         src.fetch("v" + r.version, "update.json", dir / "update.json", {});
-        src.fetch("v" + r.version, "update.json.sig", dir / "update.json.sig", {});
-        previous = Fetched{verify_update_file(dir / "update.json", dir / "update.json.sig", r.publisher_key, r.app_id)};
+        fetch_release_proofs(src, "v" + r.version, dir, installed_signing_policy(r));
+        previous = Fetched{verify_update_file(dir / "update.json", dir / "update.json.sig", r)};
         if (previous->um.version.to_string() != r.version) throw Error(ExitCode::IntegrityFailed, "the previous Debian release has the wrong version");
     }
     const auto asset = previous->um.asset(platform_of(r), "deb");
@@ -526,7 +502,7 @@ json delegate_to_release_engine(ReleaseSource& src, const Receipt& r, const Upda
             if (!remove_tree(dir, errors)) schedule_delayed_delete({{dir, true}});
         }
     } cleanup{dir};
-    extract_archive(zip, dir, {}, [](const std::string& p) { return iequals(p, exe_name("cyinstall")) || iequals(p, exe_name("cyinstall-ui")); });
+    extract_archive(zip, dir, {}, [](const std::string& p) { return iequals(p, exe_name("cyinstall")) || iequals(p, exe_name("cyinstall-ui")) || is_engine_security_file(p); });
     std::error_code ec;
     if (!fs::exists(dir / exe_name("cyinstall"), ec)) throw Error(ExitCode::IntegrityFailed, "the engine package has no " + exe_name("cyinstall"));
 
@@ -613,6 +589,11 @@ json apply_update(ReleaseSource& src, detail::Opened& o, const UpdateManifest& u
         apply_portable_policy(new_m);
     }
     if (new_m.app.id != r.app_id) throw Error(ExitCode::IntegrityFailed, "the new version declares another application id");
+    const bool authorized_key = um.has_signing_policy || (r.signing.mode == "ed25519" &&
+        new_m.signing.publisher_key == follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key));
+    validate_signing_transition(installed_signing_policy(r), new_m.signing, authorized_key);
+    if (um.has_signing_policy && signing_policy_json(um.signing) != signing_policy_json(new_m.signing))
+        throw Error(ExitCode::IntegrityFailed, "the application manifest differs from the verified signing policy");
 
     // Engine shipped with the release, if any.
     fs::path engine_src = req.engine_dir.empty() ? current_executable().parent_path() : req.engine_dir;
@@ -638,7 +619,7 @@ json apply_update(ReleaseSource& src, detail::Opened& o, const UpdateManifest& u
         engine_zip = zip;
         engine_tmp = engine_extraction_dir(r);
         extract_archive(zip, engine_tmp, {}, [](const std::string& p) {
-            return iequals(p, exe_name("cyinstall")) || iequals(p, exe_name("cyinstall-ui"));
+            return iequals(p, exe_name("cyinstall")) || iequals(p, exe_name("cyinstall-ui")) || is_engine_security_file(p);
         });
         std::error_code ec;
         if (fs::exists(engine_tmp / exe_name("cyinstall"), ec)) engine_src = engine_tmp;
@@ -677,7 +658,8 @@ json apply_update(ReleaseSource& src, detail::Opened& o, const UpdateManifest& u
     nr.manifest_sha256 = um.manifest.sha256;
     nr.engine_version  = um.engine_version.empty() ? std::string(kEngineVersion) : um.engine_version;
     nr.engine_protocol = std::max(um.engine_min_protocol, kProtocol);
-    nr.publisher_key   = follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key);   // update.json was verified with it
+    nr.signing = new_m.signing;
+    nr.publisher_key = new_m.signing.mode == "ed25519" ? follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key) : new_m.signing.publisher_key;
     if (nr.publisher_key != r.publisher_key) ev.log(LogLevel::Info, "the publisher's signing key changed (rotation): new key trusted");
     nr.updated_at      = utc_now_iso8601();
 
@@ -827,15 +809,19 @@ ReleaseDownload download_release(const std::string& repo, const std::string& ver
 
     ev.step("resolve", StepStatus::Start, "Reading the release from " + src->describe());
     src->fetch(tag, "update.json", d.dir / L"update.json", {});
-    src->fetch(tag, "update.json.sig", d.dir / L"update.json.sig", {});
+
     src->fetch(tag, "cyinstaller.json", d.dir / L"cyinstaller.json", {});
     d.manifest  = d.dir / L"cyinstaller.json";
     auto loaded = load_manifest_file(d.manifest);
     if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest in the release:\n" + loaded.error_summary());
+    if (loaded.manifest->github != repo) throw Error(ExitCode::IntegrityFailed, "the release manifest does not belong to the requested repository");
 
     // First installation: the key comes from the manifest of the release (trust on first use).
-    const UpdateManifest um = verify_update_file(d.dir / L"update.json", d.dir / L"update.json.sig",
-                                                 loaded.manifest->signing.publisher_key, loaded.manifest->app.id);
+    Receipt initial;
+    initial.app_id = loaded.manifest->app.id; initial.github = repo; initial.signing = loaded.manifest->signing;
+    initial.publisher_key = loaded.manifest->signing.publisher_key;
+    fetch_release_proofs(*src, tag, d.dir, initial.signing);
+    const UpdateManifest um = verify_installed_release(d.dir / "update.json", initial);
     if (!iequals(sha256_file(d.manifest), um.manifest.sha256))
         throw Error(ExitCode::IntegrityFailed, "cyinstaller.json does not match update.json");
     ev.step("resolve", StepStatus::Done);
@@ -1046,7 +1032,12 @@ json update_installation(const UpdateRequest& req, OperationContext& ctx)
     if (!r.package_name.empty()) {
         auto next = load_manifest_file(obtain_manifest(*src, r, um));
         if (!next.ok()) throw Error(ExitCode::InvalidManifest, next.error_summary());
-        if (next.manifest->signing.publisher_key != follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key))
+        const bool authorized_signer = um.has_signing_policy ||
+            (r.signing.mode == "ed25519" && next.manifest->signing.publisher_key == follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key));
+        validate_signing_transition(installed_signing_policy(r), next.manifest->signing, authorized_signer);
+        if (um.has_signing_policy && signing_policy_json(um.signing) != signing_policy_json(next.manifest->signing))
+            throw Error(ExitCode::IntegrityFailed, "the Debian manifest differs from the verified signing policy");
+        if (r.signing.mode == "ed25519" && next.manifest->signing.publisher_key != follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key))
             throw Error(ExitCode::IntegrityFailed, "the Debian manifest publisher key is not authorized by the signed rotation chain");
         result = apply_debian_package(r, *next.manifest, payload, asset->sha256, asset->size, um.version.to_string(),
                                       req.reinstall, req.relaunch, req.relaunch_args, ctx, ev);
@@ -1107,8 +1098,7 @@ json run_update_from_package(const PackageUpdateRequest& req, OperationContext& 
     auto loaded = load_manifest_file(req.manifest_file);
     if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest:\n" + loaded.error_summary());
     if (loaded.manifest->app.id != r.app_id) throw Error(ExitCode::IntegrityFailed, "the package is for another application");
-    if (loaded.manifest->signing.publisher_key != r.publisher_key)
-        throw Error(ExitCode::IntegrityFailed, "the package was not published with the key of the installed application");
+    validate_signing_transition(installed_signing_policy(r), loaded.manifest->signing);
 
     UpdateManifest um;
     um.app_id   = r.app_id;

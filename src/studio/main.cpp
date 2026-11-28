@@ -23,20 +23,51 @@ int studio_main(std::vector<std::string> args) {
     cli.add_flag("--validate",validate,"Validate the project, writing JSON diagnostics");
     cli.add_flag("--build",build,"Generate the project release without opening a window");
     cli.add_option("--key",key,"Private key file, kept outside the project");
+    std::string cosign, trusted_root, cosign_key, root_policy, provider, gh, workflow, workflow_ref;
+    bool allow_sigstore = false, github_sign = false, publish = false;
+    cli.add_option("--cosign", cosign, "Patched cosign v3 executable");
+    cli.add_option("--trusted-root", trusted_root, "Public Sigstore trusted root JSON");
+    cli.add_option("--cosign-key", cosign_key, "Encrypted cosign key path or KMS URI; session only");
+    cli.add_option("--root-policy", root_policy, "Public root-signed authorization document");
+    cli.add_option("--signing-provider", provider, "local or github_actions")->check(CLI::IsMember({"local", "github_actions"}));
+    cli.add_flag("--allow-sigstore-login", allow_sigstore, "Allow OIDC login and public transparency logging");
+    cli.add_flag("--sign-github", github_sign, "Explicitly start the configured GitHub signing workflow");
+    cli.add_flag("--publish", publish, "Publish after remote signature verification (requires --sign-github)");
+    cli.add_option("--gh", gh, "GitHub CLI executable, otherwise PATH");
+    cli.add_option("--workflow", workflow, "Signing workflow filename");
+    cli.add_option("--workflow-ref", workflow_ref, "Workflow ref, otherwise project setting");
     std::vector<const char*> argv;for(const auto& a:args)argv.push_back(a.c_str());
     try{cli.parse(static_cast<int>(argv.size()),argv.data());}catch(const CLI::ParseError& e){return cli.exit(e);}
     try {
         const auto engine=current_executable().parent_path();
-        if(validate||build){
+        if (publish && !github_sign) throw std::runtime_error("--publish requires an explicit --sign-github request");
+        const auto configure = [&](studio::Project& p) {
+            if (!provider.empty()) p.signing_provider = provider;
+            if (github_sign) p.signing_provider = "github_actions";
+            if (!cosign.empty()) p.signing_session.cosign_exe = fs::absolute(path_from_utf8(cosign));
+            if (!trusted_root.empty()) p.sigstore_root = fs::absolute(path_from_utf8(trusted_root));
+            if (!root_policy.empty()) p.root_policy = fs::absolute(path_from_utf8(root_policy));
+            p.signing_session.cosign_key = cosign_key;
+            p.signing_session.allow_identity_login = allow_sigstore;
+            if (!gh.empty()) p.github_cli = fs::absolute(path_from_utf8(gh));
+            if (!workflow.empty()) p.signing_workflow = workflow;
+            if (!workflow_ref.empty()) p.signing_ref = workflow_ref;
+            p.publish_after_signing = publish;
+        };
+        if(validate||build||github_sign){
             if(project.empty())throw std::runtime_error("--project is required");
             auto p=studio::Project::open(path_from_utf8(project));
             const auto secret=path_from_utf8(key);
+            configure(p);
             const auto issues=p.validate(engine,secret,build);
             json result=json::array();bool bad=false;
             for(const auto& issue:issues){result.push_back({{"field",issue.field},{"message",lang=="fr"?issue.fr:issue.en},{"warning",issue.warning}});bad|=!issue.warning;}
             if(bad){std::cout<<json({{"code",2},{"diagnostics",result}}).dump()<<'\n';return 2;}
-            if(!build){std::cout<<json({{"code",0},{"diagnostics",result}}).dump()<<'\n';return 0;}
-            const auto req=p.release_request(engine,secret);p.save();JsonEventSink sink;std::cout<<build_release(req,sink).dump()<<'\n';return 0;
+            if(!build&&!github_sign){std::cout<<json({{"code",0},{"diagnostics",result}}).dump()<<'\n';return 0;}
+            p.save();JsonEventSink sink;
+            if (build) result = build_release(p.release_request(engine,secret),sink);
+            if (github_sign) { NonInteractivePrompt prompt(false); CancellationToken cancel; OperationContext context{sink,prompt,cancel,false,lang}; result = sign_release_on_github(p.github_signing_request(engine),context); }
+            std::cout<<result.dump()<<'\n';return 0;
         }
 #ifdef _WIN32
         const HRESULT com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
@@ -46,7 +77,7 @@ int studio_main(std::vector<std::string> args) {
         if(!host.create(options))throw std::runtime_error("Cannot create the Studio window");
         {
             studio::Studio app(host,lang,engine,path_from_utf8(capture));
-            if(!project.empty())app.open(path_from_utf8(project));
+            if(!project.empty())app.open(path_from_utf8(project), configure, path_from_utf8(key));
             while(!app.done()&&host.begin_frame()){app.frame();host.end_frame();}
         }
         host.destroy();

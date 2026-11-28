@@ -4,7 +4,7 @@ title: Référence de la ligne de commande
 description: Commandes et paramètres publics de cyinstall 0.1.0.
 section: Référence
 order: 300
-sourceRevision: 2
+sourceRevision: 3
 ---
 
 ## Utiliser cette référence {#usage}
@@ -57,6 +57,9 @@ Subcommands:
   pack                        Build a setup executable (offline, or --online)
   deb                         Debian package lifecycle (called by generated maintainer scripts)
   release                     Build a complete signed release from the built application (CI)
+  release-sign                Verify and sign a locally prepared release directory
+  trust                       Manage a separate root authority and its authorized release keys
+  release-sign-github         Explicitly upload a draft and request signing through a configured GitHub Actions workflow
   release-manifest            Generate update.json for a release
 ```
 
@@ -322,7 +325,9 @@ Usage: cyinstall keygen [OPTIONS]
 
 Options:
   -h,--help                   Print this help message and exit
-  --out TEXT REQUIRED         Folder for publisher.key (secret) and publisher.pub
+  --out TEXT REQUIRED         Folder for the private .key and public .pub files
+  --role TEXT:{publisher,root}
+                              publisher (default) or root: distinct key filenames
 ```
 
 ## cyinstall sign {#sign}
@@ -355,6 +360,7 @@ Options:
   --channel TEXT              Channel of an online setup (default stable)
   --ui TEXT                   cyinstall-ui.exe to use (default: next to cyinstall.exe)
   --assets TEXT               Folder of the icon and license (default: the manifest's folder)
+  --security-dir TEXT         Public verifier resources (default: next to cyinstall)
   --format TEXT:{native,exe,run,deb}
                               Output format: native (default), exe (Windows), run or deb (Linux)
 ```
@@ -382,6 +388,12 @@ Options:
   --notes-file TEXT           Write the release notes (Markdown) to this file
   --history INT               Versions kept in the changelog of update.json
   --rotate-from TEXT          Previous secret key file: the new signing.publisher_key is trusted by installed copies (default: variable CYINSTALLER_ROTATE_FROM_KEY)
+  --cosign TEXT               Patched cosign v3 executable to package (3.1.4 or newer)
+  --trusted-root TEXT         Public Sigstore trusted_root.json to package
+  --cosign-key TEXT           Encrypted cosign key path or KMS URI; session input only
+  --root-policy TEXT          Public root-signed cyinstaller-trust.json
+  --allow-sigstore-login      Allow OIDC login and public Sigstore transparency logging
+  --defer-signing             Prepare an unsigned draft for a separate release-sign step (not ready to publish)
 ```
 
 ## cyinstall release-manifest {#release-manifest}
@@ -493,4 +505,96 @@ Usage: cyinstall deb forget [OPTIONS]
 Options:
   -h,--help                   Print this help message and exit
   --dir TEXT REQUIRED         Fixed /opt application directory
+```
+
+## cyinstall release-sign {#release-sign}
+
+```text
+Verify and sign a locally prepared release directory
+Usage: cyinstall release-sign [OPTIONS]
+
+Options:
+  -h,--help                   Print this help message and exit
+  --dir TEXT REQUIRED         Prepared release directory
+  --key TEXT                  Ed25519 release key file (or CYINSTALLER_SIGNING_KEY)
+  --cosign TEXT               Patched cosign v3 executable
+  --trusted-root TEXT         Public Sigstore trusted root file
+  --cosign-key TEXT           Encrypted cosign key path or KMS URI
+  --root-policy TEXT          Public root authorization document
+  --allow-sigstore-login      Allow OIDC login and public transparency logging
+```
+
+## cyinstall trust {#trust}
+
+```text
+Manage a separate root authority and its authorized release keys
+Usage: cyinstall trust [OPTIONS] SUBCOMMAND
+
+Options:
+  -h,--help                   Print this help message and exit
+
+Subcommands:
+  authorize                   Create or renew a root-signed authorization/revocation document
+  sigstore-root               Retrieve public trust roots through authenticated Sigstore TUF metadata
+  publish                     Publish public root authorizations independently of application releases
+```
+
+## cyinstall release-sign-github {#release-sign-github}
+
+```text
+Explicitly upload a draft and request signing through a configured GitHub Actions workflow
+Usage: cyinstall release-sign-github [OPTIONS]
+
+Options:
+  -h,--help                   Print this help message and exit
+  --dir TEXT REQUIRED         Complete prepared release directory
+  --workflow TEXT             Signing workflow filename
+  --ref TEXT                  Explicit workflow ref (default main)
+  --gh TEXT                   GitHub CLI executable (default PATH)
+  --cosign TEXT               Local cosign used to verify the returned bundle
+  --trusted-root TEXT         Local public Sigstore trusted root
+  --root-policy TEXT          Current local public root authorization
+  --publish                   Publish only after verifying the signature; default retains a draft
+```
+
+## cyinstall trust authorize {#trust-authorize}
+
+```text
+Create or renew a root-signed authorization/revocation document
+Usage: cyinstall trust authorize [OPTIONS]
+
+Options:
+  -h,--help                   Print this help message and exit
+  --app TEXT REQUIRED         Application ID bound to this authority document
+  --key TEXT                  Root private key file (or CYINSTALLER_ROOT_KEY)
+  --allow-key TEXT ...        Authorized Ed25519 public release key; repeat to retain multiple keys
+  --revoke-all                Explicitly authorize no release keys until the next root document
+  --version UINT REQUIRED     Strictly increasing root document version
+  --days INT:INT in [1 - 365] Validity in days, default 30
+  --out TEXT REQUIRED         Public cyinstaller-trust.json output file
+```
+
+## cyinstall trust sigstore-root {#trust-sigstore-root}
+
+```text
+Retrieve public trust roots through authenticated Sigstore TUF metadata
+Usage: cyinstall trust sigstore-root [OPTIONS]
+
+Options:
+  -h,--help                   Print this help message and exit
+  --cosign TEXT REQUIRED      Patched cosign v3 executable
+  --out TEXT REQUIRED         Public trusted root output JSON
+```
+
+## cyinstall trust publish {#trust-publish}
+
+```text
+Publish public root authorizations independently of application releases
+Usage: cyinstall trust publish [OPTIONS]
+
+Options:
+  -h,--help                   Print this help message and exit
+  --manifest TEXT REQUIRED    Application manifest with its root authority
+  --policy TEXT REQUIRED      Public root-signed document
+  --gh TEXT                   GitHub CLI executable (default PATH)
 ```

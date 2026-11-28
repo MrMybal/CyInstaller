@@ -38,8 +38,11 @@ bool has_errors(const std::vector<Issue>& issues) {
     return std::any_of(issues.begin(), issues.end(), [](const Issue& i) { return !i.warning; });
 }
 void reject_secret(const json& value) {
-    if (value.is_string() && value.get_ref<const std::string&>().find("ed25519-secret:") != std::string::npos)
-        throw Error(ExitCode::InvalidArgs, "private signing keys cannot be saved in a Studio project or manifest");
+    if (value.is_string()) {
+        const auto& text = value.get_ref<const std::string&>();
+        if (text.find("ed25519-secret:") != std::string::npos || text.find("PRIVATE KEY-----") != std::string::npos)
+            throw Error(ExitCode::InvalidArgs, "private signing keys cannot be saved in a Studio project or manifest");
+    }
     if (value.is_structured()) for (const auto& child : value) reject_secret(child);
 }
 } // namespace
@@ -112,6 +115,11 @@ Project Project::open(const fs::path& input) {
     p.version = settings.value("version", "1.0.0");
     p.platform = settings.value("platform", os_name() + "-" + system_arch());
     p.websetup = settings.value("websetup", false);
+    p.signing_provider = settings.value("signing_provider", "local");
+    p.root_policy = from_setting(settings, "root_policy", base);
+    p.sigstore_root = from_setting(settings, "sigstore_root", base);
+    p.signing_workflow = settings.value("signing_workflow", "sign-release.yml");
+    p.signing_ref = settings.value("signing_ref", "main");
     p.app_dir = from_setting(settings, "app_dir", base, p.root() / "dist" / path_from_utf8(p.platform));
     p.portable_app_dir=from_setting(settings,"portable_app_dir",base);
     p.output_dir = from_setting(settings, "output_dir", base, p.root() / "out");
@@ -142,6 +150,10 @@ void Project::save() const {
                      {"websetup", websetup}, {"app_dir", setting(app_dir, base)}, {"output_dir", setting(output_dir, base)},
                      {"portable_app_dir",setting(portable_app_dir,base)},
                      {"changelog", setting(changelog_file, base)}, {"previous_update", setting(previous_update, base)}};
+    settings["signing_provider"] = signing_provider;
+    if (!root_policy.empty()) settings["root_policy"] = setting(root_policy, base);
+    if (!sigstore_root.empty()) settings["sigstore_root"] = setting(sigstore_root, base);
+    settings["signing_workflow"] = signing_workflow; settings["signing_ref"] = signing_ref;
     if (!changelog_file.empty()) write_text_atomic(changelog_file, changelog);
     write_json_atomic(manifest_file, manifest);
     write_json_atomic(project_file, settings);
@@ -156,13 +168,10 @@ std::vector<Issue> Project::validate(const fs::path& engine_dir, const fs::path&
     catch (const std::exception&) { add("/signing", "Keep private keys outside the project.", "Conservez les clés privées hors du projet."); }
     const auto parsed = parse_manifest(manifest);
     for (const auto& d : parsed.diagnostics) out.push_back({d.pointer, d.message, d.message, d.severity == Diagnostic::Severity::Warning});
-    if (parsed.manifest) {
-        if (parsed.manifest->github.empty()) add("/source/github", "Enter the distribution repository as owner/repo.", "Renseignez le dépôt de distribution sous la forme propriétaire/dépôt.");
-        const auto& pub = parsed.manifest->signing.publisher_key;
-        bool valid_key = false;
-        try { valid_key = pub.starts_with("ed25519:") && base64_decode(pub.substr(8)).size() == 32; } catch (const std::exception&) {}
-        if (!valid_key) add("/signing/publisher_key", "Choose or create a signing key before validating the release.", "Choisissez ou créez une clé de signature avant de valider la release.");
-    }
+    if (parsed.manifest && parsed.manifest->github.empty())
+        add("/source/github", "Enter the distribution repository as owner/repo.", "Renseignez le dépôt de distribution sous la forme propriétaire/dépôt.");
+    if (signing_provider != "local" && signing_provider != "github_actions")
+        add("signing_provider", "Choose local signing or GitHub Actions.", "Choisissez la signature locale ou GitHub Actions.");
     if (!SemVer::parse(version)) add("version", "Use a SemVer such as 1.0.0.", "Utilisez une SemVer telle que 1.0.0.");
     if (platform != "win-x64" && platform != "linux-x64" && platform != "linux-arm64")
         add("platform", "Choose a supported release platform.", "Choisissez une plateforme de release prise en charge.");
@@ -213,13 +222,35 @@ std::vector<Issue> Project::validate(const fs::path& engine_dir, const fs::path&
         add("changelog", "Add a ## [" + version + "] changelog section.", "Ajoutez une section de changelog ## [" + version + "].");
     if (!previous_update.empty() && !fs::is_regular_file(previous_update))
         add("previous_update", "The previous update.json does not exist.", "Le fichier update.json précédent n’existe pas.");
-    try {
-        if (secret_file.empty()) throw std::runtime_error("missing");
-        if (inside(secret_file, root()) || inside(secret_file, app_dir) || inside(secret_file, output_dir) || inside(secret_file,portable_app_dir))
-            add("key", "Choose a private key outside the project, payload and output folders.", "Choisissez une clé privée hors du projet, du payload et des sorties.");
-        if (parsed.manifest && public_key_of(read_secret(secret_file)) != parsed.manifest->signing.publisher_key)
-            add("key", "The private key does not match the manifest public key.", "La clé privée ne correspond pas à la clé publique du manifeste.");
-    } catch (const std::exception&) { add("key", "Choose a readable Ed25519 private key matching the public key.", "Choisissez une clé privée Ed25519 lisible correspondant à la clé publique."); }
+    if (parsed.manifest) {
+        const auto& policy = parsed.manifest->signing;
+        const bool local = signing_provider == "local";
+        if (local && (policy.mode == "ed25519" || policy.mode == "root")) try {
+            if (secret_file.empty()) throw std::runtime_error("missing");
+            if (inside(secret_file, root()) || inside(secret_file, app_dir) || inside(secret_file, output_dir) || inside(secret_file,portable_app_dir))
+                add("key", "Choose a private key outside the project, payload and output folders.", "Choisissez une clé privée hors du projet, du payload et des sorties.");
+            if (public_key_of(read_secret(secret_file)) != policy.publisher_key)
+                add("key", "The private key does not match the manifest public key.", "La clé privée ne correspond pas à la clé publique du manifeste.");
+        } catch (const std::exception&) { add("key", "Choose a readable matching Ed25519 private key.", "Choisissez une clé privée Ed25519 lisible correspondante."); }
+        if (needs_cosign(policy)) try {
+            validate_cosign(signing_session.cosign_exe.empty() ? engine_dir / exe_name("cosign") : signing_session.cosign_exe);
+            if (policy.mode == "sigstore") {
+                const auto trust = !sigstore_root.empty() ? sigstore_root : signing_session.trusted_root.empty() ?
+                    (signing_session.cosign_exe.empty() ? engine_dir : signing_session.cosign_exe.parent_path()) / "sigstore-trusted-root.json" : signing_session.trusted_root;
+                validate_sigstore_trusted_root(trust);
+                if (local && !signing_session.allow_identity_login) add("sigstore", "Allow identity login and public transparency logging before signing.", "Autorisez la connexion et le journal de transparence public avant de signer.");
+            } else if (local && signing_session.cosign_key.empty()) add("cosign_key", "Select an encrypted cosign key or KMS URI for this session.", "Choisissez une clé cosign chiffrée ou une URI KMS pour cette session.");
+            else if (local && signing_session.cosign_key.find("://") == std::string::npos && fs::is_regular_file(path_from_utf8(signing_session.cosign_key))) {
+                const auto key = path_from_utf8(signing_session.cosign_key);
+                if (inside(key, root()) || inside(key, app_dir) || inside(key, output_dir) || inside(key, portable_app_dir))
+                    add("cosign_key", "Choose a private cosign key outside the project, payload and output folders.", "Choisissez une clé cosign privée hors du projet, du payload et des sorties.");
+            }
+        } catch (const std::exception& e) { add("cosign", e.what(), e.what()); }
+        if (policy.mode == "root") try {
+            auto body = verify_root_policy(read_json_file(root_policy), parsed.manifest->app.id, policy.root_key);
+            if (std::find(body["keys"].begin(), body["keys"].end(), policy.publisher_key) == body["keys"].end()) throw std::runtime_error("release key not authorized");
+        } catch (const std::exception& e) { add("root_policy", e.what(), e.what()); }
+    }
     return out;
 }
 
@@ -234,8 +265,28 @@ ReleaseRequest Project::release_request(const fs::path& engine, const fs::path& 
     r.manifest_file = manifest_file; r.changelog_file = changelog_file; r.app_dir = app_dir;
     r.portable_app_dir=portable_app_dir;
     r.out_dir = release_dir(); r.version = version; r.platform = platform; r.engine_dir = engine;
-    r.secret_key = read_secret(key); r.previous_update = previous_update; r.websetup = websetup;
+    r.signing_session = signing_session;
+    r.signing_session.root_policy = root_policy;
+    if (!sigstore_root.empty()) r.signing_session.trusted_root = sigstore_root;
+    const auto policy = signing_policy_from_json(manifest.at("signing"));
+    r.defer_signing = signing_provider == "github_actions" && policy.mode != "github";
+    if (!r.defer_signing && (policy.mode == "ed25519" || policy.mode == "root")) r.secret_key = read_secret(key);
+    r.previous_update = previous_update; r.websetup = websetup;
     return r;
+}
+
+GitHubSigningRequest Project::github_signing_request(const fs::path& engine) const {
+    const auto directory = release_dir();
+    (void)inspect_prepared_release(directory);
+    if (read_json_file(manifest_file) != read_json_file(directory / "cyinstaller.json"))
+        throw Error(ExitCode::InvalidArgs, "the project changed; generate the prepared release again before remote signing");
+    GitHubSigningRequest request;
+    request.directory = directory; request.verifier_dir = engine; request.gh_executable = github_cli;
+    request.workflow = signing_workflow; request.ref = signing_ref; request.publish = publish_after_signing;
+    request.verification_session = signing_session; request.verification_session.root_policy = root_policy;
+    if (!sigstore_root.empty()) request.verification_session.trusted_root = sigstore_root;
+    request.verification_session.secret_key.clear(); request.verification_session.cosign_key.clear(); request.verification_session.cosign_password.reset();
+    return request;
 }
 
 std::string Project::import_apt_key(const fs::path& source) const {
@@ -266,11 +317,11 @@ std::string read_secret(const fs::path& file) {
     return value;
 }
 
-std::string create_signing_key(Project& project, const fs::path& folder) {
+std::string create_signing_key(Project& project, const fs::path& folder, bool root_authority) {
     if (folder.empty()) throw Error(ExitCode::InvalidArgs, "choose a private key folder first");
     if (inside(folder, project.root()) || inside(folder, project.app_dir) || inside(folder, project.output_dir) || inside(folder,project.portable_app_dir))
         throw Error(ExitCode::InvalidArgs, "choose a private folder outside the project, application and output");
-    const auto secret = folder / "publisher.key", pub = folder / "publisher.pub";
+    const auto secret = folder / (root_authority ? "root.key" : "publisher.key"), pub = folder / (root_authority ? "root.pub" : "publisher.pub");
     if (fs::exists(secret) || fs::exists(pub)) throw Error(ExitCode::InvalidArgs, "key files already exist; no existing key was replaced");
     const auto keys = generate_key_pair();
     write_text_atomic(secret, keys.secret_key + "\n");
@@ -278,7 +329,7 @@ std::string create_signing_key(Project& project, const fs::path& folder) {
     fs::permissions(secret, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
 #endif
     write_text_atomic(pub, keys.public_key + "\n");
-    project.manifest["signing"]["publisher_key"] = keys.public_key;
+    project.manifest["signing"][root_authority ? "root_key" : "publisher_key"] = keys.public_key;
     return path_to_utf8(secret);
 }
 } // namespace cyi::studio

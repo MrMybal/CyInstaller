@@ -1,3 +1,4 @@
+#include "cyi/security.hpp"
 #include "cyi/debian.hpp"
 
 #include "cyi/archive.hpp"
@@ -156,6 +157,7 @@ void build_debian_package(const Manifest& m, const fs::path& manifest_file, cons
         std::find(m.linux_platform.archs.begin(), m.linux_platform.archs.end(), arch) == m.linux_platform.archs.end())
         throw Error(ExitCode::InvalidArgs, "declare the matching Linux executable and architecture for Debian output");
     if (!fs::is_regular_file(engine_dir / "cyinstall")) throw Error(ExitCode::InvalidArgs, "the Debian package requires its local cyinstall engine");
+    validate_security_resources(m.signing, engine_dir);
     if (find_in_path("dpkg-deb").empty()) unavailable();
     events.step("deb", StepStatus::Start, "Building the Debian package");
     const fs::path stage = work / "deb-stage";
@@ -167,10 +169,12 @@ void build_debian_package(const Manifest& m, const fs::path& manifest_file, cons
     const auto files = extract_archive(payload, app, {}, [&](const auto& path) { return detail::file_selected(m, path, components); });
     const auto engine = app / kEngineFolder;
     fs::create_directories(engine);
-    for (const char* name : {"cyinstall", "cyinstall-ui"}) {
+    std::vector<std::string> binaries = {"cyinstall", "cyinstall-ui"};
+    for (const auto& name : security_engine_files(m.signing)) binaries.push_back(name);
+    for (const auto& name : binaries) {
         if (!fs::is_regular_file(engine_dir / name)) continue;
         fs::copy_file(engine_dir / name, engine / name);
-        executable(engine / name);
+        if (name == "cyinstall" || name == "cyinstall-ui" || name == "cosign") executable(engine / name);
     }
     fs::copy_file(manifest_file, engine / "cyinstaller.json");
     executable(app / m.linux_platform.main_executable);
@@ -179,6 +183,7 @@ void build_debian_package(const Manifest& m, const fs::path& manifest_file, cons
     receipt.app_id = m.app.id; receipt.name = m.app.name; receipt.file_name = m.app.file_name; receipt.publisher = m.app.publisher;
     receipt.version = version; receipt.arch = arch; receipt.scope = Scope::Machine; receipt.install_dir = root;
     receipt.github = m.github; receipt.channel = m.update.default_channel; receipt.publisher_key = m.signing.publisher_key;
+    receipt.signing = m.signing;
     receipt.package_name = package; receipt.package_version = debian_version(version);
     receipt.engine_version = kEngineVersion; receipt.engine_protocol = kProtocol; receipt.manifest_sha256 = sha256_file(manifest_file);
     // The package contains all components. Per-user application data belongs outside /opt.
@@ -343,6 +348,7 @@ json apply_debian_package(const Receipt& r, const Manifest& next, const fs::path
     if (!actual_manifest.ok() || actual_manifest.manifest->raw != next.raw)
         throw Error(ExitCode::IntegrityFailed, "the installed Debian manifest differs from the signed GitHub release");
     installed->publisher_key = next.signing.publisher_key;
+    installed->signing = next.signing;
     save_receipt(*installed);
     if (next.update.confirm_startup && version != r.version) {
         PendingConfirmation confirmation;

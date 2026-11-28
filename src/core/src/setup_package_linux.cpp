@@ -1,3 +1,4 @@
+#include "cyi/security.hpp"
 // Setups for Linux: a copy of cyinstall followed by a zip of the setup files and a 16-byte trailer
 // (the size of the zip, then "CYISETUP"). Run without a command, cyinstall sees it is a setup
 // (embedded_setup_info) and installs its application (src/cli/main.cpp).
@@ -79,6 +80,9 @@ json pack_setup(const PackRequest& req)
     const auto loaded = load_manifest_file(req.manifest_file);
     if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest:\n" + loaded.error_summary());
     const Manifest& m = *loaded.manifest;
+    const auto security = req.security_dir.empty() ? req.cli_exe.parent_path() : req.security_dir;
+    validate_security_resources(m.signing, security);
+    if (m.signing.mode == "root") (void)verify_root_policy(read_json_file(security / "cyinstaller-trust.json"), m.app.id, m.signing.root_key);
     const auto      v = SemVer::parse(req.version);
     if (!v) throw Error(ExitCode::InvalidArgs, "invalid version \"" + req.version + "\"");
 
@@ -110,6 +114,8 @@ json pack_setup(const PackRequest& req)
     std::vector<std::pair<std::string, fs::path>> entries = {
         {"setup.json", work / "setup.json"}, {"cyinstaller.json", req.manifest_file}, {"engine/cyinstall", req.cli_exe}};
     if (!req.ui_exe.empty() && fs::is_regular_file(req.ui_exe, ec)) entries.emplace_back("engine/cyinstall-ui", req.ui_exe);
+    for (const auto& name : security_engine_files(m.signing))
+        entries.emplace_back("engine/" + name, (req.security_dir.empty() ? req.cli_exe.parent_path() : req.security_dir) / name);
     if (!req.online) entries.emplace_back(path_to_utf8(req.payload_file.filename()), req.payload_file);
     const fs::path assets = req.assets_dir.empty() ? req.manifest_file.parent_path() : req.assets_dir;
     if (!m.app.license.empty()) {
@@ -118,7 +124,7 @@ json pack_setup(const PackRequest& req)
         entries.emplace_back("license.txt", lic);
     }
     const fs::path zip = work / "setup.zip";
-    create_archive(zip, entries, {"engine/cyinstall", "engine/cyinstall-ui"});
+    create_archive(zip, entries, {"engine/cyinstall", "engine/cyinstall-ui", "engine/cosign"});
 
     // The engine, the zip, then the trailer.
     fs::create_directories(fs::absolute(req.out_file).parent_path());

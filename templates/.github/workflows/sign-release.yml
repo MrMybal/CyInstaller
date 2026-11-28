@@ -1,0 +1,108 @@
+# Optional: copy into the APPLICATION repository; it never runs automatically.
+# Configure the public, trusted engine URL and SHA-256 as repository variables.
+name: Sign prepared CyInstaller release
+run-name: CyInstaller signing ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing draft release, vX.Y.Z
+        required: true
+        type: string
+      request_id:
+        description: Unique request identifier supplied by CyInstaller
+        required: true
+        type: string
+permissions:
+  contents: write
+  id-token: write
+concurrency:
+  group: cyinstaller-sign-${{ inputs.release_tag }}
+  cancel-in-progress: false
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      REQUEST_ID: ${{ inputs.request_id }}
+      ENGINE_URL: ${{ vars.CYINSTALLER_ENGINE_URL }}
+      ENGINE_SHA256: ${{ vars.CYINSTALLER_ENGINE_SHA256 }}
+    steps:
+      - name: Validate request and download public draft files
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]
+          [[ "$REQUEST_ID" =~ ^[A-Za-z0-9_-]{1,128}$ ]]
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          mkdir -p release tools
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release
+          # Public files are data. Never execute the application, its hooks or engine.zip.
+      - name: Obtain the independently pinned signing engine
+        shell: bash
+        env:
+          ENGINE_TOKEN: ${{ secrets.CYINSTALLER_ENGINE_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$ENGINE_URL" =~ ^https://(github\.com|api\.github\.com)/[A-Za-z0-9_./-]+$ ]]
+          [[ "$ENGINE_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
+          args=(--fail --silent --show-error --location --proto '=https' --proto-redir '=https' -H 'Accept: application/octet-stream')
+          if [[ -n "$ENGINE_TOKEN" ]]; then args+=(-H "Authorization: Bearer $ENGINE_TOKEN"); fi
+          curl "${args[@]}" "$ENGINE_URL" -o tools/engine.zip
+          echo "$ENGINE_SHA256  tools/engine.zip" | sha256sum --check --status
+          # Exactly one known file, without archive paths or executable draft content.
+          unzip -p tools/engine.zip cyinstall > tools/cyinstall
+          test -s tools/cyinstall
+          chmod +x tools/cyinstall
+          tools/cyinstall --version
+      - name: Install pinned cosign when the chosen policy needs it
+        shell: bash
+        run: |
+          set -euo pipefail
+          mode=$(jq -r '.signing.mode // "ed25519"' release/cyinstaller.json)
+          if [[ "$mode" = sigstore || "$mode" = cosign ]]; then
+            curl --fail --silent --show-error --location https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 -o tools/cosign
+            echo '424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  tools/cosign' | sha256sum --check --status
+            chmod +x tools/cosign
+            curl --fail --silent --show-error --location https://raw.githubusercontent.com/sigstore/cosign/v3.1.4/LICENSE -o tools/cosign-LICENSE.txt
+            if [[ "$mode" = sigstore ]]; then
+              tools/cyinstall trust sigstore-root --cosign tools/cosign --out tools/sigstore-trusted-root.json
+            fi
+          fi
+      # KMS credentials/OIDC federation are configured here by the application owner.
+      # No cloud login is performed by default. End users never need these credentials.
+      - name: Sign and verify the prepared metadata
+        shell: bash
+        env:
+          CYINSTALLER_SIGNING_KEY: ${{ secrets.CYINSTALLER_SIGNING_KEY }}
+          CYINSTALLER_COSIGN_KEY: ${{ secrets.CYINSTALLER_COSIGN_KEY || vars.CYINSTALLER_COSIGN_KEY }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          args=(release-sign --dir release)
+          mode=$(jq -r '.signing.mode // "ed25519"' release/cyinstaller.json)
+          case "$mode" in
+            ed25519) test -n "$CYINSTALLER_SIGNING_KEY" ;;
+            root) test -n "$CYINSTALLER_SIGNING_KEY"; args+=(--root-policy release/cyinstaller-trust.json) ;;
+            sigstore) args+=(--cosign tools/cosign --trusted-root tools/sigstore-trusted-root.json --allow-sigstore-login) ;;
+            cosign)
+              key="$CYINSTALLER_COSIGN_KEY"
+              if [[ -z "$key" && -n "$COSIGN_PRIVATE_KEY" ]]; then key='env://COSIGN_PRIVATE_KEY'; fi
+              test -n "$key"
+              args+=(--cosign tools/cosign --cosign-key "$key") ;;
+            *) echo 'Select a signing mode; GitHub-only releases need no signing job.' >&2; exit 1 ;;
+          esac
+          tools/cyinstall "${args[@]}"
+      - name: Return proof and retain the draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh release upload "$RELEASE_TAG" release/update.json.sig release/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.["assets"][].name' | grep -qx CYINSTALLER-SIGNING-PENDING.json; then
+            gh release delete-asset "$RELEASE_TAG" CYINSTALLER-SIGNING-PENDING.json --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          # CyInstaller/Studio verifies the returned proof locally before optional publication.

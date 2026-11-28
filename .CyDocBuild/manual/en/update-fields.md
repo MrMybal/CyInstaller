@@ -4,7 +4,7 @@ title: update.json fields
 description: Field types and structural constraints.
 section: Reference
 order: 260
-revision: 2
+revision: 3
 parent: update-manifest
 ---
 
@@ -16,6 +16,7 @@ This reference follows `schema/update.schema.json` in the source distribution. A
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
+| `signing` | `object` | no | `{"additionalProperties":false}` |
 | `$schema` | `string` | no | — |
 | `schema_version` | `any` | yes | `{"const":1}` |
 | `app_id` | `string` | yes | `{"pattern":"^[a-z0-9][a-z0-9.-]{1,62}[a-z0-9]$"}` |
@@ -31,6 +32,18 @@ This reference follows `schema/update.schema.json` in the source distribution. A
 | `assets` | `object` | yes | — |
 | `changelog` | `array` | no | — |
 | `key_rotations` | `array` | no | — |
+
+## `root.signing` {#fields-9}
+
+| Field | Type or definition | Required | Constraints / default |
+| --- | --- | --- | --- |
+| `mode` | `any` | no | `{"enum":["ed25519","root","sigstore","cosign","github"],"default":"ed25519"}` |
+| `publisher_key` | `string` | no | `{"pattern":"^ed25519:[A-Za-z0-9+/]{43}=$"}` |
+| `root_key` | `string` | no | `{"pattern":"^ed25519:[A-Za-z0-9+/]{43}=$"}` |
+| `cosign_public_key` | `string` | no | `{"maxLength":32768,"pattern":"^-----BEGIN PUBLIC KEY-----[\\s\\S]*-----END PUBLIC KEY-----\\s*$"}` |
+| `certificate_identity` | `string` | no | `{"minLength":1,"pattern":"^[^\\r\\n\\u0000*]+$"}` |
+| `certificate_oidc_issuer` | `string` | no | `{"pattern":"^https://[^/@?#\\s]+(?:/[^?#\\s]*)?$"}` |
+| `authenticode_publisher` | `string` | no | — |
 
 ## `root.engine` {#fields-1}
 

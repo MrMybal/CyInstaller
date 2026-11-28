@@ -15,6 +15,7 @@ import sys
 import uuid
 import runpy
 import pwd
+import hashlib
 from pathlib import Path
 
 
@@ -24,6 +25,8 @@ def main():
     parser.add_argument('--sample-app', required=True)
     parser.add_argument('--work-dir', required=True)
     parser.add_argument('--install', action='store_true')
+    parser.add_argument('--verification-mode', choices=('ed25519','github'), default='ed25519')
+    parser.add_argument('--legacy-key-rotation', action='store_true', help='Exercise Ed25519 rotation using update metadata predating signing.mode')
     parser.add_argument('--private-network-fixture', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.install:
@@ -69,6 +72,9 @@ def main():
         print('ok  ' + message, flush=True)
 
     keys = engine('keygen', '--out', work / 'keys')
+    if args.legacy_key_rotation:
+        assert args.verification_mode=='ed25519'
+        replacement_keys=engine('keygen','--out',work/'replacement-keys')
     manifest_file = work / 'project' / '.cyinstaller' / 'cyinstaller.json'
     manifest_file.parent.mkdir(parents=True)
     application = work / 'application'
@@ -83,7 +89,7 @@ def main():
         'platforms': {'linux': {'main_executable': 'application', 'archs': ['x64']}},
         'files': {'exclude': ['*.pdb']},
         'update': {'confirm_startup': True, 'confirm_attempts': 3},
-        'signing': {'publisher_key': keys['public_key']},
+        'signing': {'publisher_key': keys['public_key']} if args.verification_mode=='ed25519' else {'mode':'github'},
         'linux_packages': {'run': True, 'deb': {'enabled': True, 'package': package, 'maintainer': 'Example <packages@example.invalid>'}},
     }
     changelog = work / 'project' / 'CHANGELOG.md'
@@ -91,16 +97,27 @@ def main():
                          '## [1.1.0]\n\n- Update.\n\n## [1.0.0]\n\n- Initial.\n')
 
     def release(version, destination=None):
+        private=work/'keys/publisher.key';extra=[]
+        if args.legacy_key_rotation:
+            rotated=version!='1.0.0'
+            manifest['signing']={'publisher_key':replacement_keys['public_key'] if rotated else keys['public_key']}
+            if rotated:private=work/'replacement-keys/publisher.key';extra=['--rotate-from',work/'keys/publisher.key']
         manifest_file.write_text(json.dumps(manifest))
         (application / 'version.txt').write_text(version + '\n')
         destination = destination or releases / repo / ('v' + version)
         engine('release', '--manifest', manifest_file, '--app-dir', application, '--changelog', changelog,
-               '--version', version, '--out', destination, '--key', work / 'keys/publisher.key')
+               '--version', version, '--out', destination, '--key', private,*extra)
+        if args.legacy_key_rotation:
+            metadata=destination/'update.json';document=json.loads(metadata.read_text());document.pop('signing')
+            metadata.write_text(json.dumps(document,indent=2));engine('sign',metadata,'--key',private)
+            (destination/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in sorted(destination.iterdir()) if p.is_file() and p.name!='SHA256SUMS.txt'))
         return destination
 
     v1 = release('1.0.0')
     v2 = release('1.1.0')
     later = release('1.2.0', work / 'later')   # mandatory, published during the installed lifecycle only
+    if args.legacy_key_rotation:
+        check('signing' not in json.loads((v2/'update.json').read_text()) and bool(json.loads((v2/'update.json').read_text())['key_rotations']), 'legacy Ed25519 metadata carries an authorized key rotation without signing.mode')
     deb1, deb2 = [directory / f'DebTest-{version}-linux-x64.deb' for directory, version in [(v1, '1.0.0'), (v2, '1.1.0')]]
     check(deb1.is_file() and (v1 / 'DebTest-1.0.0-linux-x64-setup.run').is_file(), 'same release contains selected .deb and .run formats')
     update = json.loads((v2 / 'update.json').read_text())

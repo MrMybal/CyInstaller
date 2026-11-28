@@ -43,7 +43,7 @@ The screenshots use a demonstration application. Available pages and options com
 ## Features
 
 - **Installation and maintenance:** install, verify, repair, modify, standard/clean uninstall and controlled data retention.
-- **Signed updates:** Ed25519 metadata, SHA-256 asset verification, stable/beta channels, download before applying, one-version rollback and optional startup confirmation.
+- **Update trust choices:** Sigstore/cosign identity signing, existing Ed25519, a separate root authority with revocable release keys, encrypted cosign keys or KMS, and explicit GitHub-only updates without a signing key. SHA-256 verification, channels, prepared updates, rollback and startup confirmation remain available.
 - **Prepared updates and recovery:** cache the payload, manifest and matching engine before closing the app, apply prepared files offline, recover interrupted operations and repair damaged installation records. External prerequisites can still need the network.
 - **Application lifecycle:** normal close/save handling, relaunch after an apply failure or a no-op when requested, and cancellation through the process interface or Windows C++ client.
 - **Autonomous portable apps:** separate Windows/Linux archives with a bundled updater, local state and preserved data; update directly from the portable copy, including after moving its folder.
@@ -111,7 +111,9 @@ tools/build_linux_portable.sh build-portable-arm64 arm64
 
 ### Package an application
 
-Open CyInstallerStudio, create a project or import `cyinstaller.json`, select your compiled application folder and configure the release. The Studio saves its settings in `.cyinstaller/studio.json`, keeps private signing keys outside the project, and generates the same signed assets as the CLI. It requires no Node.js or Python at runtime and does not publish to GitHub. Generate each platform on its matching OS and architecture.
+Open CyInstallerStudio, create a project or import `cyinstaller.json`, select your compiled application folder and configure the release. The Studio saves its settings in `.cyinstaller/studio.json`, keeps private signing keys outside the project, and generates the same signed assets as the CLI. It requires no Node.js or Python at runtime. Optional GitHub Actions signing is a separate explicit command: it sends a draft and verifies the returned proof before any requested publication. Generate each platform on its matching OS and architecture.
+
+Choose the [trust mode](Documentation/Documentation.html#/en/security/trust-modes) before the first distribution. Sigstore/cosign requires a matching cosign v3.1.4+ executable within major 3, bundled with the needed public trust material. Users receive no secrets or KMS access. [Optional Actions signing](Documentation/Documentation.html#/en/publishing/signing-actions) can consume minutes; local signing and GitHub-only mode need none.
 
 Adapt the files in [templates/](templates/README.md), generate signing keys outside your repository and copy the public key into the manifest. With the built application in `dist/win-x64` and a matching changelog section:
 

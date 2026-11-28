@@ -1,3 +1,4 @@
+#include "cyi/security.hpp"
 // verify, repair and modify (docs/05-installer.md §6-8).
 
 #include "cyi/operations.hpp"
@@ -234,19 +235,9 @@ void release_payload_of(Receipt& r)
     } cleanup{tmp};
     auto src = make_release_source(r.github);
     src->fetch("v" + r.version, "update.json", tmp / L"update.json", {});
-    src->fetch("v" + r.version, "update.json.sig", tmp / L"update.json.sig", {});
-    const auto bytes     = read_file_bytes(tmp / L"update.json");
-    const auto sig_bytes = read_file_bytes(tmp / L"update.json.sig");
-    UpdateManifest um;
-    try {
-        um = UpdateManifest::parse(json::parse(bytes.begin(), bytes.end()));
-    } catch (const json::exception&) {
-        throw Error(ExitCode::IntegrityFailed, "the update.json of version " + r.version + " is not signed by the publisher");
-    }
-    if (um.app_id != r.app_id || um.version.to_string() != r.version ||
-        !verify_signature(bytes, std::string(sig_bytes.begin(), sig_bytes.end()),
-                          follow_key_rotations(um.key_rotations, r.app_id, r.publisher_key)))
-        throw Error(ExitCode::IntegrityFailed, "the update.json of version " + r.version + " is not signed by the publisher");
+    fetch_release_proofs(*src, "v" + r.version, tmp, installed_signing_policy(r));
+    const auto um = verify_installed_release(tmp / "update.json", r);
+    if (um.version.to_string() != r.version) throw Error(ExitCode::IntegrityFailed, "the repair release has the wrong version");
     if (const AssetRef* a = um.asset(os_name() + "-" + r.arch, "payload")) r.payload = {a->file, a->sha256, a->size};
 }
 
@@ -288,6 +279,7 @@ Receipt rebuild_receipt(const RepairRequest& req, EventSink& ev)
     r.engine_protocol = kProtocol;
     r.manifest_sha256 = sha256_file(dir / kEngineFolder / L"cyinstaller.json");
     r.publisher_key   = m.signing.publisher_key;
+    r.signing = m.signing;
     r.options         = info.value("options", json::object());
     r.components      = info.value("components", std::vector<std::string>{});
     r.options         = detail::current_options(m, r);

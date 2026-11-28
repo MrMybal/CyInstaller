@@ -23,6 +23,7 @@ struct Template {
 
 // clang-format off
 const Template kFrench[] = {
+    {"Use the Studio installer or managed portable archive to update Studio.", "Utilisez l’installeur du Studio ou son archive portable gérée pour mettre à jour le Studio."},
     {"package a bounded public root authorization document with the engine", "Embarquez avec le moteur un document public d’autorisation racine de taille limitée"},
     {"--rotate-from is only for the legacy Ed25519 mode", "--rotate-from concerne uniquement le mode Ed25519 d’origine"},
     {"GitHub CLI operation failed; check authentication, repository access and workflow configuration", "Échec de GitHub CLI ; vérifiez l’authentification, l’accès au dépôt et le workflow"},

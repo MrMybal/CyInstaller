@@ -5,7 +5,7 @@ description: Générer les fichiers de release avec signature facultative et rac
 section: Développeurs
 parent: quickstart
 order: 130
-sourceRevision: 7
+sourceRevision: 8
 previous: integration
 next: security
 ---
@@ -27,6 +27,8 @@ next: security
 Fournissez `--previous` avec le manifeste de mise à jour précédent pour les versions suivantes. Gardez `app.id` stable et préservez la chaîne de confiance. `release-manifest` convient si vous produisez déjà les fichiers individuellement ; consultez ses [options CLI](doc:cli#release-manifest).
 
 ## Créer les releases dans le Studio {#studio}
+
+Pour les installeurs du Studio lui-même, son téléchargement portable et son bouton de mise à jour, voir [installer et mettre à jour le Studio](#studio-distribution). Les champs du projet ci-dessous configurent l’application que vous distribuez.
 
 Lancez `CyInstallerStudio` en conservant `cyinstall` et `cyinstall-ui` à côté (`.exe` sous Windows). Créez un dossier de projet ou importez un `cyinstaller.json` existant. L’éditeur couvre l’identité, les exécutables par plateforme, les fichiers sources, les notes de version, les composants/options, les prérequis, l’intégration et la signature. Le manifeste avancé préserve les réglages absents des formulaires.
 
@@ -137,3 +139,11 @@ cyinstall release-sign-github --dir out/v1.0.0 --workflow sign-release.yml --ref
 Par défaut, le brouillon signé est conservé. La case explicite du Studio ou `--publish` publie **après** vérification. Une release déjà publiée n’est jamais écrasée. Le mode racine publie d’abord la prerelease publique de confiance indépendante. Assemblez toutes les plateformes dans un répertoire local cohérent avant l’envoi ; les fichiers sans rapport ne sont pas envoyés et les brouillons avec des fichiers supplémentaires inconnus sont refusés.
 
 Vous pouvez aussi finaliser localement avec `cyinstall release-sign --dir out/v1.0.0 --key /protected/publisher.key`. La commande vérifie chaque fichier déclaré, retire le marqueur d’attente et recalcule les empreintes. La publication manuelle après revue reste possible.
+
+## Installer et mettre à jour le Studio {#studio-distribution}
+
+Téléchargez la [release Studio](https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.0) pour Windows x64 ou Linux x64. Windows propose un setup `.exe` ; Linux propose `.run` et `.deb`. Les deux systèmes disposent aussi d’un `*-portable.zip` géré : extrayez toute l’archive et lancez `CyInstallerStudio` (`.exe` sous Windows). Linux nécessite glibc 2.28+ et les bibliothèques graphiques compatibles.
+
+Choisissez **Mettre à jour le Studio…** dans la barre latérale. Ce bouton ouvre l’updater du dossier `_cyinstall/` **du Studio lui-même**, indépendamment du projet applicatif ouvert. Enregistrez les changements lorsque le Studio demande à fermer ; annuler l’enregistrement/la fermeture garde le projet ouvert et empêche le remplacement pendant son exécution. Le `CyInstallerUpdate` portable offre le même parcours autonome. Gardez les projets portables dans `Projects/`, préservé pendant les mises à jour, ou hors du dossier du programme.
+
+Le manifeste de release du Studio utilise `signing.mode: github` et le dépôt `MrMybal/CyInstaller` ; aucune clé de signature ni aucun job Actions n’est nécessaire. Tant que ce dépôt est privé, le téléchargement initial manuel exige un accès GitHub et les recherches/mises à jour automatiques sont indisponibles. Elles deviennent accessibles lorsque le dépôt est rendu public. Gardez tous les fichiers générés ensemble pour que les copies installées et portables retrouvent le payload et le moteur de leur plateforme.

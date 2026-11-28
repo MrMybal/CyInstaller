@@ -16,6 +16,7 @@
       <p><sub>Application license</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
       <p><sub>Version</sub><br><a href="VERSION.md"><strong>0.1.0</strong></a><br><strong>IN DEVELOPMENT</strong></p>
       <p><sub>Windows x64<br>Linux x64 · arm64</sub></p>
+      <p><a href="https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.0">Download Studio 0.1.0</a></p>
     </td>
   </tr>
 </table>
@@ -56,7 +57,16 @@ The screenshots use a demonstration application. Available pages and options com
 
 ## Installation
 
-Build the engine from the source instructions below. Keep `cyinstall` and `cyinstall-ui` together, and add their directory to your command search path if desired. Reading the [complete manual](Documentation/Documentation.html#/en/overview) requires only a browser: open the local HTML file and keep its entire `DocData/` folder beside it.
+Download [Studio 0.1.0](https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.0) for your platform:
+
+| Platform | Install | Portable |
+| --- | --- | --- |
+| Windows x64 | [Setup .exe](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-win-x64-setup.exe) | [Portable .zip](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-win-x64-portable.zip) |
+| Linux x64 | [Installer .run](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-linux-x64-setup.run) · [Debian/Ubuntu .deb](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-linux-x64.deb) | [Portable .zip](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-linux-x64-portable.zip) |
+
+Run the installer, or extract the complete portable archive and start `CyInstallerStudio`. Choose **Update Studio…** in its sidebar for this copy's updater; portable copies can also launch `CyInstallerUpdate`. Keep portable projects in the preserved `Projects/` folder or outside the program directory. Studio uses GitHub-only verification without a signing key. While the repository is private, downloads require your GitHub access and automatic checks/updates remain unavailable; they become available when it is public.
+
+The downloadable Studio builds are x64. Linux builds target glibc 2.28+; arm64 remains a separate source build target. To use the engine directly, keep `cyinstall` and `cyinstall-ui` together, or follow the source instructions below. Reading the [complete manual](Documentation/Documentation.html#/en/overview) requires only a browser: open the local HTML file and keep its entire `DocData/` folder beside it.
 
 | Target | Runtime |
 | --- | --- |

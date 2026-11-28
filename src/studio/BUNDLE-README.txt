@@ -10,9 +10,10 @@ Conserver cyinstall et cyinstall-ui a cote du Studio.
 Creer un projet dans un dossier ou ouvrir son studio.json/cyinstaller.json.
 Choisir le dossier contenant l'application deja compilee, son executable,
 la version, le depot GitHub des releases et les notes de version.
-Generer ou choisir une cle de signature conservee hors du projet, des sources
-applicatives et des fichiers publies. Sauvegarder cette cle separement.
-Valider puis generer : le Studio produit localement les fichiers signes et
+Les nouveaux projets utilisent GitHub sans cle : aucune cle n'est necessaire
+pour valider ou generer. Pour signer, choisir Ed25519 ou une racine separee
+et conserver les cles privees hors du projet et des fichiers publies.
+Valider puis generer : le Studio produit localement les fichiers de release et
 les setups. Chaque systeme genere ses propres binaires. La signature facultative
 sur GitHub Actions se lance par une commande explicite separee ; elle envoie
 un brouillon et verifie la preuve retournee avant toute publication demandee.
@@ -24,7 +25,7 @@ dans la meme release GitHub. Le depot et les assets de l'application doivent
 etre accessibles anonymement pour les mises a jour en ligne.
 
 La copie portable contient CyInstallerUpdate.exe (Windows) ou CyInstallerUpdate
-(Linux). Cet updater verifie, telecharge et applique les mises a jour signees
+(Linux). Cet updater verifie, telecharge et applique les mises a jour
 directement depuis la copie portable, sans Studio, setup ou elevation.
 L'application peut aussi lancer _cyinstall/cyinstall-ui update ui --wait-pid
 <PID> --relaunch, avec .exe sous Windows. Ses appels a _cyinstall/cyinstall
@@ -47,9 +48,10 @@ beside Studio.
 
 Create a project or open its studio.json/cyinstaller.json. Select an already
 built application folder, main executable, version, GitHub release repository
-and release notes. Generate or select a signing key outside the project,
-application inputs and published files. Back up that private key separately.
-Validate and generate the signed release files and setups locally. Studio
+and release notes. New projects use GitHub-only verification: no key is needed
+to validate or generate. For signing, select Ed25519 or a separate root and
+keep private keys outside the project and published files.
+Validate and generate release files and setups locally. Studio
 only starts GitHub Actions signing through its separate explicit command,
 which uploads a draft and verifies the returned proof before any requested
 publication. Build Windows releases on Windows and Linux
@@ -61,7 +63,7 @@ Publish all generated files together in the same GitHub release. Application
 release assets must be anonymously readable for online updates.
 
 The portable copy includes CyInstallerUpdate.exe (Windows) or CyInstallerUpdate
-(Linux). It checks, downloads and applies signed updates directly from that
+(Linux). It checks, downloads and applies verified updates directly from that
 copy, without Studio, setup or elevation. Your app can also launch the local
 _cyinstall/cyinstall-ui update ui --wait-pid <PID> --relaunch (add .exe on Windows).
 Local _cyinstall/cyinstall check/startup/confirm calls automatically use this
@@ -80,14 +82,14 @@ development or documentation tools rather than linked runtime dependencies.
 Linux .run / .deb
 ----------------
 FR : Dans Paquet, choisir .run, .deb ou les deux. Le .deb requiert dpkg-deb
-et un mainteneur de paquet. Les mises a jour signées viennent de GitHub ; APT
+et un mainteneur de paquet. Les mises a jour verifiees viennent de GitHub ; APT
 installe le fichier .deb local verifie, sans depot APT editeur obligatoire.
 Le depot APT facultatif demande une URL HTTPS, une suite, des composants et
 une cle publique OpenPGP (gpg requis pour la valider). Son hebergement et sa
 publication restent separes. Les archives portables gardent leur propre mode.
 
 EN: On Package, choose .run, .deb or both. Debian output needs dpkg-deb and
-a package maintainer. Signed updates come from GitHub; APT installs the verified
+a package maintainer. Verified updates come from GitHub; APT installs the verified
 local .deb without requiring a publisher APT repository. Optional repository
 configuration needs an HTTPS URL, suite, components and an OpenPGP public key
 (gpg validates it). Repository hosting/publication remain separate. Portable
@@ -111,3 +113,25 @@ adopt the key at their next update), never the reverse. Choose local or
 Actions signing separately. Actions can consume minutes; local generation
 starts no job. Projects save no private key or private path. Read the security
 manual before distributing the first installer.
+
+Studio's own updates / Mises a jour du Studio
+-------------------------------------------
+FR : Installer le setup Windows, le .run/.deb Linux, ou extraire l'archive
+*-portable.zip. Dans le Studio, choisir "Mettre a jour le Studio" dans la barre
+laterale. Les projets non enregistres utilisent la fermeture normale et sa
+demande d'enregistrement. La version portable peut aussi lancer son
+CyInstallerUpdate local. Conserver les projets portables dans Projects/ ou
+hors du dossier du programme ; Projects/ est preserve pendant les mises a jour.
+Les distributions Studio utilisent le mode GitHub sans cle sur
+MrMybal/CyInstaller. Tant que le depot est prive, le telechargement initial
+demande votre connexion GitHub et les recherches/mises a jour automatiques
+ne sont pas accessibles. Elles fonctionneront lorsque le depot sera public.
+
+EN: Install the Windows setup or Linux .run/.deb, or extract *-portable.zip.
+Choose "Update Studio" in its sidebar. Unsaved projects use the normal close
+and save prompt. Portable Studio can also launch its local CyInstallerUpdate.
+Keep portable projects in Projects/ or outside the program folder; Projects/
+is preserved during updates. Studio distributions use GitHub-only verification
+from MrMybal/CyInstaller. While the repository is private, the initial download
+requires your GitHub login and automatic checks/updates are unavailable.
+They will work once the repository is public.

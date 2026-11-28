@@ -16,6 +16,7 @@
       <p><sub>Licence de l’application</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
       <p><sub>Version</sub><br><a href="VERSION.fr.md"><strong>0.1.0</strong></a><br><strong>EN DÉVELOPPEMENT</strong></p>
       <p><sub>Windows x64<br>Linux x64 · arm64</sub></p>
+      <p><a href="https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.0">Télécharger Studio 0.1.0</a></p>
     </td>
   </tr>
 </table>
@@ -56,7 +57,16 @@ Les captures utilisent une application de démonstration. Les pages et options d
 
 ## Installation
 
-Compilez le moteur selon les instructions ci-dessous. Gardez `cyinstall` et `cyinstall-ui` ensemble et ajoutez éventuellement leur dossier au chemin de recherche des commandes. Le [manuel complet](Documentation/Documentation.html#/fr/overview) se lit dans un navigateur : ouvrez le HTML local et conservez tout son dossier `DocData/` à côté.
+Téléchargez [Studio 0.1.0](https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.0) pour votre plateforme :
+
+| Plateforme | Installation | Portable |
+| --- | --- | --- |
+| Windows x64 | [Setup .exe](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-win-x64-setup.exe) | [Portable .zip](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-win-x64-portable.zip) |
+| Linux x64 | [Installateur .run](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-linux-x64-setup.run) · [Debian/Ubuntu .deb](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-linux-x64.deb) | [Portable .zip](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-linux-x64-portable.zip) |
+
+Lancez l’installeur, ou extrayez toute l’archive portable et démarrez `CyInstallerStudio`. Choisissez **Mettre à jour le Studio…** dans sa barre latérale pour ouvrir l’updater de cette copie ; les copies portables peuvent aussi lancer `CyInstallerUpdate`. Gardez les projets portables dans le dossier préservé `Projects/` ou hors du dossier du programme. Le Studio utilise la vérification GitHub sans clé de signature. Tant que le dépôt est privé, les téléchargements nécessitent votre accès GitHub et les recherches/mises à jour automatiques restent indisponibles ; elles deviennent accessibles lorsque le dépôt est public.
+
+Les binaires Studio proposés sont x64. Linux cible glibc 2.28+ ; arm64 reste une cible de compilation distincte depuis les sources. Pour utiliser directement le moteur, gardez `cyinstall` et `cyinstall-ui` ensemble, ou suivez les instructions de compilation ci-dessous. Le [manuel complet](Documentation/Documentation.html#/fr/overview) se lit dans un navigateur : ouvrez le HTML local et conservez tout son dossier `DocData/` à côté.
 
 | Cible | Exécution |
 | --- | --- |

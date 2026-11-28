@@ -1,4 +1,4 @@
-add_library(cyinstaller_studio_project STATIC project.cpp)
+add_library(cyinstaller_studio_project STATIC project.cpp self_update.cpp)
 target_include_directories(cyinstaller_studio_project PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(cyinstaller_studio_project PUBLIC cyinstall_core)
 cyi_apply_compile_options(cyinstaller_studio_project)

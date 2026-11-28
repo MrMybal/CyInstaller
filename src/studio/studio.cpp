@@ -1,4 +1,5 @@
 #include "studio.hpp"
+#include "self_update.hpp"
 #include <ctime>
 #include "dialogs.hpp"
 #include "cyui_include.hpp"
@@ -595,6 +596,11 @@ void Studio::draw() {
     for(int i=0;i<10;++i){ImGui::BeginDisabled(i!=0&&!project_);if(ImGui::Selectable(lang_=="fr"?titles_fr[i]:titles_en[i],page_==i)){page_=i;if(i==8)raw_=project_->manifest.dump(2);}ImGui::EndDisabled();}
     ImGui::EndDisabled();ImGui::Spacing();
     if(ImGui::Button(lang_=="fr"?"English":"Français")){lang_=lang_=="fr"?"en":"fr";}
+    ImGui::Spacing();ImGui::Separator();
+    ImGui::BeginDisabled(runner_.running());
+    if(ImGui::Button(tr("Update Studio…","Mettre à jour le Studio…"),ImVec2(-1,0)))
+        attempt([&]{open_self_update(engine_,lang_);});
+    ImGui::EndDisabled();
     ImGui::EndChild();ImGui::SameLine();ImGui::BeginGroup();
     ImGui::TextUnformatted(lang_=="fr"?titles_fr[page_]:titles_en[page_]);
     if(project_)ImGui::TextDisabled("%s%s",string_value(project_->manifest.value("app",json::object()),"name").c_str(),dirty_?" *":"");

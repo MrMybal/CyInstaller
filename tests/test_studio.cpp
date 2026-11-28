@@ -1,4 +1,5 @@
 #include "project.hpp"
+#include "self_update.hpp"
 #include <cyi/fs_util.hpp>
 #include <cyi/platform.hpp>
 #include <cyi/signing.hpp>
@@ -42,6 +43,25 @@ TEST_CASE("Studio round trip preserves the manifest and relative project paths")
 TEST_CASE("Studio unfinished projects can be saved and reopened for further editing") {
     Workspace w;auto p=w.project();p.save();const auto reopened=Project::open(p.project_file);
     CHECK_FALSE(reopened.validate({}, {}, false).empty());CHECK(reopened.manifest==p.manifest);
+}
+TEST_CASE("Studio self update resolves its own installed or moved portable engine") {
+    Workspace w;
+    const auto root = w.dir / "Studio";
+    const auto engine = root / "_cyinstall";
+    fs::create_directories(engine);
+    const auto updater = engine / exe_name("cyinstall-ui");
+    write_text_atomic(updater, "test updater");
+    CHECK(self_update_engine(root).empty());
+    write_json_atomic(engine / "app-install.json", {{"app_id", "example.other"}});
+    CHECK(self_update_engine(root).empty());
+    write_json_atomic(engine / "app-install.json", {{"app_id", kStudioAppId}});
+    CHECK(self_update_engine(root) == updater);
+    write_json_atomic(engine / "app-install.json", {{"app_id", kStudioAppId}, {"portable", true}, {"install_dir", "."}});
+    const auto moved = w.dir / "Moved Studio";
+    fs::rename(root, moved);
+    CHECK(self_update_engine(moved) == moved / "_cyinstall" / exe_name("cyinstall-ui"));
+    fs::remove(moved / "_cyinstall" / exe_name("cyinstall-ui"));
+    CHECK(self_update_engine(moved).empty());
 }
 TEST_CASE("Studio does not serialize a private key even through the advanced manifest") {
     Workspace w;auto p=w.project();p.manifest["app"]["description"]=generate_key_pair().secret_key;

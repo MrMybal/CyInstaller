@@ -1,9 +1,11 @@
 #include "studio.hpp"
+#include "self_update.hpp"
 #include <cyi/events.hpp>
 #include <cyi/platform.hpp>
 #include <cyi/text.hpp>
 #include <CLI11.hpp>
 #include <iostream>
+#include <csignal>
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
@@ -12,9 +14,17 @@
 
 using namespace cyi;
 
+#ifndef _WIN32
+namespace {
+volatile std::sig_atomic_t studio_close_requested = 0;
+void request_studio_close(int) { studio_close_requested = 1; }
+}
+#endif
+
 int studio_main(std::vector<std::string> args) {
     std::string project, lang="fr", capture, key;
-    bool validate=false, build=false;
+    bool validate=false, build=false, update_studio=false;
+    std::string updated_from;
     CLI::App cli{"CyInstallerStudio — installer authoring for Windows and Linux"};
     cli.set_version_flag("--version","CyInstallerStudio 0.1.0");
     cli.add_option("--project",project,"studio.json, cyinstaller.json or project folder");
@@ -22,6 +32,8 @@ int studio_main(std::vector<std::string> args) {
     cli.add_option("--capture-dir",capture,"Render page captures without desktop input");
     cli.add_flag("--validate",validate,"Validate the project, writing JSON diagnostics");
     cli.add_flag("--build",build,"Generate the project release without opening a window");
+    cli.add_flag("--update-studio",update_studio,"Open this Studio copy's update window");
+    cli.add_option("--cy-updated-from",updated_from,"Previous Studio version after an update");
     cli.add_option("--key",key,"Private key file, kept outside the project");
     std::string root_policy, provider, gh, workflow, workflow_ref;
     bool github_sign = false, publish = false;
@@ -36,6 +48,10 @@ int studio_main(std::vector<std::string> args) {
     try{cli.parse(static_cast<int>(argv.size()),argv.data());}catch(const CLI::ParseError& e){return cli.exit(e);}
     try {
         const auto engine=current_executable().parent_path();
+        if (update_studio) {
+            studio::open_self_update(engine, lang);
+            return 0;
+        }
         if (publish && !github_sign) throw std::runtime_error("--publish requires an explicit --sign-github request");
         const auto configure = [&](studio::Project& p) {
             if (!provider.empty()) p.signing_provider = provider;
@@ -70,7 +86,16 @@ int studio_main(std::vector<std::string> args) {
         {
             studio::Studio app(host,lang,engine,path_from_utf8(capture));
             if(!project.empty())app.open(path_from_utf8(project), configure, path_from_utf8(key));
-            while(!app.done()&&host.begin_frame()){app.frame();host.end_frame();}
+#ifndef _WIN32
+            std::signal(SIGTERM, request_studio_close);
+            std::signal(SIGINT, request_studio_close);
+#endif
+            while(!app.done()&&host.begin_frame()){
+#ifndef _WIN32
+                if (studio_close_requested) { studio_close_requested = 0; host.request_close(); }
+#endif
+                app.frame();host.end_frame();
+            }
         }
         host.destroy();
 #ifdef _WIN32
@@ -78,7 +103,7 @@ int studio_main(std::vector<std::string> args) {
 #endif
         return 0;
     }catch(const std::exception& e){
-        if(validate||build||!capture.empty()){std::cout<<json({{"code",1},{"message",e.what()}}).dump()<<'\n';return 1;}
+        if(validate||build||update_studio||!capture.empty()){std::cout<<json({{"code",1},{"message",e.what()}}).dump()<<'\n';return 1;}
         ui::show_message(widen(e.what()),ui::MessageIcon::error);return 1;
     }
 }

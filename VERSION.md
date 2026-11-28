@@ -22,6 +22,10 @@
 
 ## Recent changes in 0.1.0
 
+- Studio is distributed as a Windows x64 setup, Linux x64 `.run`/`.deb` and managed portable archives for both systems. Its sidebar opens its own updater and preserves the project's normal save/close flow. Linux binaries target glibc 2.28+.
+- Studio's own releases use GitHub-only verification from `MrMybal/CyInstaller`. While the repository is private, manual downloads require access and automatic runtime updates are unavailable; they become available when it is public. Linux arm64 remains a separate source build target.
+- `{app.main_executable}` resolves the current platform's executable for shared installer manifests and shortcuts.
+
 - Prepared updates cache the application manifest and supplied release engine alongside the payload. The verified set can be applied offline; external prerequisites or network-dependent hooks can still require a connection.
 - The update window prepares files while the application stays open, then asks it to close normally. Requested relaunch also attempts to restart the installed version after an apply failure or a no-op. Delegated engines retain their actual exit code.
 - Applications can request cancellation through the Windows C++ client or operating-system process interface, including when the engine relocates or elevates itself.

@@ -4,7 +4,7 @@ title: Application manifest
 description: Understand the sections of cyinstaller.json and how paths and variables are resolved.
 section: Reference
 order: 200
-revision: 2
+revision: 3
 previous: quickstart
 next: manifest-fields
 ---
@@ -30,6 +30,7 @@ Paths use `/` in the manifest. The engine normalizes them for the platform. Expa
 | Variables | Meaning |
 | --- | --- |
 | `{app.id}`, `{app.name}`, `{app.publisher}`, `{app.file_name}` | Application identity and display values. |
+| `{app.main_executable}` | Main executable path for the current platform; combine with `{install_dir}/` for a native shortcut. |
 | `{version}`, `{os}`, `{arch}` | Selected application version and platform. |
 | `{install_dir}` | Resolved installation root. |
 | `{options.<id>}` | The resolved value of an option. |

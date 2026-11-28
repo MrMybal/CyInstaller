@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "app": {
+    "id": "cyberalien.cyinstallerstudio",
+    "name": "CyInstallerStudio",
+    "file_name": "CyInstallerStudio",
+    "publisher": "Cyberalien",
+    "description": {
+      "en": "Create Windows and Linux installers and portable releases with CyInstaller.",
+      "fr": "Créer des installateurs Windows et Linux et des releases portables avec CyInstaller."
+    },
+    "icon": "assets/cyinstaller.ico",
+    "license": "assets/LICENSE.txt"
+  },
+  "source": { "github": "MrMybal/CyInstaller" },
+  "platforms": {
+    "windows": { "archs": ["x64"], "main_executable": "CyInstallerStudio.exe" },
+    "linux": { "archs": ["x64", "arm64"], "main_executable": "CyInstallerStudio" }
+  },
+  "install": {
+    "scopes": ["user", "machine"],
+    "default_scope": "user",
+    "allow_custom_dir": true
+  },
+  "files": { "mutable": [] },
+  "integration": {
+    "shortcuts": [
+      { "location": "start_menu", "name": "CyInstallerStudio", "target": "{install_dir}/{app.main_executable}" }
+    ]
+  },
+  "processes": { "close_strategy": "ask", "graceful_timeout_s": 30 },
+  "update": {
+    "channels": ["stable", "beta"],
+    "default_channel": "stable",
+    "confirm_startup": false
+  },
+  "portable": {
+    "windows": true,
+    "linux": true,
+    "config": "UserData/config",
+    "data": "UserData/data",
+    "cache": "UserData/cache",
+    "logs": "UserData/logs",
+    "preserve": ["Projects"]
+  },
+  "linux_packages": {
+    "run": true,
+    "deb": {
+      "enabled": true,
+      "package": "cyinstallerstudio",
+      "maintainer": "Cyberalien",
+      "depends": "libc6 (>= 2.28), libcurl4 | libcurl4t64",
+      "section": "devel"
+    }
+  },
+  "signing": { "mode": "github" }
+}

@@ -4,7 +4,7 @@ title: Manifeste d’application
 description: Comprendre les sections de cyinstaller.json et la résolution des chemins et variables.
 section: Référence
 order: 200
-sourceRevision: 2
+sourceRevision: 3
 previous: quickstart
 next: manifest-fields
 ---
@@ -30,6 +30,7 @@ Les chemins du manifeste utilisent `/`. Le moteur les normalise selon la platefo
 | Variables | Sens |
 | --- | --- |
 | `{app.id}`, `{app.name}`, `{app.publisher}`, `{app.file_name}` | Identité et présentation de l’application. |
+| `{app.main_executable}` | Chemin de l’exécutable principal pour la plateforme courante ; à combiner avec `{install_dir}/` pour un raccourci natif. |
 | `{version}`, `{os}`, `{arch}` | Version de l’application et plateforme sélectionnées. |
 | `{install_dir}` | Racine d’installation résolue. |
 | `{options.<id>}` | Valeur résolue d’une option. |

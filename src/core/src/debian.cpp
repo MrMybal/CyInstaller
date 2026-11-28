@@ -276,8 +276,16 @@ json register_debian_package(const fs::path& install_dir, bool remove, EventSink
     validate_debian_installation(r);
     const auto file = receipt_path(Scope::Machine, r.app_id);
     if (remove) {
-        if (const auto old = load_receipt(Scope::Machine, r.app_id); old && old->package_name == r.package_name)
-            fs::remove(file);
+        // The package leaves (apt remove/purge, with or without CyInstaller): its registration, its
+        // rollback point and the packages kept for them go with it, dpkg does not know these files.
+        if (const auto old = load_receipt(Scope::Machine, r.app_id); !old || old->package_name == r.package_name) {
+            std::error_code ec;
+            fs::remove(file, ec);
+            std::vector<std::string> errors;
+            remove_tree(app_state_dir(Scope::Machine, r.app_id), errors);
+            remove_tree(app_user_state_dir(Scope::Machine, r.app_id) / "cache", errors);
+            for (const auto& error : errors) events.log(LogLevel::Warn, error);
+        }
     } else {
         if (const auto old = load_receipt(Scope::Machine, r.app_id)) {
             if (old->package_name != r.package_name || old->install_dir != r.install_dir)
@@ -370,6 +378,12 @@ json uninstall_debian_package(const Receipt& r, bool purge, OperationContext& ct
     fs::remove(receipt_path(r.scope, r.app_id));
     std::vector<std::string> cleanup_errors;
     remove_tree(app_state_dir(r.scope, r.app_id), cleanup_errors);
+    // The per-user part is that of the person who uninstalls: the packages they downloaded, and with
+    // a purge their update settings too.
+    const fs::path user_state = app_user_state_dir(r.scope, r.app_id);
+    remove_tree(purge ? user_state : user_state / "cache", cleanup_errors);
+    std::error_code ignored;
+    if (!purge) fs::remove(user_state / "startup.json", ignored);
     for (const auto& error : cleanup_errors) events.log(LogLevel::Warn, error);
     events.step("deb_remove", StepStatus::Done);
     return {{"code", 0}, {"status", "ok"}, {"app_id", r.app_id}, {"package", r.package_name}, {"package_manager", "apt"},

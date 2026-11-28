@@ -87,7 +87,8 @@ def main():
         'linux_packages': {'run': True, 'deb': {'enabled': True, 'package': package, 'maintainer': 'Example <packages@example.invalid>'}},
     }
     changelog = work / 'project' / 'CHANGELOG.md'
-    changelog.write_text('## [1.1.0]\n\n- Update.\n\n## [1.0.0]\n\n- Initial.\n')
+    changelog.write_text('## [1.2.0]\n\n<!-- cyinstaller: severity=critical -->\n- Mandatory.\n\n'
+                         '## [1.1.0]\n\n- Update.\n\n## [1.0.0]\n\n- Initial.\n')
 
     def release(version, destination=None):
         manifest_file.write_text(json.dumps(manifest))
@@ -99,6 +100,7 @@ def main():
 
     v1 = release('1.0.0')
     v2 = release('1.1.0')
+    later = release('1.2.0', work / 'later')   # mandatory, published during the installed lifecycle only
     deb1, deb2 = [directory / f'DebTest-{version}-linux-x64.deb' for directory, version in [(v1, '1.0.0'), (v2, '1.1.0')]]
     check(deb1.is_file() and (v1 / 'DebTest-1.0.0-linux-x64-setup.run').is_file(), 'same release contains selected .deb and .run formats')
     update = json.loads((v2 / 'update.json').read_text())
@@ -115,6 +117,11 @@ def main():
     execute(['dpkg-deb', '-e', deb1, control])
     check(all((control / name).stat().st_mode & 0o111 for name in ['preinst', 'postinst', 'prerm']), 'native package lifecycle scripts are executable')
     check((extracted / f'usr/share/applications/{package}.desktop').is_file(), 'native desktop launcher is part of the package')
+    packed = work / 'packed.deb'
+    result = engine('pack', '--manifest', manifest_file, '--payload', v1 / 'DebTest-1.0.0-linux-x64.zip', '--version', '1.0.0',
+                    '--out', packed, '--format', 'deb')
+    check(packed.is_file() and result.get('file') == str(packed) and result.get('format') == 'deb',
+          'pack --format deb writes a single package and reports it')
 
     manifest['linux_packages']['run'] = False
     only_deb = release('1.1.0', work / 'deb-only')
@@ -202,15 +209,29 @@ def main():
             check(result['current_version'] == '1.1.0', 'external APT upgrade refreshes CyInstaller registration')
             execute([installed_cli, '--json', 'rollback'])
             check((root / 'version.txt').read_text().strip() == '1.0.0', 'native rollback remains valid after an external APT upgrade')
+            # A third, mandatory release: the caches keep two versions, and leaving it is not an error.
+            shutil.copytree(later, releases / repo / 'v1.2.0')
+            execute([*user_command, 'update', '--download-only'], expected=102)
+            execute([installed_cli, '--json', 'update', '--apply'])
+            state = Path('/var/lib/cyinstaller/apps') / app_id
+            user_cache = Path(invoking_user.pw_dir) / '.local/share/cyinstaller/machine-apps' / app_id / 'cache'
+            cached = sorted(p.name for cache in (state / 'cache', user_cache) if cache.is_dir() for p in cache.iterdir())
+            check((root / 'version.txt').read_text().strip() == '1.2.0' and any(n == 'DebTest-1.2.0-linux-x64.deb' for n in cached)
+                  and not any('-1.1.0-' in n or n == 'cyinstaller-1.1.0.json' for n in cached),
+                  'only the installed and the previous package stay cached')
+            execute([installed_cli, '--json', 'rollback'])
+            check((root / 'version.txt').read_text().strip() == '1.0.0', 'leaving a mandatory version is a successful rollback')
             installed_cli.unlink()
             execute([cli, '--json', '--scope', 'machine', 'uninstall', '--app', app_id, '--yes'])
             check(not installed_cli.exists(), 'uninstall removes the package through real APT/dpkg even if the bundled engine was deleted')
+            check(not state.exists() and not user_cache.exists(), 'uninstall leaves no cached package behind')
             if 'apt_release' in locals():
                 execute(['apt-get', '-y', 'install', next(apt_release.glob('*.deb'))])
                 source = Path(f'/etc/apt/sources.list.d/{package}.sources')
                 check(source.is_file() and 'Signed-By:' in source.read_text(), 'opt-in APT configuration is installed by the real package')
                 execute(['apt-get', '-y', 'purge', package])
                 check(not source.exists(), 'APT purge removes the package-supplied repository source')
+                check(not state.exists(), 'a removal through APT alone leaves no CyInstaller state')
         finally:
             fixture.close()
             subprocess.run(['apt-get', '-y', 'purge', package], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)

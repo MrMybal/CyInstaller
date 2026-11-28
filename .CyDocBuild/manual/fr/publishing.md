@@ -5,7 +5,7 @@ description: Générer les fichiers signés et raccorder une application au work
 section: Développeurs
 parent: quickstart
 order: 130
-sourceRevision: 3
+sourceRevision: 4
 previous: integration
 next: security
 ---
@@ -51,7 +51,7 @@ Dans **Paquet → Formats d’installation Linux** du Studio, sélectionnez **.r
 
 Remplacez l’identité du paquet, le mainteneur et les dépendances d’exemple par vos valeurs. `package` vaut `app.id` par défaut ; un nom Debian utilise des lettres minuscules, chiffres, `+`, `.` ou `-` et comporte au moins deux caractères. L’architecture Debian est `amd64` pour `x64`, ou `arm64` ; une préversion SemVer comme `1.2.0-beta.1` devient `1.2.0~beta.1` dans la base des paquets. La release et l’application affichent toujours le SemVer original.
 
-Générez sur l’architecture Linux correspondante avec `dpkg-deb` disponible ; la génération ne nécessite ni root ni fakeroot. `release` ajoute `App-1.2.0-linux-x64.deb` et son entrée signée `assets.linux-x64.deb`. Mettre `run` à `false` omet le `.run` et le setup en ligne ; les assets payload/moteur normaux restent présents. Pour un installateur individuel, `make-setup --format run` et `make-setup --format deb` reprennent les arguments manifeste/payload/version/sortie existants. Windows utilise `--format exe` ou le défaut `native`.
+Générez sur l’architecture Linux correspondante avec `dpkg-deb` disponible ; la génération ne nécessite ni root ni fakeroot. `release` ajoute `App-1.2.0-linux-x64.deb` et son entrée signée `assets.linux-x64.deb`. Mettre `run` à `false` omet le `.run` et le setup en ligne ; les assets payload/moteur normaux restent présents. Pour un installateur individuel, `pack --format run` et `pack --format deb` reprennent les arguments manifeste/payload/version/sortie existants. Windows utilise `--format exe` ou le défaut `native`.
 
 Le `.run` conserve les périmètres utilisateur/machine, composants et hooks de CyInstaller. Le `.deb` est un paquet machine fixe sous `/opt/<app.id>`, avec tous les composants, son updater local et un lanceur de bureau. Le champ Debian `Depends` gère les dépendances système ; les hooks d’installation, actions anciennes et pages interactives de composants/options CyInstaller ne sont pas exécutés par le paquet natif. Gardez les données personnelles dans les emplacements XDG normaux de l’application, hors de l’arborescence `/opt` du paquet. N’écrasez pas une installation `.run` avec un `.deb` ; effectuez d’abord une migration.
 

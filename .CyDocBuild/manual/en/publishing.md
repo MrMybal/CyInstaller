@@ -5,7 +5,7 @@ description: Generate signed release assets and connect an application to the re
 section: Developers
 parent: quickstart
 order: 130
-revision: 3
+revision: 4
 previous: integration
 next: security
 ---
@@ -51,7 +51,7 @@ In Studio's **Package → Linux installer formats**, select **.run**, **.deb**, 
 
 Replace the example package identity, maintainer and dependencies with your own values. `package` defaults to `app.id`; Debian names must use lowercase letters, digits, `+`, `.` or `-` and have at least two characters. The Debian architecture is `amd64` for `x64`, or `arm64`; a SemVer prerelease such as `1.2.0-beta.1` becomes `1.2.0~beta.1` in the package database. The release and application still report the original SemVer.
 
-Build on the matching Linux architecture with `dpkg-deb` available; package generation does not require root or fakeroot. `release` adds `App-1.2.0-linux-x64.deb` and its signed `assets.linux-x64.deb` entry. Setting `run` to `false` omits `.run` and the online setup; regular payload/engine assets remain. For individual installers, `make-setup --format run` and `make-setup --format deb` use the existing manifest/payload/version/output arguments. Windows uses `--format exe` or the default `native`.
+Build on the matching Linux architecture with `dpkg-deb` available; package generation does not require root or fakeroot. `release` adds `App-1.2.0-linux-x64.deb` and its signed `assets.linux-x64.deb` entry. Setting `run` to `false` omits `.run` and the online setup; regular payload/engine assets remain. For individual installers, `pack --format run` and `pack --format deb` use the existing manifest/payload/version/output arguments. Windows uses `--format exe` or the default `native`.
 
 The `.run` installer keeps CyInstaller's user/machine scope, component and hook behavior. The `.deb` is a fixed machine-wide package under `/opt/<app.id>` with all components, its local updater and a desktop launcher. Debian `Depends` handles system dependencies; CyInstaller's install hooks, legacy actions and interactive component/options pages are not run by the native package. Keep personal application data in the application's normal XDG locations, outside the package's `/opt` tree. Do not overwrite a `.run` installation with a `.deb`; migrate first.
 

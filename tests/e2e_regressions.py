@@ -167,7 +167,8 @@ def main():
     app_id = 'example.regress3'
     man = folder / 'repo' / '.cyinstaller' / 'cyinstaller.json'
     man.parent.mkdir(parents=True)
-    shutil.copy2(manifest(folder / 'tmp', app_id, key=(folder / 'private' / 'publisher.pub').read_text().strip()), man)
+    shutil.copy2(manifest(folder / 'tmp', app_id, {'update': {'channels': ['stable', 'beta']}},
+                          key=(folder / 'private' / 'publisher.pub').read_text().strip()), man)
     dist = folder / 'dist'
     (dist / 'data').mkdir(parents=True)
     shutil.copy2(sample, dist / EXE)
@@ -203,6 +204,17 @@ def main():
     check(code == 0 and (where / 'version.txt').read_text() == '1.1.0', 'applied with the releases unreachable (code %d %s)' % (code, result.get('message', '')))
     check(not any(p.suffix in ('.zip', '.verified') or p.name.startswith('cyinstaller-') for p in (state / 'cache').iterdir()),
           'nothing downloaded is left in the cache')
+
+    print('the beta channel keeps what it prepared when the newest release is a stable one')
+    e, where, state = fresh('offline-beta')
+    check(run(e, 'config', 'set', 'channel', 'beta', '--app', app_id)[0] == 0, 'channel = beta')
+    check(run(e, 'update', '--app', app_id, '--download-only')[0] == 102, 'download only: ready (102)')
+    os.rename(folder / 'releases', folder / 'releases-away')
+    checked = run(e, 'check', '--app', app_id)[0]
+    code, result = run(e, 'update', '--app', app_id, '--apply')
+    os.rename(folder / 'releases-away', folder / 'releases')
+    check(checked == 102, 'check without the network answers from the cache (code %d)' % checked)
+    check(code == 0 and (where / 'version.txt').read_text() == '1.1.0', 'applied with the releases unreachable (code %d %s)' % (code, result.get('message', '')))
 
     print('the cached package is verified again before it is installed')
     e, where, state = fresh('tampered')

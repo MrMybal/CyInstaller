@@ -1109,7 +1109,7 @@ int main(int argc, char** cargv)
                         pack_req.cli_exe.parent_path(), pack_req.version, system_arch(), work, pack_req.out_file, session.events());
                 } catch (...) { std::vector<std::string> errors; remove_tree(work, errors); throw; }
                 std::vector<std::string> errors; remove_tree(work, errors);
-                r = {{"out", path_to_utf8(pack_req.out_file)}, {"format", "deb"}};
+                r = {{"file", path_to_utf8(pack_req.out_file)}, {"format", "deb"}};
             } else r = pack_setup(pack_req);
             r["code"]    = 0;
             r["status"]  = "ok";

@@ -171,7 +171,7 @@ std::optional<Fetched> cached_update(const Receipt& r, const std::string& channe
             if (!exact_version.empty()) {
                 const auto wanted = SemVer::parse(exact_version);
                 if (!wanted || f.um.version != *wanted) continue;
-            } else if (!channel.empty() && f.um.channel != channel) continue;
+            } else if (channel == "stable" && f.um.channel != "stable") continue;   // beta also takes the stable releases
             if (!newest || f.um.version > newest->um.version) newest = std::move(f);
         } catch (const std::exception&) {
             // a damaged cache is ignored
@@ -278,6 +278,35 @@ std::optional<Fetched> cached_debian_version(const Receipt& r, const std::string
         } catch (const std::exception&) {}
     }
     return std::nullopt;
+}
+
+// A native package keeps what a rollback and a repair need (the installed version and the one before
+// it) and what is being installed. The packages, manifests and signed descriptions of every other
+// version leave the cache: nothing else ever removes them, dpkg does not know these copies.
+void prune_debian_cache(const fs::path& cache, const Receipt& r, const std::vector<std::string>& keep)
+{
+    const auto kept = [&](const std::string& version) {
+        return !version.empty() && std::find(keep.begin(), keep.end(), version) != keep.end();
+    };
+    const std::string       package = "-" + platform_of(r) + ".deb";
+    std::error_code         ec;
+    std::vector<fs::path>   unused;
+    for (const auto& entry : fs::directory_iterator(cache, ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        std::string name = path_to_utf8(entry.path().filename());
+        if (name.ends_with(".verified")) name.erase(name.size() - 9);
+        if (name.ends_with(package)) {   // <file name>-<version>-<platform>.deb
+            const std::string stem = name.substr(0, name.size() - package.size());
+            if (std::none_of(keep.begin(), keep.end(), [&](const std::string& v) { return !v.empty() && stem.ends_with("-" + v); }))
+                unused.push_back(entry.path());
+        } else if (name.starts_with("cyinstaller-") && name.ends_with(".json")) {
+            if (!kept(name.substr(12, name.size() - 17))) unused.push_back(entry.path());
+        }
+    }
+    for (const auto& entry : fs::directory_iterator(cache / "debian-releases", ec))
+        if (!kept(path_to_utf8(entry.path().filename()))) unused.push_back(entry.path());
+    std::vector<std::string> errors;
+    for (const auto& path : unused) remove_tree(path, errors);
 }
 
 void prepare_debian_previous(ReleaseSource& src, const Receipt& r, OperationContext& ctx, EventSink& events)
@@ -980,7 +1009,10 @@ json update_installation(const UpdateRequest& req, OperationContext& ctx)
 
     const AssetRef* asset = um.asset(platform_of(r), !r.package_name.empty() ? "deb" : r.portable ? "portable_payload" : "payload");
     if (!asset) throw Error(ExitCode::InvalidArgs, "version " + um.version.to_string() + " has no package for " + platform_of(r));
-    if (!r.package_name.empty()) validate_debian_installation(r);
+    if (!r.package_name.empty()) {
+        validate_debian_installation(r);
+        prune_debian_cache(cache_dir(r), r, {r.version, r.previous_version, um.version.to_string()});
+    }
     const fs::path payload = obtain_asset(*src, r, um, *asset, "download", ctx, ev);
     // Everything the installation needs is here before the application is asked to quit: a prepared
     // update ("ready") is applied without the network.
@@ -1018,6 +1050,10 @@ json update_installation(const UpdateRequest& req, OperationContext& ctx)
             throw Error(ExitCode::IntegrityFailed, "the Debian manifest publisher key is not authorized by the signed rotation chain");
         result = apply_debian_package(r, *next.manifest, payload, asset->sha256, asset->size, um.version.to_string(),
                                       req.reinstall, req.relaunch, req.relaunch_args, ctx, ev);
+        // Installed: only this version and the one a rollback goes back to stay cached, in the
+        // protected cache and in the cache of the person who prepared the update.
+        const std::string before = um.version.to_string() == r.version ? r.previous_version : r.version;
+        for (const fs::path& cache : {cache_dir(r), user_cache_dir(r)}) prune_debian_cache(cache, r, {um.version.to_string(), before});
     } else result = apply_update(*src, o, um, *asset, payload, req, ctx, ev);
     if (oplog) result["log"] = path_to_utf8(oplog->path());
     return result;
@@ -1126,7 +1162,13 @@ json run_rollback(const RollbackRequest& req, OperationContext& ctx)
         auto restored = find_installed(r.app_id, r.scope);
         if (restored) { restored->previous_version.clear(); save_receipt(*restored); }
         clear_pending_confirmation(r.scope, r.app_id);
-        run_skip(r.app_id, r.scope, r.version);
+        // The version left is not offered again at the next check, unless it is mandatory: the
+        // rollback is done either way, a refused "skip" must not turn it into an error.
+        try {
+            run_skip(r.app_id, r.scope, r.version);
+        } catch (const std::exception& e) {
+            ctx.events.log(LogLevel::Debug, std::string("version not marked as skipped: ") + e.what());
+        }
         result["status"] = "rolled_back";
         return result;
     }

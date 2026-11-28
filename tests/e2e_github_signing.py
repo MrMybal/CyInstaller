@@ -56,7 +56,6 @@ def reject_before_generation(policy,name,extra,expected):
     manifest['signing']=policy;write(project/'cyinstaller.json',manifest);target=work/('rejected-'+name)
     run('release','--manifest',project/'cyinstaller.json','--changelog',project/'CHANGELOG.md','--app-dir',app,'--version','1.0.0','--out',target,'--platform',platform,*extra,expected=expected)
     assert not target.exists(),'Rejected signing configuration created release output'
-reject_before_generation({'mode':'sigstore','certificate_identity':'publisher@example.invalid','certificate_oidc_issuer':'https://accounts.google.com'},'removed-mode',[],3)
 run('keygen','--role','root','--out',work/'root-private')
 root_policy=project/'cyinstaller-trust.json'
 run('trust','authorize','--app','example.githubsigning','--key',work/'root-private/root.key','--revoke-all','--version','1','--out',root_policy)

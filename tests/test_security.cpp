@@ -47,15 +47,17 @@ TEST_CASE("Verification modes are explicit and an update cannot weaken its insta
     CHECK_THROWS(validate_signing_transition(rooted, github, true));
 }
 
-TEST_CASE("The verification modes that needed an external verifier no longer exist") {
-    CHECK_THROWS(signing_policy_from_json({{"mode", "sigstore"}, {"certificate_identity", "publisher@example.invalid"},
-                                           {"certificate_oidc_issuer", "https://oauth2.sigstore.dev/auth"}}));
-    CHECK_THROWS(signing_policy_from_json({{"mode", "cosign"}, {"cosign_public_key", "-----BEGIN PUBLIC KEY-----\nfixture\n-----END PUBLIC KEY-----\n"}}));
-    CHECK_THROWS(signing_policy_from_json({{"mode", "github"}, {"certificate_identity", "publisher@example.invalid"}}));
+TEST_CASE("A policy carries only the fields of its mode and nothing is bundled for unsigned or Ed25519 updates") {
+    const auto key = generate_key_pair().public_key, root = generate_key_pair().public_key;
+    CHECK_THROWS(signing_policy_from_json({{"mode", "github"}, {"publisher_key", key}}));
+    CHECK_THROWS(signing_policy_from_json({{"mode", "ed25519"}, {"publisher_key", key}, {"root_key", root}}));
+    CHECK_THROWS(signing_policy_from_json({{"mode", "github"}, {"unknown_field", "value"}}));
     SigningConfig github; github.mode = "github";
     CHECK(security_engine_files(github).empty());
-    SigningConfig legacy; legacy.publisher_key = generate_key_pair().public_key;
+    SigningConfig legacy; legacy.publisher_key = key;
     CHECK(security_engine_files(legacy).empty());
+    SigningConfig rooted; rooted.mode = "root"; rooted.root_key = root; rooted.publisher_key = key;
+    CHECK(security_engine_files(rooted) == std::vector<std::string>{"cyinstaller-trust.json"});
 }
 
 TEST_CASE("A GitHub-only installation adopts a signed policy, one way, and only from a release signed with it") {

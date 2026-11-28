@@ -43,7 +43,6 @@ const Template kFrench[] = {
     {"refuse to replace assets of an already published release", "Refus de remplacer les fichiers d’une release déjà publiée"},
     {"root publishing requires the root verification mode", "La publication d’autorisations racine nécessite le mode de vérification racine"},
     {"signing: {}", "Signature : {}"},
-    {"the Debian manifest differs from the verified signing policy", "Le manifeste Debian diffère de la politique de signature vérifiée"},
     {"the GitHub signing workflow did not succeed; the release remains a draft", "Le workflow de signature GitHub a échoué ; la release reste un brouillon"},
     {"the application manifest differs from the verified signing policy", "Le manifeste applicatif diffère de la politique de signature vérifiée"},
     {"the draft contains other assets; assemble the complete multi-platform release locally first", "Le brouillon contient d’autres fichiers ; assemblez d’abord la release multiplateforme complète en local"},

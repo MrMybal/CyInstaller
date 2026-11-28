@@ -5,7 +5,9 @@ description: Check for signed updates, choose when to apply them and recover the
 section: Manual
 parent: overview
 order: 30
-revision: 1
+revision: 3
+previous: maintenance
+next: troubleshooting
 ---
 
 ## Check and choose {#check}
@@ -14,10 +16,18 @@ An application can offer CyInstaller's update window or display update informati
 
 ```sh
 cyinstall check --app example.demo
-cyinstall config --app example.demo --channel beta
+cyinstall config --app example.demo set channel beta
 ```
 
 `stable` selects stable releases. `beta` can also select prereleases. Version comparison uses SemVer rather than the publication date, so a maintenance release for an older branch does not supersede a newer version. `check --auto` respects the configured check interval and automatic-check preference.
+
+## Update a portable copy directly {#portable}
+
+Open `CyInstallerUpdate.exe` beside the portable application on Windows, or `CyInstallerUpdate` on Linux. The window checks for releases, displays the portable folder being updated and handles the signed download/replacement. Accept the update and let the application close when requested. Studio and an installer are not required.
+
+The publisher must provide portable update assets for your platform. The updater keeps your declared local data folders and stores its settings, receipt, cache and previous version in `_cyinstall/`. Keep this folder with the application when moving or copying it. Each copy has independent state, including when a normally installed version of the same application also exists. The portable folder must be writable; the updater does not request administrator rights.
+
+For command-line use, run `_cyinstall/cyinstall check`, `_cyinstall/cyinstall update` or `_cyinstall/cyinstall rollback` from the portable folder (add `.exe` on Windows). These commands automatically target that copy. `--download-only`, `--apply`, `startup` and `confirm` use the same local state. Repair requires re-extracting a known portable archive while preserving your data; to remove a portable copy, back up its data and delete its folder.
 
 ## Download now, apply later {#apply}
 
@@ -43,3 +53,15 @@ Rollback restores the version retained by the last successful update. Only one p
 When the publisher enables `update.confirm_startup`, the application must call `startup` early and `confirm` once its interface and data are ready. Too many unconfirmed starts produce code `103`, allowing the application to open the rollback suggestion window. That window lets the user restore the previous version or keep the new one.
 
 See [application integration](doc:integration#startup) for the host-side calls and [update manifest](doc:update-manifest) for release metadata.
+
+## Walk through one complete update {#walkthrough}
+
+Use an isolated managed installation such as `1.0.0` and a higher signed release such as `1.1.0` available from its configured distribution repository. Local release generation alone does not publish it. Application users normally use their application’s update command; these engine calls are also useful to developers validating the integration. Replace `example.demo` with the actual ID and use the installed engine.
+
+```steps
+{"items": [{"title": "Check manually", "body": "Run `cyinstall check --app example.demo` without `--auto` for an explicit user request.", "result": "Code `100` identifies an available update, and `102` means it is already downloaded and ready; `0` means no update is selected. Other results need diagnosis, not an “up to date” message.", "troubleshooting": "Check the configured channel, release version, anonymous asset access and [network/signature symptoms](doc:troubleshooting#downloads)."}, {"title": "Download without changing the application", "body": "Run `cyinstall update --app example.demo --download-only`.", "result": "Code `102` indicates that the verified update is ready. The installed application has not yet been replaced.", "troubleshooting": "Keep the error and check connectivity, available space and original signed assets. Never bypass signature verification."}, {"title": "Save work and apply", "body": "Save documents and close the application, then run `cyinstall update --app example.demo --apply`. An application integration instead hands off with its real `--wait-pid` and handles normal close requests.", "result": "The engine applies the update, requesting elevation if protected changes require it. Starting the application shows the new version.", "troubleshooting": "If the application is still open or elevation is cancelled, resolve that condition and retry; do not start a second updater."}, {"title": "Confirm a healthy start", "body": "Exercise the application’s normal startup. When confirmation is enabled, its integration calls `confirm` only after initialization succeeds.", "result": "The new version runs with the intended settings and data. A previous version is available for [rollback](doc:updates#rollback) when retained.", "troubleshooting": "If startup is unhealthy, preserve user data and follow the startup/rollback guidance above."}]}
+```
+
+```diagram
+{"type": "flow", "title": "Update checkpoints", "description": "Downloading verifies the release before managed files change; confirmation follows a healthy application start.", "nodes": [{"id": "check", "label": "Check", "x": 0, "y": 0}, {"id": "download", "label": "Download", "x": 300, "y": 0}, {"id": "apply", "label": "Apply", "x": 0, "y": 150}, {"id": "confirm", "label": "Confirm", "x": 300, "y": 150}], "edges": [{"from": "check", "to": "download", "label": "100"}, {"from": "download", "to": "apply", "label": "102"}, {"from": "apply", "to": "confirm", "label": "Startup"}]}
+```

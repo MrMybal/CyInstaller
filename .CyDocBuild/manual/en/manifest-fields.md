@@ -21,6 +21,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `app` | `object` | yes | `{"additionalProperties":false,"required":["id","name","publisher"]}` |
 | `source` | `object` | yes | `{"required":["github"]}` |
 | `platforms` | `object` | yes | `{"additionalProperties":false}` |
+| `portable` | `object` | no | `{"additionalProperties":false}` |
 | `install` | `object` | no | `{"additionalProperties":false}` |
 | `paths` | `object` | no | `{"additionalProperties":false}` |
 | `files` | `object` | no | `{"additionalProperties":false}` |
@@ -78,7 +79,19 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `min_os` | `string` | no | `{"pattern":"^\\d+(\\.\\d+){0,3}$"}` |
 | `main_executable` | `string` | yes | — |
 
-## `root.install` {#fields-6}
+## `root.portable` {#fields-6}
+
+| Field | Type or definition | Required | Constraints / default |
+| --- | --- | --- | --- |
+| `windows` | `boolean` | no | `{"default":false}` |
+| `linux` | `boolean` | no | `{"default":false}` |
+| `config` | `string` | no | `{"minLength":1,"default":"UserData/config"}` |
+| `data` | `string` | no | `{"minLength":1,"default":"UserData/data"}` |
+| `cache` | `string` | no | `{"minLength":1,"default":"UserData/cache"}` |
+| `logs` | `string` | no | `{"minLength":1,"default":"UserData/logs"}` |
+| `preserve` | `array` | no | `{"uniqueItems":true}` |
+
+## `root.install` {#fields-7}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -88,14 +101,14 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `allow_custom_dir` | `boolean` | no | `{"default":true}` |
 | `launch_after_install` | `boolean` | no | `{"default":true}` |
 
-## `root.install.default_dir/oneOf/2` {#fields-7}
+## `root.install.default_dir/oneOf/2` {#fields-8}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `user` | `string` | no | — |
 | `machine` | `string` | no | — |
 
-## `root.paths` {#fields-8}
+## `root.paths` {#fields-9}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -105,21 +118,21 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `logs` | `string` | no | `{"default":"{localappdata}/{app.publisher}/{app.name}/logs"}` |
 | `extra` | `array` | no | — |
 
-## `root.paths.extra[]` {#fields-9}
+## `root.paths.extra[]` {#fields-10}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `path` | `string` | yes | — |
 | `category` | `any` | yes | `{"enum":["config","data","cache","logs","user_files"]}` |
 
-## `root.files` {#fields-10}
+## `root.files` {#fields-11}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `mutable` | `#/$defs/globs` | no | — |
 | `exclude` | `#/$defs/globs` | no | — |
 
-## `root.components[]` {#fields-11}
+## `root.components[]` {#fields-12}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -130,7 +143,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `default` | `boolean` | no | `{"default":true}` |
 | `files` | `#/$defs/globs` | yes | `{"minItems":1}` |
 
-## `root.option_pages[]` {#fields-12}
+## `root.option_pages[]` {#fields-13}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -139,7 +152,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `description` | `#/$defs/text` | no | — |
 | `collapsed` | `boolean` | no | `{"default":false}` |
 
-## `root.prerequisites[]` {#fields-13}
+## `root.prerequisites[]` {#fields-14}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -152,7 +165,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `option` | `string` | no | — |
 | `definition` | `object` | no | — |
 
-## `root.prerequisites[].definition` {#fields-14}
+## `root.prerequisites[].definition` {#fields-15}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -162,7 +175,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `verify` | `object` | no | — |
 | `install` | `object` | no | — |
 
-## `root.integration` {#fields-15}
+## `root.integration` {#fields-16}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -172,7 +185,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `path_env` | `#/$defs/pathEnv / array` | no | — |
 | `registry` | `array` | no | — |
 
-## `root.integration.shortcuts[]` {#fields-16}
+## `root.integration.shortcuts[]` {#fields-17}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -186,7 +199,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `option` | `string` | no | — |
 | `when` | `#/$defs/condition` | no | — |
 
-## `root.integration.file_associations[]` {#fields-17}
+## `root.integration.file_associations[]` {#fields-18}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -198,7 +211,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `option` | `string` | no | `{"default":"associate_files"}` |
 | `when` | `#/$defs/condition` | no | — |
 
-## `root.integration.url_protocols[]` {#fields-18}
+## `root.integration.url_protocols[]` {#fields-19}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -208,7 +221,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `option` | `string` | no | — |
 | `when` | `#/$defs/condition` | no | — |
 
-## `root.integration.registry[]` {#fields-19}
+## `root.integration.registry[]` {#fields-20}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -217,7 +230,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `option` | `string` | no | — |
 | `when` | `#/$defs/condition` | no | — |
 
-## `root.processes` {#fields-20}
+## `root.processes` {#fields-21}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -225,7 +238,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `graceful_timeout_s` | `integer` | no | `{"minimum":0,"default":10}` |
 | `extra_names` | `array` | no | — |
 
-## `root.hooks` {#fields-21}
+## `root.hooks` {#fields-22}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -238,14 +251,14 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `pre_uninstall` | `#/$defs/hook` | no | — |
 | `post_uninstall` | `#/$defs/hook` | no | — |
 
-## `root.legacy` {#fields-22}
+## `root.legacy` {#fields-23}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `detect` | `array` | no | — |
 | `actions` | `array` | no | — |
 
-## `root.legacy.detect[]` {#fields-23}
+## `root.legacy.detect[]` {#fields-24}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -255,7 +268,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `equals` | `any` | no | — |
 | `path` | `string` | no | — |
 
-## `root.legacy.actions[]` {#fields-24}
+## `root.legacy.actions[]` {#fields-25}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -272,7 +285,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `elevated` | `boolean` | no | `{"default":false}` |
 | `on_failure` | `any` | no | `{"enum":["warn","abort"],"default":"warn"}` |
 
-## `root.update` {#fields-25}
+## `root.update` {#fields-26}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -283,32 +296,32 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `confirm_startup` | `boolean` | no | `{"default":false}` |
 | `confirm_attempts` | `integer` | no | `{"minimum":1,"maximum":20,"default":3}` |
 
-## `root.signing` {#fields-26}
+## `root.signing` {#fields-27}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `publisher_key` | `string` | yes | `{"pattern":"^ed25519:[A-Za-z0-9+/]{43}=$"}` |
 | `authenticode_publisher` | `string` | no | — |
 
-## `$defs.fileNameSafe` {#fields-27}
+## `$defs.fileNameSafe` {#fields-28}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `value` | `string` | no | `{"type":"string","minLength":1,"pattern":"^[^\\\\/:*?\"<>\|]+$"}` |
 
-## `$defs.scope` {#fields-28}
+## `$defs.scope` {#fields-29}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `value` | `any` | no | `{"enum":["user","machine"]}` |
 
-## `$defs.globs` {#fields-29}
+## `$defs.globs` {#fields-30}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `value` | `array` | no | `{"type":"array","items":{"type":"string","pattern":"^[^/\\\\:<>\"\|][^\\\\:<>\"\|]*$"}}` |
 
-## `$defs.condition/oneOf/1` {#fields-30}
+## `$defs.condition/oneOf/1` {#fields-31}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -316,31 +329,31 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `equals` | `any` | no | — |
 | `in` | `array` | no | — |
 
-## `$defs.condition/oneOf/2` {#fields-31}
+## `$defs.condition/oneOf/2` {#fields-32}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `all` | `array` | yes | — |
 
-## `$defs.condition/oneOf/3` {#fields-32}
+## `$defs.condition/oneOf/3` {#fields-33}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `any` | `array` | yes | — |
 
-## `$defs.condition/oneOf/4` {#fields-33}
+## `$defs.condition/oneOf/4` {#fields-34}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `not` | `#/$defs/condition` | yes | — |
 
-## `$defs.condition` {#fields-34}
+## `$defs.condition` {#fields-35}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `value` | `object` | no | `{"type":"object","oneOf":[{"required":["option"],"anyOf":[{"required":["equals"]},{"required":["in"]}],"properties":{"option":{"type":"string"},"equals":{},"in":{"type":"array"}}},{"required":["all"],"properties":{"all":{"type":"array","items":{"$ref":"#/$defs/condition"}}}},{"required":["any"],"properties":{"any":{"type":"array","items":{"$ref":"#/$defs/condition"}}}},{"required":["not"],"properties":{"not":{"$ref":"#/$defs/condition"}}}]}` |
 
-## `$defs.pathEnv` {#fields-35}
+## `$defs.pathEnv` {#fields-36}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -348,7 +361,7 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `option` | `string` | no | `{"default":"add_to_path"}` |
 | `when` | `#/$defs/condition` | no | — |
 
-## `$defs.hook` {#fields-36}
+## `$defs.hook` {#fields-37}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
@@ -359,14 +372,14 @@ This reference follows `schema/cyinstaller.schema.json` in the source distributi
 | `elevated` | `boolean` | no | `{"default":false}` |
 | `hidden` | `boolean` | no | `{"default":true}` |
 
-## `$defs.choice/oneOf/2` {#fields-37}
+## `$defs.choice/oneOf/2` {#fields-38}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |
 | `value` | `string` | yes | — |
 | `label` | `#/$defs/text` | no | — |
 
-## `$defs.option` {#fields-38}
+## `$defs.option` {#fields-39}
 
 | Field | Type or definition | Required | Constraints / default |
 | --- | --- | --- | --- |

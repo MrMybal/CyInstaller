@@ -6,6 +6,8 @@ section: Manual
 parent: overview
 order: 40
 revision: 2
+previous: overview
+next: install
 ---
 
 ## Platform coverage {#coverage}

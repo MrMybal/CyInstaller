@@ -5,7 +5,9 @@ description: Follow the setup wizard and choose the installation scope, files an
 section: Manual
 parent: overview
 order: 10
-revision: 1
+revision: 2
+previous: overview
+next: maintenance
 ---
 
 ## Start the setup {#start}
@@ -23,12 +25,9 @@ A Linux setup uses the graphical wizard when a desktop is available and the cons
 
 ## Follow the pages {#wizard}
 
-1. Read the welcome page and the application license, when supplied.
-2. Review prerequisites. Some are optional; a required missing prerequisite must be installed before continuing.
-3. Select the installation folder and scope. The publisher can restrict these choices.
-4. Choose optional components and application settings. Required components remain selected.
-5. Review the summary, then start the installation. Administrator approval may be needed for a shared installation or a prerequisite.
-6. On the finish page, open the application if that choice is offered.
+```steps
+{"items": [{"title": "Review the application and prerequisites", "body": "Read the welcome page and application license when supplied. Install required missing prerequisites; review optional ones.", "result": "Required prerequisites are available, or the wizard clearly identifies the one preventing progress.", "troubleshooting": "For failed runtime detection, check the requested version and architecture in [prerequisites](doc:prerequisites)."}, {"title": "Choose scope, folder, components and settings", "body": "Select a permitted scope and empty installation folder, then optional components and application settings. Required components remain selected. The publisher can restrict choices.", "result": "The summary shows the intended destination, scope and selected options.", "troubleshooting": "For an existing installation use [maintenance](doc:maintenance); for a different old installer see [migration](doc:updater-migration)."}, {"title": "Install and launch", "body": "Start from the summary and approve elevation when required for shared installation or a prerequisite. Open the application from the finish page if offered.", "result": "Installation completes and the application is available at the chosen location.", "troubleshooting": "If a restart is requested, follow the continuation below. Otherwise retain the error and consult [troubleshooting](doc:troubleshooting)."}]}
+```
 
 ```image
 {"id":"wizard-options","src":"assets/wizard-options-en.png","alt":"The real CyInstaller wizard displaying settings for Demo App","controls":"minimal"}

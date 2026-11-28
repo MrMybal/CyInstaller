@@ -1,0 +1,161 @@
+---
+id: app-adoption
+title: Implement CyInstaller in an application
+description: Establish one update provider, package the application and connect its update controls to CyInstaller.
+section: Developers
+parent: quickstart
+order: 105
+revision: 3
+previous: quickstart
+next: updater-migration
+---
+
+## Target architecture {#architecture}
+
+Use this guide for one application repository at a time. The resulting application delegates version discovery, downloads, integrity/signature verification, file replacement, engine delegation and rollback to CyInstaller. Its own code supplies the update button, notifications and a process adapter. For an application with an existing updater, also follow [the migration procedure](doc:updater-migration).
+
+```diagram
+{"type": "flow", "title": "One update provider", "nodes": [{"id": "app", "label": "Application", "x": 0, "y": 0}, {"id": "engine", "label": "CyInstaller engine", "x": 360, "y": 0}, {"id": "release", "label": "Signed releases", "x": 720, "y": 0}], "edges": [{"from": "app", "to": "engine", "label": "Calls"}, {"from": "engine", "to": "release", "label": "HTTPS"}], "description": "The application delegates update operations to its installed engine, which reads the signed distribution releases."}
+```
+
+| Responsibility | Owner after integration |
+| --- | --- |
+| Compare versions, select stable/beta and interpret importance | CyInstaller `check`. |
+| Download/cache payloads and verify signatures and hashes | CyInstaller `update --download-only` or its update window. |
+| Wait for application exit, replace files, elevate and relaunch | CyInstaller `update --apply` or its update window. |
+| Restore the previous version and track startup health | CyInstaller `rollback`, `startup` and `confirm`. |
+| Save open documents, close normally and display application-specific notifications | The application. |
+
+Keep one adapter/service in the application and route every update entry point through it: startup, menus, settings, tray, command-line switches and scheduled checks. A custom application window can display engine results; application code must not independently select or apply a release.
+
+## Establish the application contract {#contract}
+
+Record the application's permanent ID, publisher, current SemVer, target platforms, executable path, installed layout, configuration/data paths, prerequisites and existing installer. Preserve a previously established CyInstaller `app.id` and trusted signing key. A new application gets its own permanent ID; an engine version is independent of the application's version.
+
+Choose the repository named by `source.github` as the **application release repository**. It holds `update.json`, its signature, payloads and platform engine assets. It can differ from the source-code repository when release files are published separately.
+
+The current runtime makes unauthenticated GitHub release requests. Online application updates therefore require release assets readable without a GitHub login. It has no supported manifest field for a user's GitHub token. Keep private credentials out of the application and payload. A private source repository can produce an offline setup or publish to a separately accessible distribution repository through a publisher-controlled process. The supplied reusable workflow publishes to its caller repository; it does not automatically redirect publication to `source.github`.
+
+## Prepare the manifest and build output {#manifest}
+
+Copy `.cyinstaller/` and `CHANGELOG.md` from `templates/` into the application repository. Adapt `app`, `source.github`, platform executable names, supported scopes, options and required runtimes. Remove example hooks or prerequisite entries that the application does not use. See [manifest fields](doc:manifest-fields).
+
+Preserve the application's actual data directories through `paths.config` and `paths.data`. Keep user documents outside the managed payload. Declare only real mutable application files in `files.mutable`; marking the whole program mutable would prevent expected repairs and replacements.
+
+The built payload directory contains the complete runnable application, including the adapter code, dependencies, documentation and assets. It must not contain a manually fabricated `_cyinstall/` folder. `release` and the installer supply and register that folder.
+
+```text
+Application repository/           Installed application/
+  .cyinstaller/                    MonApp.exe
+    cyinstaller.json               resources/
+  CHANGELOG.md                     _cyinstall/
+  dist/win-x64/                      cyinstall.exe
+    MonApp.exe                       cyinstall-ui.exe
+    resources/                       cyinstaller.json
+                                     app-install.json
+```
+
+This is a Windows layout example. Linux uses executable names without `.exe`. The engine folder belongs to the installation root. If the application executable is nested under `bin/`, resolve the configured installation root explicitly rather than assuming its executable directory is that root.
+
+## Generate signing keys and packages {#release}
+
+Use a trusted built CyInstaller CLI and keep its matching UI beside it. Generate the private key outside the repository:
+
+```sh
+cyinstall keygen --out ../monapp-signing-keys
+```
+
+Copy the public value from `publisher.pub` into `signing.publisher_key` and retain `publisher.key` privately. Then validate the manifest:
+
+```sh
+cyinstall manifest validate .cyinstaller/cyinstaller.json
+```
+
+Create the application version's changelog section, then generate an initial release:
+
+```sh
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0 --key ../monapp-signing-keys/publisher.key
+```
+
+For the next release, keep the application ID and signing trust and supply the previous update manifest:
+
+```sh
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.1.0 --out out/v1.1.0 --key ../monapp-signing-keys/publisher.key --previous out/v1.0.0/update.json
+```
+
+These are application versions. Use the matching Linux engine and application directory to generate Linux releases. Publish the complete generated asset set to the repository declared by the manifest. First try the offline setup; an online setup also requires the published, accessible signed release.
+
+## Connect the application lifecycle {#lifecycle}
+
+Implement the adapter around an explicit installation root and argument arrays. Resolve `_cyinstall/cyinstall` and `_cyinstall/cyinstall-ui` there, with `.exe` on Windows. Use this installed engine instead of a global executable from `PATH`.
+
+1. On a managed startup, call `startup` when startup confirmation is enabled. Code `103` requests the rollback window; close cleanly after starting that handoff.
+2. After the application and its data have initialized successfully, call `confirm`.
+3. Run `--json check --auto` on a worker for automatic checks. For an explicit **Check for updates** action, omit `--auto` so the configured interval does not suppress the user's request.
+4. Interpret `0`, `100` and `102` in context. Parse the final `type: "result"` event and retain error details. Failed checks do not mean “up to date”.
+5. Prefer the CyInstaller update window for the user's decision. Alternatively use `--download-only`, then delegate applying to a detached `--apply --wait-pid` process after the user agrees and work is saved.
+
+Do not block the UI thread with a subprocess or run several checks/apply operations simultaneously. A production installation missing its engine or registration needs repair or the setup handoff described in [migration](doc:updater-migration#bootstrap). A development build can explicitly disable automatic updates.
+
+## Use the CyInstaller update window {#window}
+
+From the application, start the matching installed UI with its real process ID:
+
+```text
+cyinstall-ui update ui --wait-pid PID --relaunch
+```
+
+The window handles checking, notes, downloading and applying. The application can continue while the user chooses **Later**. Merely opening the window is not an instruction to exit. When an update is accepted, handle the engine's normal close request and save work; if the application cannot close, report that state rather than forcing data loss.
+
+For the Windows C++17 helper, with the main executable at the installation root:
+
+```cpp
+#include "cyinstall_client.hpp"
+
+bool open_update_window() {
+    return cyinstall::installed() && cyinstall::show_update_window();
+}
+```
+
+Handle a `false` return in the caller. The helper is Windows-specific and discovers `_cyinstall/` beside the main executable. For nested executable layouts or Linux, use an explicit process adapter. See [language integration examples](doc:integration).
+
+A Python process handoff can use the same contract:
+
+```python
+import os
+import subprocess
+from pathlib import Path
+
+def open_update_window(installation_root):
+    name = "cyinstall-ui.exe" if os.name == "nt" else "cyinstall-ui"
+    ui = Path(installation_root).resolve() / "_cyinstall" / name
+    if not ui.is_file():
+        raise FileNotFoundError("CyInstaller setup or repair is required")
+    flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
+    return subprocess.Popen(
+        [str(ui), "update", "ui", "--wait-pid", str(os.getpid()), "--relaunch"],
+        cwd=str(ui.parent), start_new_session=os.name != "nt", creationflags=flags,
+    )
+```
+
+The returned process handle means the window was started, not that an update was installed. C#, Java, Electron and other hosts use their process API with the same executable path and arguments; use the packaged application's real root rather than its interpreter or working directory.
+
+## Support autonomous portable copies {#portable}
+
+For a portable distribution, keep the same process adapter pointing to the engine in **that copy's** `_cyinstall/` folder. Local `check`, `startup`, `confirm` and `cyinstall-ui update ui --wait-pid <PID> --relaunch` calls autodetect the portable receipt. Do not resolve a global installation by application ID or start Studio to perform an update. A user can also launch the bundled `CyInstallerUpdate` directly (`.exe` on Windows).
+
+Adapt your application's own storage to the directories declared under `portable` (defaults: `UserData/config`, `data`, `cache`, `logs`), relative to its actual application root. Store additional user directories in `portable.preserve`. CyInstaller protects these directories during update/rollback; it cannot redirect arbitrary application writes from AppData or the home directory. Config/data paths must stay stable. Ship any required runtime as portable files because portable operations do not install prerequisites or run hooks/system integrations.
+
+Enable each portable target in Studio or the manifest, optionally provide a separate portable-ready build, then publish the full signed release set described in [portable publishing](doc:publishing#portable). Test two extracted copies alongside an installed version, move a copy, update it from its own engine, verify user data, and exercise rollback after a second move. None of these operations should modify the installed version or the other portable copy.
+
+## Prepare CI and distribution {#ci}
+
+Adapt the application workflow only after a usable engine release and reusable-workflow reference exist. `templates/.github/workflows/release.yml` contains an example `@v1` reference and an engine version; verify that both corresponding references/assets exist before enabling it. A source version in CMake does not create a GitHub release or a `v1` tag.
+
+For a private engine repository, distinguish access to the reusable workflow from access to release downloads. GitHub's automatic token is scoped to the caller repository. The supplied `package.yml` currently downloads the engine using that token and exposes no separate engine-read secret. Use local packaging with an already obtained engine, or adapt the publisher's automation with a narrowly scoped engine-read credential before relying on cross-repository private downloads. Keep such a credential confined to the engine-download step; publishing the application should continue to use the application's own token.
+
+The runtime still needs anonymously readable **application** release assets for online updates. Do not put a publisher's download credential in the installed application. Review [GitHub's token scope](https://docs.github.com/en/actions/concepts/security/github_token) and [private workflow sharing rules](https://docs.github.com/en/actions/how-tos/reuse-automations/share-across-private-repositories) when configuring the publisher's repositories.
+
+## Completion criteria {#acceptance}
+
+Deliver the application adapter, adapted manifest, release configuration, startup/close handling and user-facing update entry points together. Demonstrate an installation of application `1.0.0`, an engine-managed update to `1.1.0`, a restart with `--cy-updated-from`, and rollback where available. Test the application's actual data and packaging layout. Use [the migration checklist](doc:updater-migration#acceptance) before retiring an existing updater.

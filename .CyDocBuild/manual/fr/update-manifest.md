@@ -5,6 +5,8 @@ description: Comprendre update.json, les fichiers par plateforme, l’importance
 section: Référence
 order: 250
 sourceRevision: 1
+previous: publishing
+next: update-fields
 ---
 
 ## Générer plutôt que modifier {#generate}

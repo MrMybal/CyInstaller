@@ -46,7 +46,12 @@
             "description": "Application package (.zip); installed_size is the total of its files, for the disk space check."
           },
           "setup": { "$ref": "#/$defs/asset", "description": "Offline setup (.exe on Windows, .run on Linux)." },
-          "engine": { "$ref": "#/$defs/asset", "description": "Engine archive (cyinstall-<platform>.zip)." }
+          "engine": { "$ref": "#/$defs/asset", "description": "Engine archive (cyinstall-<platform>.zip)." },
+          "portable": { "$ref": "#/$defs/asset", "description": "Complete autonomous portable archive, including its updater and local state." },
+          "portable_payload": {
+            "allOf": [{ "$ref": "#/$defs/asset" }], "required": ["installed_size"],
+            "description": "Portable-ready application files and standalone updater, selected only by portable copies. Never substituted with the installed-app payload."
+          }
         }
       }
     },

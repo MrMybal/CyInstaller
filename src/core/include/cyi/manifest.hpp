@@ -237,6 +237,15 @@ struct PrereqRequirement {
 };
 
 struct Manifest {
+    struct PortableConfig {
+        bool windows = false;
+        bool linux_enabled = false;
+        std::string config = "UserData/config";
+        std::string data = "UserData/data";
+        std::string cache = "UserData/cache";
+        std::string logs = "UserData/logs";
+        std::vector<std::string> preserve;
+    } portable;
     int                             schema_version = kManifestSchemaVersion;
     std::vector<PrereqRequirement>  prerequisites;
     AppInfo                         app;

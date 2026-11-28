@@ -6,6 +6,8 @@ section: Développeurs
 parent: quickstart
 order: 150
 sourceRevision: 1
+previous: publishing
+next:
 ---
 
 ## Clés de l’éditeur {#keys}

@@ -6,6 +6,8 @@ section: Manual
 parent: overview
 order: 20
 revision: 1
+previous: install
+next: updates
 ---
 
 ## Open maintenance {#open}

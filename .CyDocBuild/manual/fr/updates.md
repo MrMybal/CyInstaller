@@ -5,7 +5,9 @@ description: Rechercher des mises à jour signées, choisir leur application et 
 section: Manuel
 parent: overview
 order: 30
-sourceRevision: 1
+sourceRevision: 3
+previous: maintenance
+next: troubleshooting
 ---
 
 ## Rechercher et choisir {#check}
@@ -14,10 +16,18 @@ Une application peut proposer la fenêtre de mise à jour CyInstaller ou affiche
 
 ```sh
 cyinstall check --app example.demo
-cyinstall config --app example.demo --channel beta
+cyinstall config --app example.demo set channel beta
 ```
 
 `stable` sélectionne les releases stables. `beta` peut aussi sélectionner des préversions. Les versions sont comparées en SemVer plutôt que selon leur date de publication : une correction pour une ancienne branche ne remplace pas une version plus récente. `check --auto` respecte l’intervalle configuré et la préférence de recherche automatique.
+
+## Mettre à jour directement une copie portable {#portable}
+
+Ouvrez `CyInstallerUpdate.exe` à côté de l’application portable sous Windows, ou `CyInstallerUpdate` sous Linux. La fenêtre recherche les releases, affiche le dossier portable ciblé et réalise le téléchargement signé puis le remplacement des fichiers. Acceptez la mise à jour et laissez l’application se fermer lorsqu’elle le demande. Le Studio et un installeur ne sont pas nécessaires.
+
+L’éditeur doit fournir des fichiers de mise à jour portables pour votre plateforme. L’updater conserve vos dossiers de données locaux déclarés et stocke ses réglages, son reçu, son cache et sa version précédente dans `_cyinstall/`. Gardez ce dossier avec l’application lorsque vous la déplacez ou copiez. Chaque copie possède un état indépendant, même si une version installée de la même application existe aussi. Le dossier portable doit être accessible en écriture ; l’updater ne demande pas les droits administrateur.
+
+En ligne de commande, lancez `_cyinstall/cyinstall check`, `_cyinstall/cyinstall update` ou `_cyinstall/cyinstall rollback` depuis le dossier portable (ajoutez `.exe` sous Windows). Ces commandes ciblent automatiquement cette copie. `--download-only`, `--apply`, `startup` et `confirm` utilisent le même état local. Pour réparer, réextrayez une archive portable connue en préservant vos données ; pour retirer une copie portable, sauvegardez ses données et supprimez son dossier.
 
 ## Télécharger maintenant, appliquer ensuite {#apply}
 
@@ -43,3 +53,15 @@ Le retour arrière restaure la version conservée par la dernière mise à jour 
 Lorsque l’éditeur active `update.confirm_startup`, l’application doit appeler `startup` au début du démarrage et `confirm` lorsque son interface et ses données sont prêtes. Trop de démarrages sans confirmation produisent le code `103`, permettant d’ouvrir la fenêtre de proposition de retour arrière. Cette fenêtre laisse restaurer la version précédente ou conserver la nouvelle.
 
 Voir l’[intégration dans une application](doc:integration#startup) pour les appels et le [manifeste de mise à jour](doc:update-manifest) pour les métadonnées de release.
+
+## Parcourir une mise à jour complète {#walkthrough}
+
+Utilisez une installation gérée isolée, par exemple `1.0.0`, et une release signée supérieure, par exemple `1.1.0`, accessible depuis son dépôt de distribution configuré. La génération locale ne la publie pas. Les utilisateurs passent normalement par la commande de mise à jour de leur application ; ces appels moteur servent aussi aux développeurs qui valident l’intégration. Remplacez `example.demo` par le véritable identifiant et utilisez le moteur installé.
+
+```steps
+{"items": [{"title": "Rechercher manuellement", "body": "Lancez `cyinstall check --app example.demo` sans `--auto` pour une demande explicite.", "result": "Le code `100` indique une mise à jour disponible, et `102` signifie qu’elle est déjà téléchargée et prête ; `0` signifie qu’aucune mise à jour n’est sélectionnée. Les autres résultats demandent un diagnostic, pas un message « à jour ».", "troubleshooting": "Vérifiez le canal, la version de release, l’accès anonyme aux fichiers et les [symptômes réseau/signature](doc:troubleshooting#downloads)."}, {"title": "Télécharger sans modifier l’application", "body": "Lancez `cyinstall update --app example.demo --download-only`.", "result": "Le code `102` indique que la mise à jour vérifiée est prête. L’application installée n’a pas encore été remplacée.", "troubleshooting": "Gardez l’erreur et vérifiez la connexion, l’espace disponible et les fichiers signés d’origine. Ne contournez jamais la vérification de signature."}, {"title": "Enregistrer le travail et appliquer", "body": "Enregistrez les documents et fermez l’application, puis lancez `cyinstall update --app example.demo --apply`. Une intégration applicative transmet plutôt le véritable `--wait-pid` et traite les demandes de fermeture normale.", "result": "Le moteur applique la mise à jour et demande une élévation si les changements protégés l’exigent. L’application affiche la nouvelle version au démarrage.", "troubleshooting": "Si l’application reste ouverte ou si l’élévation est annulée, résolvez ce point puis réessayez ; ne lancez pas un second updater."}, {"title": "Confirmer un démarrage sain", "body": "Essayez le démarrage normal de l’application. Lorsque la confirmation est activée, l’intégration appelle `confirm` seulement après une initialisation réussie.", "result": "La nouvelle version fonctionne avec les réglages et données attendus. Une version précédente permet un [retour arrière](doc:updates#rollback) lorsqu’elle est conservée.", "troubleshooting": "Si le démarrage échoue, préservez les données et suivez les indications de démarrage/retour arrière ci-dessus."}]}
+```
+
+```diagram
+{"type": "flow", "title": "Étapes de la mise à jour", "description": "Le téléchargement vérifie la release avant de modifier les fichiers gérés ; la confirmation suit un démarrage applicatif sain.", "nodes": [{"id": "check", "label": "Rechercher", "x": 0, "y": 0}, {"id": "download", "label": "Télécharger", "x": 300, "y": 0}, {"id": "apply", "label": "Appliquer", "x": 0, "y": 150}, {"id": "confirm", "label": "Confirmer", "x": 300, "y": 150}], "edges": [{"from": "check", "to": "download", "label": "100"}, {"from": "download", "to": "apply", "label": "102"}, {"from": "apply", "to": "confirm", "label": "Démarrage"}]}
+```

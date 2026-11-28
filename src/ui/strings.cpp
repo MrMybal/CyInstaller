@@ -36,6 +36,7 @@ void register_translations()
         {"Repair", "Réparer"},
         {"Uninstall", "Désinstaller"},
         {"Update", "Mise à jour"},
+        {"Portable copy", "Copie portable"},
         {"Checking", "Vérification"},
         {"Installation", "Installation"},
         {"Install", "Installer"},

@@ -6,6 +6,8 @@ section: Developers
 parent: quickstart
 order: 120
 revision: 1
+previous: quickstart
+next: manifest
 ---
 
 ## Use the catalog {#catalog}

@@ -71,6 +71,7 @@ std::string resume_entry_name(std::string_view app_id) { return "CyInstaller " +
 
 json run_install(const InstallRequest& req, OperationContext& ctx)
 {
+    if(portable_root())throw Error(ExitCode::InvalidArgs,"this engine belongs to a portable application; use its update command");
     if (!req.repo.empty()) return run_install_from_release(req, ctx);
 
     // --- Manifest and request -----------------------------------------------------------------

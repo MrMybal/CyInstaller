@@ -15,6 +15,7 @@
 #include <cyi/setup_package.hpp>
 #include <cyi/signing.hpp>
 #include <cyi/state.hpp>
+#include <cyi/portable.hpp>
 #include <cyi/update.hpp>
 #include <cyi/text.hpp>
 #include <cyi/version.hpp>
@@ -63,6 +64,7 @@ struct GlobalOptions {
     std::string log_file;
     std::string lang;
     std::string scope;
+    std::string portable_dir;
     std::string relocated;   // internal
     bool        delegated = false;   // internal
     bool        elevated_child = false;   // internal: started elevated by another cyinstall.exe
@@ -189,7 +191,7 @@ private:
 json receipt_summary(const Receipt& r)
 {
     return {{"app_id", r.app_id},     {"name", r.name},       {"version", r.version},
-            {"scope", to_string(r.scope)}, {"channel", r.channel}, {"install_dir", path_to_utf8(r.install_dir)},
+            {"scope", to_string(r.scope)}, {"portable", r.portable}, {"channel", r.channel}, {"install_dir", path_to_utf8(r.install_dir)},
             {"components", r.components}, {"installed_at", r.installed_at}, {"updated_at", r.updated_at},
             {"source", {{"github", r.github}}}};
 }
@@ -477,7 +479,8 @@ std::optional<int> relocate_if_needed(const GlobalOptions& g, const std::string&
 {
     if (!g.relocated.empty()) return std::nullopt;
     if (auto receipt = find_installed(app_id, scope))
-        return cli::run_relocated_if_needed(receipt->install_dir, g_app_inferred ? L" --app " + quote_argument(widen(app_id)) : L"");
+        return cli::run_relocated_if_needed(receipt->install_dir, (g_app_inferred ? L" --app " + quote_argument(widen(app_id)) : L"") +
+                                            (g.portable_dir.empty() ? portable_argument() : L""));
     // No receipt (repair rebuilds it): this engine may still run from the installation folder.
     const fs::path engine_dir = current_executable().parent_path();
     if (engine_dir.filename() == kEngineFolder && app_id_of_engine(current_executable()) == app_id)
@@ -554,6 +557,7 @@ int main(int argc, char** cargv)
     app.add_option("--log", g.log_file, "Also write a detailed log to this file");
     app.add_option("--lang", g.lang, "Language for texts (fr, en)");
     app.add_option("--scope", g.scope, "user or machine");
+    app.add_option("--portable-dir",g.portable_dir,"Portable application folder (normally inferred by its bundled updater)");
     app.add_option("--relocated", g.relocated)->group("");   // internal, docs/05-installer.md §11
     app.add_flag("--delegated", g.delegated)->group("");      // internal, docs/08-updater.md §4
     app.add_flag("--elevated-child", g.elevated_child)->group("");   // internal, docs/05-installer.md §12
@@ -751,12 +755,13 @@ int main(int argc, char** cargv)
     pack->add_option("--assets", pack_assets, "Folder of the icon and license (default: the manifest's folder)");
 
     ReleaseRequest rel_req;
-    std::string    rel_manifest, rel_changelog, rel_app_dir, rel_out, rel_key, rel_hooks, rel_previous, rel_notes;
+    std::string    rel_manifest, rel_changelog, rel_app_dir, rel_portable_dir, rel_out, rel_key, rel_hooks, rel_previous, rel_notes;
     bool           rel_no_websetup = false;
     auto* release = app.add_subcommand("release", "Build a complete signed release from the built application (CI)");
     release->add_option("--manifest", rel_manifest, "cyinstaller.json")->required();
     release->add_option("--changelog", rel_changelog, "CHANGELOG.md")->required();
     release->add_option("--app-dir", rel_app_dir, "Folder of the built application")->required();
+    release->add_option("--portable-app-dir",rel_portable_dir,"Optional portable-ready application folder (when portable output is enabled in the manifest)");
     release->add_option("--version", rel_req.version, "Version (the tag without its v)")->required();
     release->add_option("--out", rel_out, "Release folder to create")->required();
     release->add_option("--platform", rel_req.platform, "Platform: win-x64, linux-x64... (default: this system)");
@@ -801,6 +806,8 @@ int main(int argc, char** cargv)
     const bool force_interactive = install_interactive || repair_interactive || modify_interactive;
     Session    session(g, force_interactive);
     try {
+        configure_portable(g.portable_dir.empty()?fs::path{}:path_from_utf8(g.portable_dir));
+        if(portable_root()&&g.scope=="machine")throw Error(ExitCode::InvalidArgs,"portable updates do not use machine scope");
         // Without --app, the application of the _cyinstall folder this engine runs from.
         const auto default_app = app_id_of_engine(current_executable());
         for (auto [sub, id] : {std::pair{uninstall, &uninstall_req.app_id}, std::pair{verify, &verify_req.app_id},
@@ -1016,6 +1023,7 @@ int main(int argc, char** cargv)
             rel_req.manifest_file  = fs::absolute(path_from_utf8(rel_manifest));
             rel_req.changelog_file = fs::absolute(path_from_utf8(rel_changelog));
             rel_req.app_dir        = fs::absolute(path_from_utf8(rel_app_dir));
+            if(!rel_portable_dir.empty())rel_req.portable_app_dir=fs::absolute(path_from_utf8(rel_portable_dir));
             rel_req.out_dir        = fs::absolute(path_from_utf8(rel_out));
             rel_req.engine_dir     = current_executable().parent_path();
             rel_req.websetup       = !rel_no_websetup;

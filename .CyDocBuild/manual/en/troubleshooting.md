@@ -5,27 +5,42 @@ description: Resolve common installation, update, signature and prerequisite err
 section: Manual
 parent: overview
 order: 50
-revision: 1
+revision: 2
+previous: updates
+next:
 ---
 
 ## Start with the result {#diagnose}
 
 Record `cyinstall --version`, the command or setup action, operating system, architecture and exit code. Add `--log operation.log` to keep a dedicated log. An update check returning `100` or a download returning `102` is not an ordinary failure. See the [complete exit-code reference](doc:protocol#codes).
 
-| Symptom | Next action |
-| --- | --- |
-| Manifest rejected | Run `manifest validate`; correct the reported field and use a real generated public key. |
-| Application not found | Use the engine inside the installation's `_cyinstall/`, or pass the correct `--app`; inspect `cyinstall list`. |
-| Application still running | Close its windows/processes; an integration should supply the actual `--wait-pid`. |
-| Operation locked | Let the other installation/update finish; do not run concurrent operations for the same application. |
-| Administrator request refused | Retry through the supported elevation flow or choose a permitted personal scope. `--no-elevate` deliberately prevents the request. |
-| Missing prerequisite | Review `prereq check`, the detected version and the application's requested runtime major/architecture. |
-| Missing Linux package | Verify the host repositories and package name; install the supported equivalent or adapt the manifest's distribution mapping. |
-| Download/network error | Check the connection, TLS trust and allowed release host; do not replace HTTPS with HTTP. |
-| Invalid signature or digest | Obtain the original signed assets; verify the release was not changed after signing. Do not bypass the check. |
-| Missing/changed installed files | Run `verify`, then `repair` with access to the matching payload. |
-| No rollback available | The installation has no retained previous version, or that version was consumed by an earlier rollback. |
-| Linux setup opens a console | No usable graphical display is available; the setup can continue in console mode. |
+| Symptom | Check and remedy | Recognize success |
+| --- | --- | --- |
+| Manifest rejected | Run `manifest validate` and correct the named field, public key or executable path. | Validation succeeds before generating a setup. |
+| Application not found | Use the installed engine, check `list`, `--app`, account and scope. Use `repair --dir` only for an already managed installation. | The expected ID and installed version are found. |
+| Application still running / operation locked | Save work, close the application or wait for the existing operation. An integration supplies the real `--wait-pid`. | Only one operation runs and applies after the app closes. |
+| Administrator request refused | Retry supported elevation or select a permitted user scope. `--no-elevate` deliberately suppresses elevation. | The intended operation completes in the selected scope. |
+| Missing prerequisite | Check `prereq check`, requested major version/architecture and the detected installation. | Required prerequisites are detected before continuing. |
+| Missing Linux package | Check distribution repositories and the manifest’s package mapping; use the supported package equivalent. | The package manager installs the requested prerequisite. |
+| Missing or changed installed files | Run `verify`, then `repair` with access to the matching payload. | A second verification reports the repaired file state. |
+| No rollback available | Check whether a previous version was retained or already consumed by rollback. | Use a supported recovery setup when no retained version exists. |
+| Linux setup opens a console | Check that a usable graphical display is available; otherwise continue in the console. | The setup completes through the available interface. |
+
+## A first setup refuses the destination {#directory}
+
+**Check:** is this a fresh installation into a folder that already contains files? CyInstaller 0.1.0 rejects it before running legacy actions.
+
+**Remedy:** choose a distinct empty destination, or carry out the verified old-uninstall procedure after backing up the data. Do not delete the folder blindly. An already managed installation should use its maintenance/update path. See [migration destinations](doc:updater-migration#directory).
+
+**Success:** the setup reaches its summary for an allowed empty destination, with the original application data preserved separately.
+
+## An update cannot be downloaded or verified {#downloads}
+
+**Check:** confirm connectivity, system TLS trust, available space and access to the configured release assets **without GitHub authentication**. The runtime does not consume the publisher’s GitHub token. Check the selected channel and compare SemVer values when no update is offered.
+
+**Remedy:** restore access to the original signed release and payload. If a signature or digest fails, the publisher must provide a coherent signed set of assets. Do not turn off verification, switch to HTTP or put a publisher credential in the application.
+
+**Success:** `check` selects the expected release (`100`) and `update --download-only` returns `102` for verified assets. Run a manual check without `--auto` when testing an explicit request.
 
 ## Protect data while recovering {#data}
 

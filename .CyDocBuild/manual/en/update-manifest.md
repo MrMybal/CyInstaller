@@ -5,6 +5,8 @@ description: Understand update.json, platform assets, release importance and pro
 section: Reference
 order: 250
 revision: 1
+previous: publishing
+next: update-fields
 ---
 
 ## Generate rather than edit {#generate}

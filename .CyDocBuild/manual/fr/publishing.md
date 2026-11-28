@@ -5,7 +5,9 @@ description: Générer les fichiers signés et raccorder une application au work
 section: Développeurs
 parent: quickstart
 order: 130
-sourceRevision: 1
+sourceRevision: 2
+previous: integration
+next: security
 ---
 
 ## Contenu d’une release {#assets}
@@ -23,6 +25,34 @@ sourceRevision: 1
 | `SHA256SUMS.txt` | Empreintes des fichiers générés. |
 
 Fournissez `--previous` avec le manifeste de mise à jour signé précédent pour les versions suivantes. Gardez `app.id` stable et préservez la chaîne de confiance. `release-manifest` convient si vous produisez déjà les fichiers individuellement ; consultez ses [options CLI](doc:cli#release-manifest).
+
+## Créer les releases dans le Studio {#studio}
+
+Lancez `CyInstallerStudio` en conservant `cyinstall` et `cyinstall-ui` à côté (`.exe` sous Windows). Créez un dossier de projet ou importez un `cyinstaller.json` existant. L’éditeur couvre l’identité, les exécutables par plateforme, les fichiers sources, les notes de version, les composants/options, les prérequis, l’intégration et la signature. Le manifeste avancé préserve les réglages absents des formulaires.
+
+Choisissez le dossier de l’application compilée, la sortie, la plateforme et la version. Conservez la clé privée hors du projet, des dossiers applicatifs et des sorties ; `.cyinstaller/studio.json` ne stocke ni la clé privée ni son emplacement. **Validez**, corrigez les erreurs puis **Générez**. Chaque plateforme nécessite un moteur natif et une application correspondants. Examinez les fichiers avant publication ; le Studio réalise uniquement la génération locale. Node.js, Python et la génération de documentation ne sont pas nécessaires à son utilisation.
+
+## Publier des copies portables autonomes {#portable}
+
+Activez la cible portable souhaitée dans la page Paquet du Studio, ou ajoutez cette rubrique facultative au manifeste si les deux plateformes sont déclarées :
+
+```json
+"portable": {
+  "windows": true,
+  "linux": true,
+  "config": "UserData/config",
+  "data": "UserData/data",
+  "cache": "UserData/cache",
+  "logs": "UserData/logs",
+  "preserve": ["profiles"]
+}
+```
+
+L’application doit déjà prendre en charge ces dossiers locaux. Le Studio ne transforme pas sa logique de stockage. Fournissez un dossier applicatif portable distinct dans le Studio ou avec `release --portable-app-dir` s’il diffère de la compilation installée. Les chemins sont des dossiers relatifs non vides dans la copie portable ; `_cyinstall`, `_hooks`, l’updater autonome et l’exécutable principal ne peuvent pas être des dossiers de données à préserver. Gardez les chemins config/data stables entre les versions.
+
+La release ajoute `*-portable.zip` (prêt à extraire et lancer) et `*-portable-payload.zip` (fichiers applicatifs/updater de mise à jour). Le `update.json` signé décrit ces deux fichiers à côté des fichiers classiques. Publiez l’ensemble dans la même release applicative accessible anonymement. Le moteur portable sélectionne `portable_payload` ; il ne le remplace jamais par le payload de la compilation installée. Les installations classiques continuent de sélectionner le payload habituel.
+
+Chaque copie extraite contient `CyInstallerUpdate.exe` sous Windows ou `CyInstallerUpdate` sous Linux, ainsi que son moteur et son reçu relatif dans `_cyinstall/`. Elle peut se mettre à jour sans Studio, setup ni enregistrement système. Données, réglages et version précédente restent locaux ; hooks, prérequis et intégrations système sont désactivés pour les opérations portables. Fournissez les runtimes portables nécessaires avec l’application. Voir l’[intégration applicative](doc:app-adoption#portable) et le [parcours utilisateur](doc:updates#portable).
 
 ## Changelog et importance {#changelog}
 

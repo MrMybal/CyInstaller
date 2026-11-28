@@ -1,4 +1,5 @@
 #include "cyi/manifest.hpp"
+#include "cyi/portable.hpp"
 
 #include "cyi/prereq.hpp"
 #include "cyi/text.hpp"
@@ -824,7 +825,7 @@ ManifestLoadResult parse_manifest(const json& doc)
 
     r.unknown_keys(doc, "", {"$schema", "schema_version", "app", "source", "platforms", "install", "paths", "files",
                              "components", "options", "option_pages", "prerequisites", "integration", "processes",
-                             "hooks", "legacy", "update", "signing"});
+                               "hooks", "legacy", "update", "signing", "portable"});
 
     // schema_version
     if (const json* sv = r.member(doc, "schema_version", "", true)) {
@@ -1028,6 +1029,25 @@ ManifestLoadResult parse_manifest(const json& doc)
             r.error("/update/confirm_attempts", "must be between 1 and 20");
         for (const auto& c : m.update.channels)
             if (c != "stable" && c != "beta") r.error("/update/channels", "unknown channel \"" + c + "\"");
+    }
+
+    if(const json* portable=r.object(doc,"portable","")) {
+        r.unknown_keys(*portable,"/portable",{"windows","linux","config","data","cache","logs","preserve"});
+        m.portable.windows=r.boolean(*portable,"windows","/portable",false);
+        m.portable.linux_enabled=r.boolean(*portable,"linux","/portable",false);
+        if(m.portable.windows&&!m.windows.declared)r.error("/portable/windows","declare platforms.windows before enabling its portable release");
+        if(m.portable.linux_enabled&&!m.linux_platform.declared)r.error("/portable/linux","declare platforms.linux before enabling its portable release");
+        for(auto [name,target]:{std::pair{"config",&m.portable.config},std::pair{"data",&m.portable.data},std::pair{"cache",&m.portable.cache},std::pair{"logs",&m.portable.logs}}) {
+            *target=r.string(*portable,name,"/portable",false,*target);
+            if(!valid_portable_path(*target))r.error(std::string("/portable/")+name,"must be a nonempty relative data folder outside _cyinstall and _hooks");
+        }
+        if(portable->contains("preserve"))m.portable.preserve=r.strings(*portable,"preserve","/portable");
+        for(const auto& path:m.portable.preserve)if(!valid_portable_path(path))r.error("/portable/preserve","must contain relative data folders");
+        std::vector<std::string> directories=m.portable.preserve;
+        for(const auto& path:{m.portable.config,m.portable.data,m.portable.cache,m.portable.logs})directories.push_back(path);
+        for(const auto* platform:{&m.windows,&m.linux_platform})if(platform->declared)
+            for(const auto& dir:directories)if(to_lower_ascii(platform->main_executable)==to_lower_ascii(dir)||to_lower_ascii(platform->main_executable).starts_with(to_lower_ascii(dir)+"/"))
+                r.error("/portable","the main executable cannot be inside a preserved data folder");
     }
 
     // signing

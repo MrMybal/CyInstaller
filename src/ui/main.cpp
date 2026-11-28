@@ -12,10 +12,12 @@
 #include <cyi/error.hpp>
 #include <cyi/fs_safety.hpp>
 #include <cyi/fs_util.hpp>
+#include <cyi/messages.hpp>
 #include <cyi/operations.hpp>
 #include <cyi/platform.hpp>
 #include <cyi/setup_package.hpp>
 #include <cyi/state.hpp>
+#include <cyi/portable.hpp>
 #include <cyi/text.hpp>
 #include <cyi/version.hpp>
 
@@ -32,6 +34,7 @@ using namespace cyi::ui;
 using json = nlohmann::json;
 
 namespace {
+std::wstring portable_relaunch;
 
 json collect_options(const std::string& file, const std::vector<std::string>& sets)
 {
@@ -72,9 +75,10 @@ bool relocate_if_inside(const fs::path& install_dir, const std::wstring& extra_a
     const fs::path dir = create_unique_directory(fs::temp_directory_path(), L"cyinstall-");
     for (const wchar_t* name : {L"cyinstall-ui.exe", L"cyinstall.exe"}) {
         std::error_code ec;
-        if (fs::exists(self.parent_path() / name, ec)) fs::copy_file(self.parent_path() / name, dir / name, ec);
+        const auto source=portable_root()?*portable_root()/kEngineFolder:self.parent_path();
+        if (fs::exists(source / name, ec)) fs::copy_file(source / name, dir / name, ec);
     }
-    launch_detached(dir / L"cyinstall-ui.exe", current_arguments() + extra_args + L" --relocated " + quote_argument(dir.wstring()), dir);
+    launch_detached(dir / L"cyinstall-ui.exe", current_arguments() + portable_relaunch + extra_args + L" --relocated " + quote_argument(dir.wstring()), dir);
     return true;
 #endif
 }
@@ -117,11 +121,19 @@ int main(int argc, char** cargv)
     struct GiveBack {
         ~GiveBack() { give_back_user_folders(); }
     } give_back;
+    bool portable_launcher=false;
+    const bool launcher_command=std::any_of(args.begin()+1,args.end(),[](const auto& a){return a=="update"||a=="startup"||a=="maintenance"||a=="install"||a=="uninstall";});
+    if(!launcher_command&&current_executable().filename()==path_from_utf8(exe_name("CyInstallerUpdate"))&&fs::exists(current_executable().parent_path()/kEngineFolder/L"portable.json")) {
+        portable_launcher=true;
+        const bool capture=std::find(args.begin(),args.end(),"--capture-dir")!=args.end();
+        args.insert(args.begin()+1,{"update","ui","--portable-dir",path_to_utf8(current_executable().parent_path())});
+        if(!capture)args.push_back("--relaunch");
+    }
     std::vector<const char*> argv;
     for (const auto& a : args) argv.push_back(a.c_str());
 
     LaunchConfig cfg;
-    std::string  scope, relocated, capture_dir, log_file, dir, options_file, sha;
+    std::string  scope, relocated, capture_dir, log_file, dir, options_file, sha, portable_dir;
     std::vector<std::string> sets;
     bool silent = false, install_prereqs = false, install_optional = false;
 
@@ -130,6 +142,7 @@ int main(int argc, char** cargv)
     app.fallthrough();
     app.add_option("--lang", cfg.lang);
     app.add_option("--scope", scope);
+    app.add_option("--portable-dir",portable_dir);
     app.add_option("--relocated", relocated);
     app.add_option("--capture-dir", capture_dir);
     std::string setup_files;
@@ -188,12 +201,18 @@ int main(int argc, char** cargv)
         return message(widen(std::string("Invalid arguments: ") + e.what()), MessageIcon::error);
     }
 
+    try {
+        configure_portable(portable_dir.empty()?fs::path{}:path_from_utf8(portable_dir));
+        if(portable_root()&&scope=="machine")throw Error(ExitCode::InvalidArgs,"portable updates do not use machine scope");
+        if(portable_root()&&current_arguments().find(L"--portable-dir")==std::wstring::npos)portable_relaunch=portable_argument();
+        if(portable_launcher)portable_relaunch+=capture_dir.empty()?L" update ui --relaunch":L" update ui";
+    }catch(const std::exception& e){return message(widen(localize_message(e.what(),cfg.lang.empty()?ui_language():cfg.lang)),MessageIcon::error);}
     if (!scope.empty()) cfg.scope = scope_from_string(scope);
     if (cfg.lang.empty()) cfg.lang = ui_language();
     cfg.capture_dir    = capture_dir.empty() ? fs::path() : fs::absolute(path_from_utf8(capture_dir));
     cfg.relocation_dir = relocated.empty() ? fs::path() : path_from_utf8(relocated);
     cfg.payload_sha256 = sha;
-    cfg.engine_dir     = current_executable().parent_path();
+    cfg.engine_dir     = portable_root()?*portable_root()/kEngineFolder:current_executable().parent_path();
     cfg.resume_install  = resume_install.empty() ? fs::path() : path_from_utf8(resume_install);
     cfg.resume_update   = resume_update;
     cfg.resume_rollback = resume_rollback;

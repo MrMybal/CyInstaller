@@ -5,6 +5,8 @@ description: Understand the sections of cyinstaller.json and how paths and varia
 section: Reference
 order: 200
 revision: 1
+previous: quickstart
+next: manifest-fields
 ---
 
 ## Identity, source and platforms {#identity}

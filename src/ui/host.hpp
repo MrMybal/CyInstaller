@@ -14,6 +14,7 @@ struct HostOptions {
     float        width_dp  = 780.0f;
     float        height_dp = 560.0f;
     bool         hidden    = false;   // capture mode: render without showing the window (Windows)
+    bool         resizable = false;
 };
 
 class Host {

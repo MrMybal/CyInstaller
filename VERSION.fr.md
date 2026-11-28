@@ -14,7 +14,11 @@
 - Rotation de clé d’éditeur et élévation à la demande pour modifier une installation partagée.
 - CLI et assistant CyUI Windows x64 ; moteur Linux x64/arm64, interface SDL3, setups `.run` et prérequis par gestionnaire de paquets.
 - Génération de releases, workflows GitHub réutilisables, modèles applicatifs et client C++17 Windows.
+- CyInstallerStudio natif français/anglais : édition de projet, validation, choix d’une clé de signature et génération locale des setups/releases.
+- Format portable Windows/Linux avec updater autonome, état local isolé, payloads portables signés, données préservées et retour arrière après déplacement du dossier.
 - Manuel local anglais/français et licence applicative MIT.
+- Guide complet d’implémentation applicative et de remplacement d’un updater existant, dans le manuel et en Markdown autonome anglais/français.
+- Lecteur documentaire CyDoc 0.2.0, parcours utilisateur/développeur distincts, tutoriels guidés d’installation/mise à jour et dépannage par symptôme.
 
 ## Limites connues et déploiements restant à réaliser
 
@@ -23,5 +27,6 @@
 - Le retour arrière conserve une seule version installée précédente.
 - Les compilations Linux portables ciblent glibc 2.28 et nécessitent des bibliothèques système/de bureau compatibles ; musl et chaque configuration graphique ne sont pas couverts par cette cible.
 - La migration d’une application réelle, le déploiement des workflows hébergés et la couverture élargie de machines vierges/bureaux restent des travaux de développement.
+- Le Studio et les mises à jour portables autonomes ont été exercés sur Windows x64. Leur nouveau code n’a pas encore été compilé ni exercé sur Linux dans cet espace de travail.
 
 Les limites ci-dessus ne constituent pas une liste exhaustive des bugs. Consultez les [limites des plateformes](Documentation/Documentation.html#/fr/platforms) et le [dépannage](Documentation/Documentation.html#/fr/troubleshooting).

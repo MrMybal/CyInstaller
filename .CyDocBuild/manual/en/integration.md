@@ -5,10 +5,14 @@ description: Call the installed engine from C++, Python or another language and 
 section: Developers
 parent: quickstart
 order: 140
-revision: 1
+revision: 2
+previous: updater-migration
+next: publishing
 ---
 
 ## Call the installed engine {#process}
+
+For the complete application packaging and implementation procedure, start with [implement CyInstaller](doc:app-adoption). For an existing update system, follow [the migration guide](doc:updater-migration) as well. This page describes the process adapter used after a managed installation exists.
 
 Use the executable inside your installation's `_cyinstall/` folder. An installed engine reads `app-install.json` to find its application; an external copy needs `--app`. Use argument arrays instead of composing an unquoted shell command.
 
@@ -43,7 +47,7 @@ Pass the actual installed application directory, not the current working directo
 
 ## C++ helper on Windows {#cpp}
 
-`client/cyinstall_client.hpp` is a dependency-free C++17 **Windows** process wrapper. It includes Windows APIs and is not a portable Linux header. Linux applications can use the executable contract above with their process API.
+`client/cyinstall_client.hpp` is a dependency-free C++17 **Windows** process wrapper. It includes Windows APIs and is not a portable Linux header. It resolves `_cyinstall/` beside the application's executable; a nested `bin/` layout needs an explicit adapter pointing at the installation root. Linux applications can use the executable contract above with their process API.
 
 ```cpp
 #include "cyinstall_client.hpp"

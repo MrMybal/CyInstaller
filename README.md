@@ -3,6 +3,7 @@
     <td width="300" align="left" valign="top">
       <a href="Documentation/Documentation.html#/en/overview">Manual</a><br>
       <a href="Documentation/Documentation.html#/en/quickstart">Developer quickstart</a><br>
+      <a href="Documentation/Documentation.html#/en/troubleshooting">Troubleshooting</a><br>
       <a href="https://github.com/MrMybal/CyInstaller">GitHub</a><br><br>
       <sub>README</sub><br>
       <a href="README.md">English</a> · <a href="README.fr.md">Français</a>
@@ -42,6 +43,8 @@ The screenshots use a demonstration application. Available pages and options com
 
 - **Installation and maintenance:** install, verify, repair, modify, standard/clean uninstall and controlled data retention.
 - **Signed updates:** Ed25519 metadata, SHA-256 asset verification, stable/beta channels, download before applying, one-version rollback and optional startup confirmation.
+- **Autonomous portable apps:** separate Windows/Linux archives with a bundled updater, local state and preserved data; update directly from the portable copy, including after moving its folder.
+- **CyInstallerStudio:** native English/French project editor, preflight validation, external signing-key management and local setup/portable-release generation.
 - **Application choices:** required/optional components, typed settings, conditional pages and JSON answer files.
 - **Native integration:** shortcuts, associations, URL protocols and PATH integration; Windows registry and Linux XDG/package-manager support where applicable.
 - **Release tooling:** setup generation, signing-key rotation, reusable workflows and a Windows C++17 update client. Other languages and Linux applications use the executable/JSON contract.
@@ -79,7 +82,7 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Output: `build/bin/Release/cyinstall.exe` and `cyinstall-ui.exe`.
+Output: `build/bin/Release/CyInstallerStudio.exe`, `cyinstall.exe` and `cyinstall-ui.exe`. Keep the three executables together. Build the distributable Studio ZIP with `cmake --build build --config Release --target studio_bundle`; it is written under `build/studio-dist/`.
 
 </details>
 
@@ -94,7 +97,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-Output: `build/bin/cyinstall` and `cyinstall-ui`. For a glibc 2.28 release build with Podman/Docker:
+Output: `build/bin/CyInstallerStudio`, `cyinstall` and `cyinstall-ui`. Use `cmake --build build --target studio_bundle` to create the Studio ZIP under `build/studio-dist/`. For a glibc 2.28 release build with Podman/Docker:
 
 ```sh
 tools/build_linux_portable.sh build-portable
@@ -105,6 +108,8 @@ tools/build_linux_portable.sh build-portable-arm64 arm64
 
 ### Package an application
 
+Open CyInstallerStudio, create a project or import `cyinstaller.json`, select your compiled application folder and configure the release. The Studio saves its settings in `.cyinstaller/studio.json`, keeps private signing keys outside the project, and generates the same signed assets as the CLI. It requires no Node.js or Python at runtime and does not publish to GitHub. Generate each platform on its matching OS and architecture.
+
 Adapt the files in [templates/](templates/README.md), generate signing keys outside your repository and copy the public key into the manifest. With the built application in `dist/win-x64` and a matching changelog section:
 
 ```sh
@@ -113,6 +118,14 @@ cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG
 ```
 
 The application's version `1.0.0` in this example is independent of CyInstaller's `0.1.0`. On Linux, use a Linux engine and application folder. Follow the [complete quickstart](Documentation/Documentation.html#/en/quickstart) for key creation, target selection and publication.
+
+### Portable releases that update themselves
+
+For a portable-ready application, enable **Windows portable release** and/or **Linux portable release** on Studio's Package page, or set `"portable": { "windows": true, "linux": true }` in a manifest declaring both targets. A separate portable application folder can be selected in Studio or passed as `release --portable-app-dir`. Publish all generated release assets together, including `*-portable.zip` and `*-portable-payload.zip`, to the application's anonymously readable GitHub release repository.
+
+Users extract `*-portable.zip` and launch `CyInstallerUpdate.exe` on Windows or `CyInstallerUpdate` on Linux to check and apply signed updates **from that copy**, without Studio or a setup. Applications can call their local `_cyinstall/cyinstall-ui update ui --wait-pid <PID> --relaunch` (add `.exe` on Windows), and use local CLI `check`, `startup` and `confirm` calls. No portable directory argument is needed when calling the bundled engine.
+
+The app must store portable data locally: defaults are `UserData/config`, `UserData/data`, `UserData/cache` and `UserData/logs`. Configure these directories and `portable.preserve` for additional data folders. CyInstaller preserves them during update/rollback and keeps its receipt, settings and rollback point under `_cyinstall/`. Keep that folder with the app when moving it; the portable directory must be writable. See [portable publishing](Documentation/Documentation.html#/en/publishing/portable) and [portable updates](Documentation/Documentation.html#/en/updates/portable).
 
 ---
 
@@ -134,7 +147,7 @@ CyInstaller uses the [MIT license](LICENSE). Copyright (c) 2026 Cyberalien. Thir
 | [stb · bundled with CyUI](https://github.com/nothings/stb) | [MIT OR public domain](licenses/stb-LICENSE.txt) | Image handling and Linux capture support; component notices apply. |
 | [SDL3 · pinned revision fa2c02b](https://github.com/libsdl-org/SDL) | [zlib](licenses/SDL-LICENSE.txt) | Linux graphical host only. |
 | [doctest 2.4.11](https://github.com/doctest/doctest) | [MIT](licenses/doctest-LICENSE.txt) | Development tests; not linked into installed engine executables. |
-| [CyDoc 0.1.0](https://github.com/MrMybal/CyDoc) | [MIT](licenses/CyDoc-LICENSE.txt) | Local documentation reader and generation toolchain. |
+| [CyDoc 0.2.0](https://github.com/MrMybal/CyDoc) | [MIT](licenses/CyDoc-LICENSE.txt) | Local documentation reader and generation toolchain. |
 | [marked 17.0.6](https://github.com/markedjs/marked) | [MIT](licenses/marked-LICENSE.txt) | Documentation Markdown compilation at build time. |
 | [PrismJS 1.30.0](https://github.com/PrismJS/prism) | [MIT](licenses/PrismJS-LICENSE.txt) | Documentation syntax highlighting at build time. |
 | [esbuild 0.25.12](https://github.com/evanw/esbuild) | [MIT](licenses/esbuild-LICENSE.txt) | Documentation bundling at build time. |
@@ -143,8 +156,10 @@ Retain the complete notices under [licenses/](licenses/). This table is an index
 
 ## References and links
 
+- [Complete application implementation and updater migration guide](Documentation/DocData/guides/CYINSTALLER-INTEGRATION.md) · [HTML implementation guide](Documentation/Documentation.html#/en/app-adoption) · [HTML migration guide](Documentation/Documentation.html#/en/updater-migration).
 - [Source repository](https://github.com/MrMybal/CyInstaller).
 - [English manual](Documentation/Documentation.html#/en/overview) · [French manual](Documentation/Documentation.html#/fr/overview).
+- [First offline installation tutorial](Documentation/Documentation.html#/en/quickstart/first-install) · [Complete update walkthrough](Documentation/Documentation.html#/en/updates/walkthrough) · [Find your way around the manual](Documentation/Documentation.html#/en/overview/reading).
 - [CLI reference](Documentation/Documentation.html#/en/cli) · [Manifest reference](Documentation/Documentation.html#/en/manifest).
 - [Windows C++ client](client/cyinstall_client.hpp) · [Application templates](templates/README.md).
 - [Version notes and limitations](VERSION.md) · [Technical source documents](docs/README.md).

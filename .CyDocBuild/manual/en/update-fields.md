@@ -46,6 +46,8 @@ This reference follows `schema/update.schema.json` in the source distribution. A
 | `payload` | `any` | yes | `{"required":["installed_size"]}` |
 | `setup` | `#/$defs/asset` | no | — |
 | `engine` | `#/$defs/asset` | no | — |
+| `portable` | `#/$defs/asset` | no | — |
+| `portable_payload` | `any` | no | `{"required":["installed_size"]}` |
 
 ## `root.changelog[]` {#fields-3}
 

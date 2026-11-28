@@ -14,7 +14,11 @@
 - Publisher-key rotation and on-demand elevation for shared installation changes.
 - Windows x64 CLI and CyUI wizard; Linux x64/arm64 engine, SDL3 UI, `.run` setups and package-manager prerequisites.
 - Release generation, reusable GitHub workflows, application templates and Windows C++17 client.
+- Native English/French CyInstallerStudio for project editing, validation, signing-key selection and local setup/release generation.
+- Windows/Linux portable release format with a standalone updater, isolated local state, signed portable payloads, preserved user data and rollback after moving the folder.
 - English/French local manual and MIT application licensing.
+- Complete application implementation and existing-updater migration guide, available in the manual and as standalone English/French Markdown.
+- CyDoc 0.2.0 manual reader, separate user/developer reading paths, guided installation/update tutorials and symptom-based recovery instructions.
 
 ## Known limitations and pending deployment work
 
@@ -23,5 +27,6 @@
 - Rollback retains one previous installed version.
 - Portable Linux builds target glibc 2.28 and require compatible system/desktop libraries; musl and every desktop setup are not covered by that target.
 - Real-application migration, hosted workflow deployment and wider clean-machine/desktop coverage remain development work.
+- Studio and autonomous portable updates have been exercised on Windows x64. The new Studio/portable runtime has not yet been built or exercised on Linux in this workspace.
 
 The limits above are not an exhaustive list of bugs. Read [platform limits](Documentation/Documentation.html#/en/platforms) and [troubleshooting](Documentation/Documentation.html#/en/troubleshooting).

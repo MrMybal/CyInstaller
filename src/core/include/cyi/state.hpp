@@ -40,6 +40,7 @@ struct Receipt {
     std::string              version;
     std::string              channel = "stable";
     Scope                    scope   = Scope::User;
+    bool                     portable = false;
     std::string              arch    = "x64";
     fs::path                 install_dir;
     std::string              github;

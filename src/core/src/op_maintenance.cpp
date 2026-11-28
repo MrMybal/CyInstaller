@@ -302,6 +302,7 @@ Receipt rebuild_receipt(const RepairRequest& req, EventSink& ev)
 
 json run_repair(const RepairRequest& req, OperationContext& ctx)
 {
+    if(portable_root())throw Error(ExitCode::InvalidArgs,"repair of portable applications requires re-extracting the portable archive while preserving user data");
     const bool rebuilt = !find_installed(req.app_id, req.scope);
     if (rebuilt) rebuild_receipt(req, ctx.events);
     Opened           o = open_installation(req.app_id, req.scope);
@@ -453,6 +454,7 @@ json run_repair(const RepairRequest& req, OperationContext& ctx)
 
 json run_modify(const ModifyRequest& req, OperationContext& ctx)
 {
+    if(portable_root())throw Error(ExitCode::InvalidArgs,"portable applications use the components packaged by their publisher");
     Opened          o = open_installation(req.app_id, req.scope);
     const Receipt&  r = o.receipt;
     const Manifest& m = o.manifest;

@@ -5,27 +5,42 @@ description: Résoudre les erreurs courantes d’installation, de mise à jour, 
 section: Manuel
 parent: overview
 order: 50
-sourceRevision: 1
+sourceRevision: 2
+previous: updates
+next:
 ---
 
 ## Partir du résultat {#diagnose}
 
 Relevez `cyinstall --version`, la commande ou l’action du setup, le système, l’architecture et le code de sortie. Ajoutez `--log operation.log` pour conserver un journal dédié. Une recherche renvoyant `100` ou un téléchargement renvoyant `102` ne constitue pas un échec ordinaire. Voir la [référence complète des codes](doc:protocol#codes).
 
-| Symptôme | Action suivante |
-| --- | --- |
-| Manifeste refusé | Lancez `manifest validate` ; corrigez le champ indiqué et utilisez une vraie clé publique générée. |
-| Application introuvable | Utilisez le moteur de son dossier `_cyinstall/` ou le bon `--app` ; consultez `cyinstall list`. |
-| Application encore ouverte | Fermez ses fenêtres/processus ; une intégration doit fournir le véritable `--wait-pid`. |
-| Opération verrouillée | Laissez finir l’autre installation/mise à jour ; ne lancez pas plusieurs opérations simultanées pour la même application. |
-| Demande administrateur refusée | Reprenez le parcours d’élévation ou choisissez un périmètre personnel autorisé. `--no-elevate` empêche volontairement la demande. |
-| Prérequis absent | Examinez `prereq check`, la version détectée et la version majeure/architecture de runtime demandée. |
-| Paquet Linux introuvable | Vérifiez les dépôts et le nom du paquet ; installez l’équivalent pris en charge ou adaptez les correspondances du manifeste. |
-| Erreur réseau/téléchargement | Vérifiez la connexion, la confiance TLS et l’hôte de release autorisé ; ne remplacez pas HTTPS par HTTP. |
-| Signature ou empreinte incorrecte | Récupérez les fichiers signés d’origine ; vérifiez qu’ils n’ont pas changé après signature. Ne contournez pas la vérification. |
-| Fichiers installés manquants/modifiés | Lancez `verify`, puis `repair` avec accès au payload correspondant. |
-| Aucun retour arrière disponible | Aucune version précédente n’est conservée, ou elle a été consommée par un retour arrière antérieur. |
-| Le setup Linux ouvre une console | Aucun affichage graphique exploitable n’est disponible ; le setup peut continuer en console. |
+| Symptôme | Vérification et solution | Reconnaître la réussite |
+| --- | --- | --- |
+| Manifeste refusé | Lancez `manifest validate` et corrigez le champ, la clé publique ou le chemin d’exécutable indiqué. | La validation réussit avant de générer le setup. |
+| Application introuvable | Utilisez le moteur installé et vérifiez `list`, `--app`, le compte et le périmètre. Réservez `repair --dir` à une installation déjà gérée. | L’identifiant et la version installée attendus sont retrouvés. |
+| Application encore ouverte / opération verrouillée | Enregistrez le travail, fermez l’application ou attendez l’opération en cours. Une intégration fournit le vrai `--wait-pid`. | Une seule opération s’exécute et applique après fermeture. |
+| Demande administrateur refusée | Reprenez l’élévation ou choisissez un périmètre personnel autorisé. `--no-elevate` empêche volontairement l’élévation. | L’opération se termine dans le périmètre choisi. |
+| Prérequis absent | Vérifiez `prereq check`, la version majeure/architecture demandée et l’installation détectée. | Les prérequis obligatoires sont détectés avant de continuer. |
+| Paquet Linux introuvable | Vérifiez les dépôts de la distribution et les correspondances du manifeste ; utilisez l’équivalent pris en charge. | Le gestionnaire de paquets installe le prérequis demandé. |
+| Fichiers installés manquants ou modifiés | Lancez `verify`, puis `repair` avec accès au payload correspondant. | Une seconde vérification indique l’état réparé des fichiers. |
+| Aucun retour arrière disponible | Vérifiez si une version précédente a été conservée ou déjà consommée par un retour arrière. | Utilisez un setup de récupération pris en charge si aucune version n’est conservée. |
+| Le setup Linux ouvre une console | Vérifiez la disponibilité d’un affichage graphique ; sinon poursuivez dans la console. | Le setup se termine avec l’interface disponible. |
+
+## Un premier setup refuse la destination {#directory}
+
+**Vérification :** s’agit-il d’une première installation dans un dossier contenant déjà des fichiers ? CyInstaller 0.1.0 le refuse avant les actions anciennes.
+
+**Solution :** choisissez une destination vide distincte, ou appliquez la procédure vérifiée de désinstallation ancienne après sauvegarde. Ne supprimez pas le dossier aveuglément. Une installation déjà gérée passe par la maintenance/mise à jour. Voir les [destinations de migration](doc:updater-migration#directory).
+
+**Réussite :** l’assistant atteint son récapitulatif pour une destination vide autorisée, avec les données d’origine conservées séparément.
+
+## Une mise à jour ne se télécharge pas ou échoue à la vérification {#downloads}
+
+**Vérification :** contrôlez la connexion, la confiance TLS du système, l’espace disponible et l’accès aux fichiers de release **sans authentification GitHub**. Le moteur ne consomme pas le jeton GitHub de l’éditeur. Vérifiez le canal et comparez les SemVer si aucune mise à jour n’est proposée.
+
+**Solution :** rétablissez l’accès à la release signée et au payload d’origine. Si une signature ou une empreinte échoue, l’éditeur doit fournir un ensemble signé cohérent. Ne désactivez pas les vérifications, ne passez pas en HTTP et n’intégrez pas d’identifiant de l’éditeur dans l’application.
+
+**Réussite :** `check` sélectionne la release attendue (`100`) et `update --download-only` renvoie `102` pour les fichiers vérifiés. Testez une demande explicite sans `--auto`.
 
 ## Protéger les données pendant la récupération {#data}
 

@@ -8,5 +8,5 @@
     "build": "node scripts/build.mjs",
     "check": "node scripts/build.mjs check"
   },
-  "devDependencies": { "cydoc": "file:vendor/cydoc-0.1.0.tgz" }
+  "devDependencies": { "cydoc": "file:vendor/cydoc-0.2.0.tgz" }
 }

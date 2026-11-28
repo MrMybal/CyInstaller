@@ -69,6 +69,21 @@
       }
     },
 
+    "portable": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opt-in autonomous portable releases per operating system. The application must support portable local data. CyInstaller state and updates stay inside each extracted copy, with no system registration.",
+      "properties": {
+        "windows": { "type": "boolean", "default": false },
+        "linux": { "type": "boolean", "default": false },
+        "config": { "type": "string", "minLength": 1, "default": "UserData/config", "description": "Relative configuration directory, preserved during portable updates. Must remain stable across versions." },
+        "data": { "type": "string", "minLength": 1, "default": "UserData/data", "description": "Relative data directory, preserved during portable updates. Must remain stable across versions." },
+        "cache": { "type": "string", "minLength": 1, "default": "UserData/cache" },
+        "logs": { "type": "string", "minLength": 1, "default": "UserData/logs" },
+        "preserve": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "Additional relative data directories to preserve. Root, parent traversal and reserved engine paths are refused by the engine." }
+      }
+    },
+
     "install": {
       "type": "object",
       "additionalProperties": false,

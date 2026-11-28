@@ -44,7 +44,8 @@ bool Host::create(const HostOptions& o)
     float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
     if (scale <= 0.0f) scale = 1.0f;
     // `hidden` is ignored: a hidden window may not render on every driver, and the tests run in Xvfb.
-    g_window = SDL_CreateWindow(narrow(o.title).c_str(), static_cast<int>(o.width_dp * scale), static_cast<int>(o.height_dp * scale), 0);
+    g_window = SDL_CreateWindow(narrow(o.title).c_str(), static_cast<int>(o.width_dp * scale), static_cast<int>(o.height_dp * scale),
+                               o.resizable ? SDL_WINDOW_RESIZABLE : 0);
     if (!g_window) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return false;

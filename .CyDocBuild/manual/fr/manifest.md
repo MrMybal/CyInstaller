@@ -5,6 +5,8 @@ description: Comprendre les sections de cyinstaller.json et la résolution des c
 section: Référence
 order: 200
 sourceRevision: 1
+previous: quickstart
+next: manifest-fields
 ---
 
 ## Identité, source et plateformes {#identity}

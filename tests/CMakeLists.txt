@@ -5,6 +5,7 @@ add_executable(cyinstall_tests
     test_options.cpp
     test_archive.cpp
     test_state.cpp
+    test_portable_state.cpp
     test_phase2.cpp
     test_phase3.cpp
     test_phase7.cpp
@@ -59,6 +60,9 @@ if(NOT WIN32)
     set(_cyi_binaries "$<TARGET_FILE:cyinstall>")
     if(CYI_BUILD_UI)
         list(APPEND _cyi_binaries "$<TARGET_FILE:cyinstall-ui>")
+    endif()
+    if(CYI_BUILD_STUDIO)
+        list(APPEND _cyi_binaries "$<TARGET_FILE:CyInstallerStudio>")
     endif()
     set(_cyi_glibc "")
     if(CYI_MAX_GLIBC)

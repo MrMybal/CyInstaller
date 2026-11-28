@@ -14,6 +14,7 @@ set(CYI_CORE_PORTABLE
     src/fs_util.cpp
     src/events.cpp
     src/state.cpp
+    src/portable.cpp
     src/context.cpp
     src/glob.cpp
     src/transaction.cpp

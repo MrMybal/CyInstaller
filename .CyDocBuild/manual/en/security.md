@@ -6,6 +6,8 @@ section: Developers
 parent: quickstart
 order: 150
 revision: 1
+previous: publishing
+next:
 ---
 
 ## Publisher keys {#keys}

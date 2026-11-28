@@ -4,6 +4,9 @@
 #include "cyi/fs_util.hpp"
 #include "cyi/platform.hpp"
 #include "cyi/text.hpp"
+#include "cyi/portable.hpp"
+#include "cyi/operations.hpp"
+#include "cyi/fs_safety.hpp"
 #include "sys.hpp"
 
 #include <algorithm>
@@ -37,7 +40,7 @@ json Receipt::to_json() const
     json created_j = json::array();
     for (const auto& d : created_dirs) created_j.push_back(path_to_utf8(d));
 
-    return {
+    json result = {
         {"schema_version", schema_version},
         {"app_id", app_id},
         {"name", name},
@@ -46,6 +49,7 @@ json Receipt::to_json() const
         {"version", version},
         {"channel", channel},
         {"scope", to_string(scope)},
+        {"portable", portable},
         {"arch", arch},
         {"install_dir", path_to_utf8(install_dir)},
         {"source", {{"github", github}}},
@@ -69,6 +73,20 @@ json Receipt::to_json() const
         {"previous_version", previous_version.empty() ? json() : json(previous_version)},
         {"payload", {{"file", payload.file}, {"sha256", payload.sha256}, {"size", payload.size}}},
     };
+    if(portable) {
+        const auto relative=[&](const fs::path& path)->std::string {
+            if(path.empty())return {};
+            if(!path_is_within(fs::weakly_canonical(path),fs::weakly_canonical(install_dir)))
+                throw Error(ExitCode::InvalidManifest,"portable state cannot refer outside its application folder");
+            return path_to_utf8(path.lexically_relative(install_dir));
+        };
+        result["install_dir"]=".";
+        result["paths"]["config"]=relative(paths.config);result["paths"]["data"]=relative(paths.data);
+        result["paths"]["cache"]=relative(paths.cache);result["paths"]["logs"]=relative(paths.logs);
+        result["paths"]["extra"]=json::array();result["created_dirs"]=json::array();
+        for(const auto& path:created_dirs)result["created_dirs"].push_back(relative(path));
+    }
+    return result;
 }
 
 Receipt Receipt::from_json(const json& j)
@@ -86,6 +104,7 @@ Receipt Receipt::from_json(const json& j)
         r.version   = j.at("version").get<std::string>();
         r.channel   = j.value("channel", "stable");
         r.scope     = scope_from_string(j.value("scope", "user")).value_or(Scope::User);
+        r.portable  = j.value("portable",false);
         r.arch      = j.value("arch", "x64");
         r.install_dir = json_path(j, "install_dir");
         if (j.contains("source")) r.github = j["source"].value("github", "");
@@ -124,6 +143,15 @@ Receipt Receipt::from_json(const json& j)
             r.payload.sha256 = j["payload"].value("sha256", "");
             r.payload.size   = j["payload"].value("size", uint64_t{0});
         }
+        if(r.portable) {
+            if(!portable_root()||r.app_id!=portable_app_id()||r.scope!=Scope::User||!r.integrations.empty()||!r.paths.extra.empty())
+                throw Error(ExitCode::InvalidManifest,"portable receipt does not match this portable folder");
+            if(r.install_dir!=fs::path("."))throw Error(ExitCode::InvalidManifest,"portable install_dir must be relative to its own folder");
+            r.install_dir=*portable_root();
+            r.paths.config=resolve_portable_path(r.paths.config);r.paths.data=resolve_portable_path(r.paths.data);
+            r.paths.cache=resolve_portable_path(r.paths.cache);r.paths.logs=resolve_portable_path(r.paths.logs);
+            for(auto& path:r.created_dirs)path=resolve_portable_path(path);
+        }
         if (r.install_dir.empty()) throw Error(ExitCode::InvalidManifest, "receipt has no install_dir");
         return r;
     } catch (const json::exception& e) {
@@ -138,9 +166,15 @@ AppIdentity Receipt::identity() const
     return {app_id, name, file_name.empty() ? fallback : file_name};
 }
 
-fs::path state_root(Scope scope) { return known_folders(scope).cyi_state; }
+fs::path state_root(Scope scope) { if(const auto root=portable_root())return *root/kEngineFolder/L"state"; return known_folders(scope).cyi_state; }
 
-fs::path app_state_dir(Scope scope, std::string_view app_id) { return state_root(scope) / L"apps" / widen(app_id); }
+fs::path app_state_dir(Scope scope, std::string_view app_id) {
+    if(portable_root()) {
+        if(scope!=Scope::User||app_id!=portable_app_id())throw Error(ExitCode::InvalidArgs,"this engine belongs to another portable application");
+        return resolve_portable_path(fs::path(kEngineFolder)/L"state");
+    }
+    return state_root(scope) / L"apps" / widen(app_id);
+}
 
 fs::path app_user_state_dir(Scope scope, std::string_view app_id)
 {
@@ -150,6 +184,7 @@ fs::path app_user_state_dir(Scope scope, std::string_view app_id)
 
 void secure_machine_state_root()
 {
+    if(portable_root())return;
     static bool done = false;
     if (done || sandbox_root() || !is_elevated()) return;
     done = true;
@@ -163,20 +198,25 @@ fs::path receipt_path(Scope scope, std::string_view app_id) { return app_state_d
 
 std::optional<Receipt> load_receipt(Scope scope, std::string_view app_id)
 {
+    if(portable_root()&&scope==Scope::Machine)return std::nullopt;
     const fs::path file = receipt_path(scope, app_id);
     std::error_code ec;
     if (!fs::exists(file, ec)) return std::nullopt;
-    return Receipt::from_json(read_json_file(file));
+    auto receipt=Receipt::from_json(read_json_file(file));
+    if(portable_root()&&!receipt.portable)throw Error(ExitCode::InvalidManifest,"this is not a portable receipt");
+    return receipt;
 }
 
 void save_receipt(const Receipt& receipt)
 {
+    if(receipt.portable!=portable_root().has_value())throw Error(ExitCode::InvalidArgs,"portable state cannot be mixed with installed application state");
     if (receipt.scope == Scope::Machine) secure_machine_state_root();
     write_json_atomic(receipt_path(receipt.scope, receipt.app_id), receipt.to_json());
 }
 
 std::vector<Receipt> list_receipts(Scope scope)
 {
+    if(portable_root()) { if(scope==Scope::User) {if(auto r=load_receipt(scope,portable_app_id()))return {*r};} return {}; }
     std::vector<Receipt> out;
     const fs::path       apps = state_root(scope) / L"apps";
     std::error_code      ec;
@@ -202,6 +242,7 @@ std::optional<Receipt> find_installed(std::string_view app_id, std::optional<Sco
 
 std::optional<std::string> app_id_of_engine(const fs::path& exe)
 {
+    if(portable_root())return portable_app_id();
     const fs::path dir = exe.parent_path();
     if (!iequals(dir.filename().wstring(), L"_cyinstall")) return std::nullopt;
     std::error_code ec;

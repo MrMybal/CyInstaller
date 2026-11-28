@@ -1,0 +1,149 @@
+"""Autonomous portable updates coexist with an installed copy and survive folder moves."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+import zipfile
+
+parser=argparse.ArgumentParser()
+for name in ('studio','engine','sample','work'):
+    parser.add_argument('--'+name,required=True,type=Path)
+parser.add_argument('--updater-ui',action='store_true')
+args=parser.parse_args()
+args.work.mkdir(parents=True,exist_ok=True)
+work=Path(tempfile.mkdtemp(prefix='portable-',dir=args.work)).resolve()
+assert work.is_relative_to(args.work.resolve())
+project=work/'Portable project épreuve'
+manifest_dir=project/'.cyinstaller';manifest_dir.mkdir(parents=True)
+normal=project/'dist';normal.mkdir()
+portable_input=project/'dist-portable';portable_input.mkdir()
+win=os.name=='nt';exe='Demo.exe' if win else 'Demo'
+for directory in (normal,portable_input):shutil.copy2(args.sample,directory/exe)
+(portable_input/'portable-only.txt').write_text('Portable build',encoding='utf-8')
+(portable_input/'UserData'/'data').mkdir(parents=True)
+(portable_input/'UserData'/'data'/'defaults.txt').write_text('original defaults',encoding='utf-8')
+environment=dict(os.environ,CYI_SANDBOX=str(work/'sandbox'),CYI_RELEASES_DIR=str(work/'releases'))
+
+def run(program,*parts,expected=0,timeout=90):
+    result=subprocess.run([str(program),*map(str,parts)],env=environment,capture_output=True,timeout=timeout)
+    assert result.returncode==expected,(program.name,parts,result.returncode,result.stdout.decode('utf-8',errors='replace'),result.stderr.decode('utf-8',errors='replace'))
+    return result.stdout
+
+def write(path,value):path.write_text(json.dumps(value,indent=2,ensure_ascii=False),encoding='utf-8')
+def extract(file,destination):
+    destination.mkdir(parents=True)
+    with zipfile.ZipFile(file) as archive:
+        for member in archive.infolist():
+            target=(destination/member.filename).resolve()
+            assert target.is_relative_to(destination.resolve())
+            archive.extract(member,destination)
+            if not win and not member.is_dir():target.chmod((member.external_attr>>16)&0o777 or 0o644)
+
+run(args.engine,'keygen','--out',work/'private')
+engine_info=[json.loads(line) for line in run(args.engine,'--json','info').decode('utf-8').splitlines()]
+arch=next(event['arch'] for event in engine_info if event.get('type')=='result')
+key=work/'private'/'publisher.key'
+manifest={'schema_version':1,'app':{'id':'example.portableacceptance','name':'Portable Demo','publisher':'Example'},
+    'source':{'github':'example/PortableDemo'},'platforms':{'windows' if win else 'linux':{'archs':[arch],'main_executable':exe}},
+    'signing':{'publisher_key':(key.parent/'publisher.pub').read_text().strip()},
+    'portable':{'windows':win,'linux':not win,'preserve':['profiles']},
+    'update':{'confirm_startup':True},
+    'integration':{'shortcuts':[{'location':'desktop','name':'{app.name}','target':'{install_dir}/'+exe}]}}
+write(manifest_dir/'cyinstaller.json',manifest)
+settings={'studio_format':1,'manifest':'cyinstaller.json','version':'1.0.0','platform':('win-' if win else 'linux-')+arch,
+    'app_dir':'../dist','portable_app_dir':'../dist-portable','output_dir':'../out','changelog':'../CHANGELOG.md','websetup':False}
+project_file=manifest_dir/'studio.json'
+
+def release(version):
+    settings['version']=version;write(project_file,settings)
+    (project/'CHANGELOG.md').write_text('## ['+version+']\n\n- Portable release.\n\n## [1.0.0]\n\n- Initial release.\n' if version!='1.0.0' else '## [1.0.0]\n\n- Initial release.\n',encoding='utf-8')
+    for directory in (normal,portable_input):(directory/'version.txt').write_text(version,encoding='utf-8')
+    run(args.studio,'--project',project_file,'--build','--key',key,'--lang','en')
+    out=project/'out'/('v'+version+'-'+settings['platform'])
+    archive=next(out.glob('*-portable.zip'))
+    with zipfile.ZipFile(archive) as z:
+        names=z.namelist()
+        assert 'CyInstallerUpdate'+('.exe' if win else '') in names
+        assert '_cyinstall/state/receipt.json' in names
+        receipt=json.loads(z.read('_cyinstall/state/receipt.json'))
+        assert receipt['portable'] is True and receipt['install_dir']=='.'
+        assert not receipt['integrations']
+    update=json.loads((out/'update.json').read_text(encoding='utf-8'))
+    assert {'portable','portable_payload','payload','engine'}<=update['assets'][settings['platform']].keys()
+    shutil.copytree(out,work/'releases'/'example'/'PortableDemo'/('v'+version))
+    return out,archive
+
+out1,archive1=release('1.0.0')
+installed=work/'installed'
+run(next(out1.glob('*-setup.exe' if win else '*-setup.run')),'--silent','--dir',installed)
+assert not (installed/'portable-only.txt').exists()
+before={str(p.relative_to(work/'sandbox')):p.read_bytes() for p in (work/'sandbox').rglob('receipt.json')}
+copy_a=work/'portable-A';extract(archive1,copy_a)
+copy_b=work/'portable-B';extract(archive1,copy_b)
+assert (copy_a/'portable-only.txt').is_file()
+for directory in (copy_a,copy_b):
+    (directory/'UserData'/'config').mkdir(parents=True)
+    (directory/'UserData'/'data'/'defaults.txt').write_text('user defaults',encoding='utf-8')
+    (directory/'UserData'/'config'/'settings.ini').write_text(directory.name,encoding='utf-8')
+    (directory/'profiles').mkdir();(directory/'profiles'/'profile.txt').write_text('keep',encoding='utf-8')
+moved=work/'Portable déplacée'
+assert copy_a.resolve().is_relative_to(work) and moved.resolve().is_relative_to(work)
+shutil.move(copy_a,moved);copy_a=moved
+engine_a=copy_a/'_cyinstall'/('cyinstall.exe' if win else 'cyinstall')
+run(engine_a,'verify')
+run(engine_a,'check')
+run(engine_a,'--scope','machine','check',expected=2)
+run(engine_a,'config','set','auto_check','false')
+assert (copy_a/'_cyinstall'/'state'/'settings.json').is_file()
+settings['previous_update']=str(out1/'update.json')
+(portable_input/'UserData'/'data'/'defaults.txt').write_text('new publisher defaults',encoding='utf-8')
+out2,archive2=release('1.1.0')
+remote_payload=next((work/'releases'/'example'/'PortableDemo'/'v1.1.0').glob('*-portable-payload.zip'))
+original=remote_payload.read_bytes();remote_payload.write_bytes(original+b'corruption')
+run(engine_a,'update','--download-only',expected=4)
+assert json.loads((copy_a/'_cyinstall'/'state'/'receipt.json').read_text())['version']=='1.0.0'
+remote_payload.write_bytes(original)
+run(engine_a,'check',expected=100)
+run(engine_a,'update','--download-only',expected=102)
+run(engine_a,'check',expected=102)
+run(engine_a,'update','--apply')
+run(engine_a,'startup');run(engine_a,'confirm');run(engine_a,'verify')
+assert (copy_a/'version.txt').read_text()=='1.1.0'
+assert (copy_a/'UserData'/'data'/'defaults.txt').read_text()=='user defaults'
+assert (copy_a/'profiles'/'profile.txt').read_text()=='keep'
+assert (installed/'version.txt').read_text()=='1.0.0'
+assert (copy_b/'version.txt').read_text()=='1.0.0'
+after={str(p.relative_to(work/'sandbox')):p.read_bytes() for p in (work/'sandbox').rglob('receipt.json')}
+assert before==after,'Portable updates changed installed application receipts'
+assert (copy_a/'_cyinstall'/'previous'/'_receipt.json').is_file()
+moved_again=work/'Portable moved again'
+assert copy_a.resolve().is_relative_to(work) and moved_again.resolve().is_relative_to(work)
+shutil.move(copy_a,moved_again);copy_a=moved_again
+engine_a=copy_a/'_cyinstall'/('cyinstall.exe' if win else 'cyinstall')
+run(engine_a,'rollback');run(engine_a,'verify')
+assert (copy_a/'version.txt').read_text()=='1.0.0'
+assert (copy_a/'UserData'/'config'/'settings.ini').read_text()=='portable-A'
+assert (copy_a/'UserData'/'data'/'defaults.txt').read_text()=='user defaults'
+run(engine_a,'uninstall',expected=2)
+assert (copy_a/exe).is_file()
+if args.updater_ui:
+    captures=work/'autonomous-updater'
+    updater=copy_b/('CyInstallerUpdate.exe' if win else 'CyInstallerUpdate')
+    run(updater,'--lang','en','--capture-dir',captures)
+    deadline=time.monotonic()+90
+    while time.monotonic()<deadline:
+        state=json.loads((copy_b/'_cyinstall'/'state'/'receipt.json').read_text())
+        if state['version']=='1.1.0' and len(list(captures.glob('*.png')))>=2:break
+        time.sleep(.1)
+    else:raise AssertionError('The standalone portable updater did not complete its update')
+    assert (copy_b/'version.txt').read_text()=='1.1.0'
+    assert (copy_b/'UserData'/'config'/'settings.ini').read_text()=='portable-B'
+normal_engine=installed/'_cyinstall'/('cyinstall.exe' if win else 'cyinstall')
+run(normal_engine,'--yes','uninstall','--app','example.portableacceptance')
+write(args.work/'latest-portable.json',{'work':str(work),'project':str(project_file),'portable_a':str(copy_a),'portable_b':str(copy_b),'archive':str(archive2)})
+print('Portable acceptance passed: standalone archive, separate payload, two copies plus installed app, moved folder, integrity refusal, download/apply, local settings, preserved data, startup/confirm and rollback after a second move.')
+print(work)

@@ -4,14 +4,22 @@ title: Distribuer votre première application
 description: Préparer un manifeste, créer les clés de signature et générer une release locale complète.
 section: Développeurs
 order: 100
-sourceRevision: 1
+sourceRevision: 2
+previous: overview
+next: app-adoption
 ---
+
+**Objectif :** transformer une application déjà compilée en setup hors ligne, l’installer dans un dossier isolé et vérifier que CyInstaller la gère. Ce tutoriel crée des fichiers locaux ; il ne nécessite pas de publier une release GitHub. Les versions applicatives `1.0.0` et `1.1.0` ci-dessous sont des exemples, indépendants de la version `0.1.0` du moteur.
+
+**Avant de commencer :** disposez d’une paire CLI/interface correspondante, d’une application exécutable sur cette plateforme, d’une identité applicative permanente, d’un emplacement de sauvegarde de la clé et d’une destination d’installation d’essai. Utilisez des données de démonstration.
 
 ## Préparer les fichiers {#prepare}
 
 Compilez [CyInstaller](doc:build), puis gardez `cyinstall` et `cyinstall-ui` ensemble. Compilez votre application dans un dossier propre comme `dist/win-x64`. Son contenu devient la racine de l’installation ; n’ajoutez pas de dossier d’application englobant. `_cyinstall/` et `_hooks/` sont réservés au moteur.
 
 Copiez le manifeste, le workflow et le changelog du dossier `templates/` du dépôt dans celui de votre application. Adaptez tous les champs propres à l’application. Pour une première release locale, le manifeste et le changelog suffisent ; la publication GitHub vient ensuite.
+
+**Résultat attendu :** `.cyinstaller/cyinstaller.json`, `CHANGELOG.md` et le dossier complet `dist/win-x64/` (ou l’équivalent Linux) existent. Exécutez d’abord l’application depuis ce dossier ; le paquetage ne fournit pas les fichiers d’exécution manquants.
 
 ## Fixer l’identité et la signature {#identity}
 
@@ -24,6 +32,8 @@ cyinstall keygen --out ../demo-signing-keys
 ```
 
 Recopiez la clé publique de `publisher.pub` dans `signing.publisher_key`. Gardez `publisher.key` privé et sauvegardez-le. Ne placez pas de clé fictive dans un manifeste destiné à une release. Voir la [gestion des clés](doc:security#keys).
+
+**Résultat attendu :** le manifeste contient la clé publique `ed25519:`, tandis que la valeur privée `ed25519-secret:` reste hors du dépôt. Si la validation refuse la clé, copiez le contenu du fichier public, pas son nom ni la clé privée.
 
 ## Valider et construire une release {#release}
 
@@ -47,3 +57,19 @@ cyinstall pack --manifest .cyinstaller/cyinstaller.json --payload DemoApp-1.0.0-
 ```
 
 `pack --online` produit un setup en ligne. Pour une release complète, `release` est généralement plus simple : il calcule les empreintes des fichiers et signe le manifeste de mise à jour en une opération. Poursuivez avec la [publication des releases](doc:publishing) et l’[intégration dans une application](doc:integration).
+
+## Essayer la première installation hors ligne {#first-install}
+
+```steps
+{"items": [{"title": "Ouvrir le setup hors ligne généré", "body": "Utilisez le setup de `out/v1.0.0` pour votre plateforme, selon la page [installation](doc:install#start). Choisissez le périmètre personnel et une **nouvelle destination vide** autorisée par le manifeste.", "result": "L’assistant atteint le récapitulatif pour l’application et la version attendues.", "troubleshooting": "Un dossier non vide est refusé avant le nettoyage ancien. Choisissez une destination vide ; pour les utilisateurs existants, suivez la [migration de l’updater](doc:updater-migration#directory)."}, {"title": "Installer et démarrer l’application", "body": "Terminez l’assistant et lancez l’application installée depuis la destination choisie. Séparez ses données des données de production.", "result": "L’application démarre et son installation contient `_cyinstall/`, le moteur et les métadonnées d’installation.", "troubleshooting": "Si le démarrage échoue, vérifiez la compilation applicative et les prérequis. Gardez le journal et consultez le [dépannage](doc:troubleshooting#diagnose)."}, {"title": "Vérifier l’installation gérée", "body": "Lancez le moteur installé `_cyinstall/cyinstall.exe` sur Windows, ou `_cyinstall/cyinstall` sur Linux, avec `verify --app example.demo`, en remplaçant l’identifiant par le vôtre.", "result": "Le résultat identifie l’application installée et indique l’état des fichiers gérés. Une installation neuve et inchangée réussit la vérification.", "troubleshooting": "Si l’application est inconnue, vérifiez `list`, l’identifiant, le compte/périmètre et le moteur lancé. Ne fabriquez pas de reçu."}]}
+```
+
+## Préparer la version suivante {#next-release}
+
+Passez l’application à `1.1.0`, recompilez son dossier complet pour la plateforme et ajoutez la section de changelog correspondante. Gardez le même identifiant applicatif et la même clé de signature :
+
+```sh
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.1.0 --out out/v1.1.0 --key ../demo-signing-keys/publisher.key --previous out/v1.0.0/update.json
+```
+
+**Résultat attendu :** une seconde release cohérente est générée à partir du manifeste de mise à jour CyInstaller précédent. Elle n’est pas encore découvrable en ligne. Poursuivez en [raccordant l’application](doc:app-adoption), en préparant des [fichiers signés accessibles](doc:app-adoption#contract), puis en essayant le [téléchargement et l’application](doc:updates#walkthrough).

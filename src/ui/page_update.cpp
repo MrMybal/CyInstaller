@@ -99,6 +99,11 @@ void App::page_update_offer()
     const bool  mandatory = c.value("mandatory", false);
     const std::string sev = c.value("severity", "recommended");
     cyui::heading((manifest_->app.name + "  " + c.value("current_version", "") + "  ->  " + c.value("latest_version", "")).c_str(), 2);
+    if (receipt_->portable) {
+        cyui::textDim("%s", T("Portable copy"));
+        ImGui::TextWrapped("%s", path_to_utf8(receipt_->install_dir).c_str());
+        cyui::space(4);
+    }
     cyui::badge(sev == "critical" ? T("critical") : sev == "optional" ? T("optional") : T("recommended"),
                 sev == "critical" ? cyui::Tone::error : sev == "optional" ? cyui::Tone::neutral : cyui::Tone::accent);
     if (c.value("security", false)) {
@@ -231,7 +236,7 @@ void App::relaunch_installed_app()
         const auto r = find_installed(receipt_->app_id, receipt_->scope);
         const auto m = r ? detail::load_installed_manifest(*r) : std::nullopt;
         if (!m) return;
-        const fs::path exe = r->install_dir / path_from_utf8(m->windows.main_executable);
+        const fs::path exe = r->install_dir / path_from_utf8(m->target().main_executable);
         launch_as_desktop_user(exe, widen(cfg_.relaunch_args), r->install_dir);   // never as administrator
     } catch (const std::exception&) {
     }

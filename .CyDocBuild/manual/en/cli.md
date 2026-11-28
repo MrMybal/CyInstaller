@@ -30,6 +30,7 @@ Options:
   --log TEXT                  Also write a detailed log to this file
   --lang TEXT                 Language for texts (fr, en)
   --scope TEXT                user or machine
+  --portable-dir TEXT         Portable application folder (normally inferred by its bundled updater)
   --no-elevate                Never ask for administrator rights (fail instead)
 
 
@@ -366,6 +367,7 @@ Options:
   --manifest TEXT REQUIRED    cyinstaller.json
   --changelog TEXT REQUIRED   CHANGELOG.md
   --app-dir TEXT REQUIRED     Folder of the built application
+  --portable-app-dir TEXT     Optional portable-ready application folder (when portable output is enabled in the manifest)
   --version TEXT REQUIRED     Version (the tag without its v)
   --out TEXT REQUIRED         Release folder to create
   --platform TEXT             Platform: win-x64, linux-x64... (default: this system)

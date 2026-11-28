@@ -1,4 +1,5 @@
 #pragma once
+#include "cyi/portable.hpp"
 
 // Helpers shared by the operations (internal).
 
@@ -137,9 +138,7 @@ void create_option_folders(const Manifest& m, const nlohmann::json& options, Rec
 
 inline fs::path sibling(const fs::path& p, const wchar_t* suffix)
 {
-    fs::path s = p;
-    s += suffix;
-    return s;
+    return portable_work_path(p,suffix);
 }
 
 // Identity of an integration record (to compare two lists of records).

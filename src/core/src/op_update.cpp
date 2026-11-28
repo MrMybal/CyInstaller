@@ -30,7 +30,10 @@ namespace cyi {
 using json = nlohmann::json;
 using detail::sibling;
 
-fs::path previous_version_dir(const fs::path& install_dir) { return sibling(install_dir, L".cy-previous"); }
+fs::path previous_version_dir(const fs::path& install_dir) {
+    if(const auto root=portable_root();root&&path_equals(*root,fs::weakly_canonical(install_dir)))return *root/kEngineFolder/L"previous";
+    return sibling(install_dir, L".cy-previous");
+}
 
 namespace {
 
@@ -216,7 +219,7 @@ json check_result(const Receipt& r, const UpdateManifest& um, const UpdateSettin
         return base;
     }
     const UpdateEvaluation e       = evaluate_update(um, installed);
-    const AssetRef*        payload = um.asset(platform_of(r), "payload");
+    const AssetRef*        payload = um.asset(platform_of(r), r.portable ? "portable_payload" : "payload");
     const bool             ready   = payload && payload_ready(r, *payload);
     const bool skipped = !e.mandatory && std::find(s.skipped_versions.begin(), s.skipped_versions.end(),
                                                    um.version.to_string()) != s.skipped_versions.end();
@@ -275,7 +278,7 @@ void move_installation_files(const Receipt& from_receipt, const fs::path& from_d
 {
     for (const auto& f : from_receipt.files) {
         if (is_mutable(m1, m2, f.path)) continue;   // user-modified files stay in place
-        const fs::path src = from_dir / path_from_utf8(f.path);
+        const fs::path src = from_receipt.portable ? resolve_portable_path((from_dir/path_from_utf8(f.path)).lexically_relative(*portable_root())) : from_dir / path_from_utf8(f.path);
         std::error_code ec;
         if (!fs::exists(src, ec)) continue;
         const fs::path dst = to_dir / path_from_utf8(f.path);
@@ -289,6 +292,7 @@ void move_installation_files(const Receipt& from_receipt, const fs::path& from_d
     if (fs::is_directory(engine, ec)) {
         for (const auto& e : fs::directory_iterator(engine, ec)) {
             if (!e.is_regular_file()) continue;
+            if(from_receipt.portable&&e.path().filename()==L"portable.json")continue;
             const fs::path dst = to_dir / kEngineFolder / e.path().filename();
             fs::create_directories(dst.parent_path());
             move_path(e.path(), dst);
@@ -310,6 +314,7 @@ void remove_emptied_dirs(const std::set<fs::path>& dirs, const fs::path& root)
 void reintegrate(const Manifest& m, Receipt& r, const std::vector<json>& old_records, Transaction& tx, OperationContext& ctx,
                  EventSink& ev)
 {
+    if(r.portable){r.integrations.clear();return;}
     const Variables vars = detail::receipt_variables(m, r);
     ev.step("integrate", StepStatus::Start, "Updating shortcuts and registration");
     const RegistryLocation uninstall =
@@ -356,7 +361,8 @@ json delegate_to_release_engine(ReleaseSource& src, const Receipt& r, const Upda
     if (!fs::exists(dir / exe_name("cyinstall"), ec)) throw Error(ExitCode::IntegrityFailed, "the engine package has no " + exe_name("cyinstall"));
 
     ev.log(LogLevel::Info, "running the operation with the engine of the release");
-    const int code = run_and_wait(dir / exe_name("cyinstall"), current_arguments() + L" --delegated", dir);
+    const auto extra = current_arguments().find(L"--portable-dir")==std::wstring::npos ? portable_argument() : L"";
+    const int code = run_and_wait(dir / exe_name("cyinstall"), current_arguments() + extra + L" --delegated", dir);
     std::vector<std::string> errors;   // the delegated engine has exited: nothing is locked anymore
     if (!remove_tree(dir, errors)) schedule_delayed_delete({{dir, true}});
     return {{"delegated_exit_code", code}};
@@ -378,7 +384,12 @@ json apply_update(ReleaseSource& src, detail::Opened& o, const UpdateManifest& u
         throw Error(ExitCode::IntegrityFailed, "the manifest of version " + new_ver + " does not match update.json");
     auto loaded = load_manifest_file(manifest_file);
     if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest in version " + new_ver + ":\n" + loaded.error_summary());
-    const Manifest new_m = std::move(*loaded.manifest);
+    Manifest new_m = std::move(*loaded.manifest);
+    if(r.portable) {
+        if(new_m.portable.config!=old_m.portable.config||new_m.portable.data!=old_m.portable.data)
+            throw Error(ExitCode::InvalidManifest,"portable configuration/data paths must remain stable across updates");
+        apply_portable_policy(new_m);
+    }
     if (new_m.app.id != r.app_id) throw Error(ExitCode::IntegrityFailed, "the new version declares another application id");
 
     // Engine shipped with the release, if any.
@@ -482,7 +493,7 @@ json apply_update(ReleaseSource& src, detail::Opened& o, const UpdateManifest& u
         write_json_atomic(previous / L"_receipt.json", r.to_json());
 
         for (const auto& f : extracted) {
-            const fs::path target = r.install_dir / path_from_utf8(f.path);
+            const fs::path target = r.portable ? resolve_portable_path(path_from_utf8(f.path)) : r.install_dir / path_from_utf8(f.path);
             std::error_code ec;
             if (fs::exists(target, ec)) {
                 if (is_mutable(old_m, new_m, f.path)) {   // keep the user's version
@@ -714,7 +725,7 @@ json run_update(const UpdateRequest& req, OperationContext& ctx)
         return delegate_to_release_engine(*src, r, um, req, ctx, ev);
     }
 
-    const AssetRef* asset = um.asset(platform_of(r), "payload");
+    const AssetRef* asset = um.asset(platform_of(r), r.portable ? "portable_payload" : "payload");
     if (!asset) throw Error(ExitCode::InvalidArgs, "version " + um.version.to_string() + " has no package for " + platform_of(r));
     const fs::path payload = obtain_asset(*src, r, um, *asset, "download", ctx, ev);
 
@@ -768,6 +779,7 @@ private:
 
 json run_update_from_package(const PackageUpdateRequest& req, OperationContext& ctx)
 {
+    if(portable_root())throw Error(ExitCode::InvalidArgs,"use the portable updater and its signed portable release assets");
     detail::Opened o = detail::open_installation(req.app_id, req.scope);
     Receipt&       r = o.receipt;
 
@@ -828,6 +840,7 @@ json run_rollback(const RollbackRequest& req, OperationContext& ctx)
     Receipt prev = Receipt::from_json(read_json_file(previous / L"_receipt.json"));
     auto    pm   = load_manifest_file(previous / kEngineFolder / L"cyinstaller.json");
     if (!pm.ok()) throw Error(ExitCode::InvalidManifest, "the manifest of the previous version is missing");
+    if(prev.portable)apply_portable_policy(*pm.manifest);
     const Manifest& prev_m = *pm.manifest;
 
     OperationLock        lock(r.scope, r.app_id, "rollback");

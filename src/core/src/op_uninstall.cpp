@@ -157,6 +157,7 @@ std::optional<HookDef> stage_post_uninstall_hook(const Manifest& m, const Variab
 
 json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
 {
+    if(portable_root())throw Error(ExitCode::InvalidArgs,"portable applications are removed by deleting their folder; back up user data first");
     std::optional<Receipt> found = find_installed(req.app_id, req.scope);
     if (!found) throw Error(ExitCode::NotInstalled, req.app_id + " is not installed");
     const Receipt& r = *found;

@@ -352,6 +352,14 @@ json build_update_json(const ReleaseManifestInput& in)
         assets[platform]["payload"]  = p;
         if (fs::exists(setup, ec)) assets[platform]["setup"] = ref(setup);
         if (fs::exists(engine, ec)) assets[platform]["engine"] = ref(engine);
+        const auto portable=in.assets_dir/widen(m.app.file_name+"-"+v+"-"+platform+"-portable.zip");
+        const auto portable_payload=in.assets_dir/widen(m.app.file_name+"-"+v+"-"+platform+"-portable-payload.zip");
+        if(fs::exists(portable,ec)&&fs::exists(portable_payload,ec)) {
+            assets[platform]["portable"]=ref(portable);
+            auto pportable=ref(portable_payload);uint64_t total=0;
+            for(const auto& entry:list_archive(portable_payload))total+=entry.size;
+            pportable["installed_size"]=total;assets[platform]["portable_payload"]=pportable;
+        }
     }
     if (assets.empty())
         throw Error(ExitCode::InvalidManifest, "no package found in " + path_to_utf8(in.assets_dir) + " (expected " +

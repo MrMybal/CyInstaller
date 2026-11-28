@@ -5,7 +5,9 @@ description: Generate signed release assets and connect an application to the re
 section: Developers
 parent: quickstart
 order: 130
-revision: 1
+revision: 2
+previous: integration
+next: security
 ---
 
 ## Release contents {#assets}
@@ -23,6 +25,34 @@ revision: 1
 | `SHA256SUMS.txt` | Checksums of the generated assets. |
 
 Supply `--previous` with the previous signed update manifest when preparing later versions. Keep `app.id` stable and preserve the signing trust chain. `release-manifest` is available when you already produce the individual assets yourself; consult its [CLI options](doc:cli#release-manifest).
+
+## Create releases in Studio {#studio}
+
+Run `CyInstallerStudio` with `cyinstall` and `cyinstall-ui` beside it (`.exe` on Windows). Create a project folder or import an existing `cyinstaller.json`. The editor covers application details, platform executables, file sources, release notes, components/options, prerequisites, integration and signing. The advanced manifest preserves settings not exposed by the forms.
+
+Choose the compiled application folder, output, platform and version. Keep the private key outside the project, application folders and outputs; the sidecar `.cyinstaller/studio.json` never stores the private key or its location. **Validate**, resolve errors, then **Generate**. Each platform requires a matching native engine and application build. Review the generated files before publishing; Studio performs local generation only. Node.js, Python and documentation generation are not runtime requirements.
+
+## Publish autonomous portable copies {#portable}
+
+Enable the appropriate portable target in Studio's Package page, or add this optional manifest section when both platforms are declared:
+
+```json
+"portable": {
+  "windows": true,
+  "linux": true,
+  "config": "UserData/config",
+  "data": "UserData/data",
+  "cache": "UserData/cache",
+  "logs": "UserData/logs",
+  "preserve": ["profiles"]
+}
+```
+
+The application must already support these local directories. Studio does not convert its storage behavior. Supply a separate portable-ready application folder in Studio or with `release --portable-app-dir` when it differs from the installed build. Paths are nonempty relative directories inside the portable copy; `_cyinstall`, `_hooks`, the standalone updater and the main executable cannot be preserved data directories. Keep config/data paths stable across releases.
+
+The release adds `*-portable.zip` (ready to extract and run) and `*-portable-payload.zip` (application/updater update files). Signed `update.json` describes both alongside the regular assets. Publish the complete set in the same anonymously readable application release. The portable runtime selects `portable_payload`; it never substitutes the installed build's payload. Ordinary installations keep selecting the regular payload.
+
+Each extracted copy contains `CyInstallerUpdate.exe` on Windows or `CyInstallerUpdate` on Linux, plus its engine and relative receipt under `_cyinstall/`. It can update itself without Studio, a setup or system registration. Data, settings and the previous version remain local; hooks, prerequisites and system integrations are disabled for portable operations. Package required portable runtimes with the application. See [application integration](doc:app-adoption#portable) and [user instructions](doc:updates#portable).
 
 ## Changelog and importance {#changelog}
 

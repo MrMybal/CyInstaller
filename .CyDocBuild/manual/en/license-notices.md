@@ -5,7 +5,9 @@ description: Original license texts for distributed components.
 section: Reference
 parent: licenses
 order: 410
-revision: 1
+revision: 2
+previous: licenses
+next:
 ---
 
 These original license texts are reproduced without translation to preserve their legal wording. Copies are also distributed under `DocData/licenses/`.
@@ -446,7 +448,7 @@ SOFTWARE.
 
 ```
 
-## CyDoc 0.1.0 {#notice-cydoc}
+## CyDoc 0.2.0 {#notice-cydoc}
 
 ```text
 MIT License

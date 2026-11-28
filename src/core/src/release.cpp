@@ -11,6 +11,11 @@
 #include "cyi/text.hpp"
 #include "cyi/update.hpp"
 #include "cyi/version.hpp"
+#include "cyi/portable.hpp"
+#include "cyi/options.hpp"
+#include "cyi/state.hpp"
+#include "cyi/operations.hpp"
+#include "op_common.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -37,6 +42,50 @@ void sign_exe(const std::string& command, const fs::path& exe, EventSink& ev)
         throw Error(ExitCode::Error, "the signing command failed for " + path_to_utf8(exe.filename()) + " (exit code " +
                                          std::to_string(r.exit_code) + ")");
     ev.log(LogLevel::Info, "signed " + path_to_utf8(exe.filename()));
+}
+
+void build_portable(const ReleaseRequest& req, const Manifest& original, const fs::path& work, EventSink& ev) {
+    const bool enabled=req.platform.starts_with("win-")?original.portable.windows:original.portable.linux_enabled;
+    if(!enabled)return;
+    Manifest m=original;apply_portable_policy(m);
+    const auto* section=m.section(req.platform.starts_with("win-")?"win":"linux");
+    const auto source=req.portable_app_dir.empty()?req.app_dir:req.portable_app_dir;
+    if(!section||!fs::is_regular_file(source/path_from_utf8(section->main_executable)))
+        throw Error(ExitCode::InvalidArgs,"the portable-ready application folder has no main executable");
+    const auto launcher=exe_name("CyInstallerUpdate");
+    if(fs::exists(source/kEngineFolder)||fs::exists(source/L"_hooks")||fs::exists(source/path_from_utf8(launcher)))
+        throw Error(ExitCode::InvalidArgs,"portable input contains reserved engine/updater paths");
+    ev.step("portable",StepStatus::Start,"Building the autonomous portable application");
+    Receipt receipt;
+    receipt.portable=true;receipt.app_id=m.app.id;receipt.name=m.app.name;receipt.file_name=m.app.file_name;receipt.publisher=m.app.publisher;
+    receipt.version=req.version;receipt.github=m.github;receipt.arch=req.platform.substr(req.platform.find('-')+1);
+    receipt.install_dir=fs::absolute(work/L"portable");receipt.scope=Scope::User;receipt.channel=m.update.default_channel;
+    receipt.engine_version=kEngineVersion;receipt.engine_protocol=kProtocol;receipt.publisher_key=m.signing.publisher_key;
+    receipt.installed_at=utc_now_iso8601();receipt.manifest_sha256=sha256_file(req.manifest_file);
+    receipt.paths.config=receipt.install_dir/path_from_utf8(m.portable.config);receipt.paths.data=receipt.install_dir/path_from_utf8(m.portable.data);
+    receipt.paths.cache=receipt.install_dir/path_from_utf8(m.portable.cache);receipt.paths.logs=receipt.install_dir/path_from_utf8(m.portable.logs);
+    for(const auto& component:m.components)receipt.components.push_back(component.id);
+    auto variables=detail::receipt_variables(m,receipt);receipt.options=default_option_values(m,variables);
+    const auto portable_payload=req.out_dir/path_from_utf8(m.app.file_name+"-"+req.version+"-"+req.platform+"-portable-payload.zip");
+    auto entries=directory_entries(source);
+    entries.erase(std::remove_if(entries.begin(),entries.end(),[&](const auto& e){return !detail::file_selected(m,e.first,receipt.components);}),entries.end());
+    entries.emplace_back(launcher,work/L"engine"/exe_name("cyinstall-ui"));
+    std::set<std::string> executable={section->main_executable,launcher};
+    create_archive(portable_payload,entries,executable);
+    for(const auto& [name,file]:entries) {
+        const auto destination=receipt.install_dir/path_from_utf8(name);fs::create_directories(destination.parent_path());fs::copy_file(file,destination);
+        receipt.files.push_back({name,sha256_file(file),fs::file_size(file),detail::component_of(m,name)});
+    }
+    receipt.payload={path_to_utf8(portable_payload.filename()),sha256_file(portable_payload),fs::file_size(portable_payload)};
+    const auto engine=receipt.install_dir/kEngineFolder;fs::create_directories(engine/L"state");
+    for(const char* binary:{"cyinstall","cyinstall-ui"})fs::copy_file(work/L"engine"/exe_name(binary),engine/exe_name(binary));
+    fs::copy_file(req.manifest_file,engine/L"cyinstaller.json");
+    write_json_atomic(engine/L"portable.json",{{"portable_format",1},{"app_id",m.app.id}});
+    write_json_atomic(engine/L"state"/L"receipt.json",receipt.to_json());
+    write_json_atomic(engine/L"app-install.json",detail::app_install_json(receipt));
+    executable.insert("_cyinstall/"+exe_name("cyinstall"));executable.insert("_cyinstall/"+exe_name("cyinstall-ui"));
+    create_archive(req.out_dir/path_from_utf8(m.app.file_name+"-"+req.version+"-"+req.platform+"-portable.zip"),directory_entries(receipt.install_dir),executable);
+    ev.step("portable",StepStatus::Done);
 }
 
 } // namespace
@@ -153,6 +202,8 @@ json build_release(const ReleaseRequest& request, EventSink& ev)
             sign_exe(req.sign_command, pack.out_file, ev);
         }
         ev.step("setup", StepStatus::Done);
+
+        build_portable(req,m,work,ev);
 
         // --- update.json, its signature, the sums ----------------------------------------------
         ev.step("update_json", StepStatus::Start, "Writing and signing update.json");

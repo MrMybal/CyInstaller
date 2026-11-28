@@ -1,0 +1,143 @@
+---
+id: updater-migration
+title: Remplacer un updater existant par CyInstaller
+description: Basculer les installations et les commandes de mise à jour vers un moteur unique en conservant les données.
+section: Développeurs
+parent: app-adoption
+order: 106
+sourceRevision: 1
+previous: app-adoption
+next: integration
+---
+
+## Définir le basculement {#scope}
+
+La migration est terminée lorsque toutes les mises à jour prises en charge par la nouvelle application passent par CyInstaller : recherches automatiques, menu, notifications, téléchargements, application, relance et retour arrière. Conservez au besoin l’interface propre au produit, raccordée au moteur installé. Réalisez les [étapes d’implémentation applicative](doc:app-adoption) avec cette procédure.
+
+Partez de l’updater et de l’installeur réellement présents. Retrouvez leurs appels au démarrage, minuteries, actions de menus/notification, processus d’arrière-plan, services, tâches planifiées, téléchargements, scripts d’extraction/remplacement, relance, dépendances, réglages et workflow de release. Relevez les dossiers de configuration/données de l’application et ceux contenant le travail créé par l’utilisateur. Le nom de l’ancien updater ne suffit pas à décrire son déploiement.
+
+| Comportement existant | Remplacement CyInstaller | Changement dans l’application |
+| --- | --- | --- |
+| Interroger GitHub/latest ou un autre flux de versions | `check` / `check --auto` | Faire passer les recherches manuelles et automatiques par un adaptateur unique. |
+| Télécharger un ZIP applicatif ou un delta | `update --download-only` ou la fenêtre | Retirer les téléchargements de payload applicatif du code de l’application. |
+| Extraire, copier, patcher, renommer ou lancer un script de remplacement | `update --apply` ou la fenêtre | Confier au moteur les changements de fichiers gérés. |
+| Élever les droits de l’updater | Élévation du moteur selon le périmètre | Garder l’application normale sans élévation. |
+| Relancer et afficher les nouveautés | `--relaunch` et `--cy-updated-from` | Conserver l’enregistrement des documents et la gestion des arguments de démarrage. |
+| Entretenir une copie de retour arrière | Version précédente conservée par CyInstaller | Retirer l’ancien mécanisme du nouveau parcours de mise à jour. |
+| Stocker le canal et l’intervalle de recherche | Valeurs du manifeste, puis `config` | Convertir seulement les préférences correspondantes après installation. |
+
+## Distinguer le premier relais des mises à jour normales {#bootstrap}
+
+| Installation actuelle | Action suivante |
+| --- | --- |
+| Installation CyInstaller valide avec le même `app.id` | Mettre à jour par son moteur installé ; ne pas lancer une seconde installation initiale. |
+| Application installée par un autre système ou copie portable | Réaliser une première installation par setup CyInstaller en préservant les données utiles. |
+| Installation censée être gérée mais sans moteur/enregistrement | Proposer réparation ou setup connu ; ne pas fabriquer de reçu ni reprendre l’ancien updater. |
+| Compilation explicitement destinée au développement | Désactiver la mise à jour automatique ou utiliser une installation d’essai isolée. |
+
+Copier `cyinstall` dans un dossier ne crée pas une installation gérée. L’installeur établit le reçu, la clé de confiance, `_cyinstall/app-install.json` et les enregistrements système. `repair --dir` peut récupérer une installation déjà gérée dont le reçu manque ; il n’importe pas une installation ancienne quelconque. Laissez le moteur gérer ses métadonnées.
+
+L’ancienne application installée ne peut pas lire le nouveau protocole avant d’avoir été mise à niveau. Deux relais sont possibles :
+
+1. Distribuer le premier setup CyInstaller hors ligne par le canal de téléchargement/support de confiance déjà établi et demander aux utilisateurs existants de l’exécuter.
+2. Si l’ancien canal est maintenu, y publier une dernière version de transition qui propose ou lance ce setup. Son rôle de migration se limite au relais vers le setup vérifié après enregistrement du travail et fermeture de l’ancienne application. Elle ne doit pas appliquer elle-même le nouveau payload applicatif.
+
+Pour une transition automatique, vérifiez le setup par le mécanisme de confiance de l’éditeur déjà établi avant de l’exécuter. Une empreinte téléchargée avec un binaire non vérifié n’authentifie pas son éditeur. Si l’ancien système ne peut établir cette confiance, utilisez le relais manuel par setup. La nouvelle application possède un adaptateur CyInstaller unique et aucun repli automatique sur l’ancien updater. Conservez l’ancien flux seulement pour joindre les anciens clients pendant la période de transition annoncée.
+
+## Choisir un dossier d’installation valide {#directory}
+
+Dans CyInstaller 0.1.0, une première installation refuse un dossier cible **non vide**. Ce contrôle précède `legacy.actions` : déclarer l’ancien désinstalleur dans `legacy` ne permet donc pas d’installer dans son dossier encore occupé.
+
+Utilisez une destination distincte et stable pour la première migration, ou retirez séparément les anciens fichiers du programme par une procédure vérifiée avant le setup. Conservez dans les deux cas une sauvegarde externe des données. Ce fragment illustre une destination voisine pour une application nommée `MonApp` :
+
+```json
+{
+  "install": {
+    "scopes": ["user", "machine"],
+    "default_scope": "user",
+    "default_dir": {
+      "user": "{programs}/MonApp-CyInstaller",
+      "machine": "{programfiles}/MonApp-CyInstaller"
+    },
+    "allow_custom_dir": true
+  }
+}
+```
+
+Adaptez le nom à l’identité de l’application et gardez l’emplacement choisi après migration. N’ajoutez pas un numéro de version au dossier et ne changez pas silencieusement le périmètre personnel/machine. Vérifiez que l’ancien désinstalleur ne peut retirer la nouvelle destination ou les dossiers de données partagés.
+
+## Conserver la configuration et les données {#data}
+
+Fermez d’abord l’ancienne application, son updater et tout processus écrivant en arrière-plan. Une première installation ne découvre pas et n’arrête pas automatiquement n’importe quel ancien service. Réalisez une sauvegarde hors des racines d’installation ancienne et nouvelle, et vérifiez sa restauration.
+
+Privilégiez la conservation des emplacements existants de configuration/données en déclarant leurs chemins exacts dans le nouveau manifeste si les formats restent compatibles. Cela évite de déplacer inutilement les données personnelles. Gardez les projets utilisateur à leurs propres emplacements ; ils ne sont pas des fichiers du programme.
+
+Si les chemins doivent changer, prévoyez une migration contrôlée avec une politique de conflits documentée. Convertissez explicitement les anciens réglages ; n’importez pas l’état arbitraire d’un updater, ses exécutables en cache, URL de téléchargement ou identifiants de signature comme métadonnées CyInstaller de confiance. Une fois l’installation gérée créée, transférez les choix adaptés avec `config` et ses paramètres documentés. Gardez `app.id` et la clé d’éditeur de la nouvelle installation intacts.
+
+## Configurer les actions anciennes avec précision {#legacy}
+
+`legacy.detect` est une liste OU : un seul critère correspondant déclenche la liste ordonnée des actions. Utilisez des chemins ou clés de désinstallation propres à l’application. Les actions précèdent l’application des nouveaux fichiers. Réglez `on_failure: "abort"` si un échec rend la poursuite dangereuse.
+
+Le traitement ancien peut aussi s’exécuter lors des mises à jour suivantes. Utilisez un marqueur d’ancienne installation qui ne correspond plus après une migration réussie, et rendez les actions sûres à réessayer. Un dossier de configuration conservé ou la nouvelle installation ne convient pas comme marqueur d’ancienne version.
+
+Ce **fragment Windows** illustre la récupération d’un dossier précis de données, suivie de l’ancien désinstalleur enregistré. Adaptez-le à l’application réelle et utilisez-le avec la destination vide distincte ci-dessus :
+
+```json
+{
+  "legacy": {
+    "detect": [
+      {
+        "type": "registry_key",
+        "key": "HKCU/Software/Microsoft/Windows/CurrentVersion/Uninstall/MonApp_is1"
+      }
+    ],
+    "actions": [
+      {
+        "type": "migrate",
+        "from": "{appdata}/Cyberalien/MonApp Legacy",
+        "to": "{paths.config}",
+        "mode": "merge_keep_target",
+        "on_failure": "abort"
+      },
+      {
+        "type": "run_uninstaller",
+        "from_registry": "HKCU/Software/Microsoft/Windows/CurrentVersion/Uninstall/MonApp_is1",
+        "timeout_s": 120,
+        "on_failure": "abort"
+      }
+    ]
+  }
+}
+```
+
+Examinez `QuietUninstallString`/`UninstallString` et les effets de l’ancien désinstalleur ; les paramètres varient selon l’outil. N’inventez pas d’arguments silencieux universels. Une migration Linux emploie les véritables chemins et actions disponibles plutôt qu’une détection de registre Windows.
+
+L’action `migrate` **déplace les données** ; elle ne promet pas une sauvegarde conservée. Avec `merge_keep_target`, les fichiers déjà présents à destination gagnent ; le dossier source peut ensuite être supprimé si les protections de chemins l’autorisent, y compris les versions sources de fichiers en conflit qui n’ont pas été copiées. `merge_overwrite` remplace les fichiers correspondants. `move_if_target_empty` ignore une destination non vide. Les sources absentes sont ignorées. Utilisez des dossiers source et destination distincts, sans imbrication, et gardez la sauvegarde indépendante jusqu’à validation de la migration et de sa récupération.
+
+Les désinstalleurs externes, l’installation des prérequis et les déplacements anciens ne sont pas tous annulés par la transaction des nouveaux fichiers. Si l’installation échoue après le nettoyage ancien, la restauration peut nécessiter l’installeur précédent de confiance et la sauvegarde. Prévoyez cette récupération. Reportez le nettoyage destructif s’il ne peut précéder sans risque une nouvelle installation confirmée.
+
+## Remplacer le code et le paquetage {#replace}
+
+Introduisez l’adaptateur CyInstaller, puis raccordez-y les commandes de mise à jour existantes. Retirez la planification automatique de l’ancien updater à l’initialisation de la nouvelle application. Retirez ses seuls paquets, helpers, enregistrements de services/tâches et scripts d’application de payload après vérification de leur absence d’autre usage. Arrêtez/désenregistrez les composants anciens installés par l’étape de migration propre à l’application.
+
+Conservez le réseau sans rapport, les outils de téléchargement applicatifs, les contrôles de fonctionnement et la récupération de documents. Traduisez les préférences anciennes seulement lorsque leur sens correspond aux nouveaux réglages. Un échec de CyInstaller doit produire une erreur récupérable avec possibilité de réessai/setup manuel ; il ne doit pas déclencher l’ancien updater.
+
+Adaptez le pipeline pour que **chaque** future release applicative comporte l’ensemble signé des fichiers CyInstaller. Retirez l’étape de paquetage de l’ancien updater lorsqu’elle ne sert plus aux clients de transition restants. Alignez la version affichée par le logiciel, le changelog, le tag et la version applicative de `update.json`.
+
+Publiez une première release gérée et une seconde version supérieure pour démontrer le parcours complet. Ne donnez pas à `--previous` un document d’updater antérieur à CyInstaller, sauf s’il s’agit déjà d’un manifeste CyInstaller compatible avec le même identifiant et la même chaîne de confiance. Voir la [production des releases](doc:app-adoption#release) et les [conditions de distribution](doc:app-adoption#ci).
+
+## Vérifier avant de basculer les utilisateurs {#acceptance}
+
+| Scénario | Résultat attendu |
+| --- | --- |
+| Setup neuf en périmètre personnel | Application, moteur et reçu existent ; la commande applicative de mise à jour ouvre CyInstaller. |
+| Ancienne installation avec réglages/projets représentatifs | Destination valide, données conservées et ancienne activité de mise à jour arrêtée. |
+| Destination volontairement occupée | Refus avant nettoyage ancien ; fichiers existants intacts. |
+| Version gérée `1.0.0` vers `1.1.0` | Recherche, vérification, téléchargement, application et relance par le moteur. |
+| Choix Plus tard ou élévation annulée | Application utilisable ; aucun updater concurrent n’est lancé. |
+| Hors ligne, signature/empreinte invalide ou application encore ouverte | Erreur claire, vérifications conservées et données préservées. |
+| Confirmation du démarrage et retour arrière disponible | Confirmer le démarrage sain et essayer le relais `103` dans un cas contrôlé séparé. |
+| Désinstallation complète avec conservation de configuration | Respect des catégories déclarées et projets personnels intacts. |
+| Nouvelle tentative de setup/migration | Installation gérée reconnue ; actions destructives initiales non rejouées aveuglément. |
+
+Le basculement est prêt lorsque l’adaptateur, le manifeste, le premier relais, la conservation des données, la production de release et une vraie mise à jour par le moteur fonctionnent ensemble. Inscrivez les instructions de récupération et limites de plateforme propres au produit dans sa documentation. Ne présentez pas une autre application comme migrée parce que ce guide ou un modèle de setup existe.

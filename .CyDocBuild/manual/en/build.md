@@ -6,6 +6,8 @@ section: Developers
 parent: quickstart
 order: 160
 revision: 1
+previous: quickstart
+next: quickstart#prepare
 ---
 
 ## Requirements {#requirements}

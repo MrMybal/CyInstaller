@@ -5,10 +5,14 @@ description: Appeler le moteur depuis C++, Python ou un autre langage et confirm
 section: Développeurs
 parent: quickstart
 order: 140
-sourceRevision: 1
+sourceRevision: 2
+previous: updater-migration
+next: publishing
 ---
 
 ## Appeler le moteur installé {#process}
+
+Pour la procédure complète de paquetage et d’implémentation, commencez par [implémenter CyInstaller](doc:app-adoption). Si un système de mise à jour existe déjà, suivez aussi le [guide de migration](doc:updater-migration). Cette page décrit l’adaptateur de processus utilisé après création d’une installation gérée.
 
 Utilisez l’exécutable du dossier `_cyinstall/` de votre installation. Un moteur installé lit `app-install.json` pour identifier son application ; une copie externe nécessite `--app`. Utilisez des tableaux d’arguments plutôt qu’une commande shell assemblée sans citation correcte.
 
@@ -43,7 +47,7 @@ Fournissez le véritable dossier de l’application installée, pas le dossier d
 
 ## En-tête C++ sur Windows {#cpp}
 
-`client/cyinstall_client.hpp` est un adaptateur de processus C++17 **Windows**, sans dépendance. Il utilise les API Windows et n’est pas un en-tête Linux portable. Une application Linux peut appeler les exécutables avec son API de processus selon le contrat ci-dessus.
+`client/cyinstall_client.hpp` est un adaptateur de processus C++17 **Windows**, sans dépendance. Il utilise les API Windows et n’est pas un en-tête Linux portable. Il recherche `_cyinstall/` à côté de l’exécutable applicatif ; une disposition imbriquée sous `bin/` nécessite un adaptateur explicite vers la racine d’installation. Une application Linux peut appeler les exécutables avec son API de processus selon le contrat ci-dessus.
 
 ```cpp
 #include "cyinstall_client.hpp"

@@ -5,7 +5,9 @@ description: Parcourir le setup et choisir le périmètre, les fichiers et les r
 section: Manuel
 parent: overview
 order: 10
-sourceRevision: 1
+sourceRevision: 2
+previous: overview
+next: maintenance
 ---
 
 ## Lancer le setup {#start}
@@ -23,12 +25,9 @@ Un setup Linux ouvre l’assistant graphique lorsqu’un bureau est disponible e
 
 ## Parcourir les pages {#wizard}
 
-1. Lisez l’accueil et la licence de l’application, lorsqu’elle est fournie.
-2. Vérifiez les prérequis. Certains sont facultatifs ; un prérequis obligatoire manquant doit être installé avant de poursuivre.
-3. Choisissez le dossier et le périmètre d’installation. L’éditeur peut restreindre ces choix.
-4. Sélectionnez les composants facultatifs et les réglages de l’application. Les composants obligatoires restent cochés.
-5. Relisez le récapitulatif, puis lancez l’installation. Une autorisation administrateur peut être nécessaire pour une installation partagée ou un prérequis.
-6. Sur la page de fin, ouvrez l’application si cette possibilité est proposée.
+```steps
+{"items": [{"title": "Examiner l’application et les prérequis", "body": "Lisez l’accueil et la licence applicative lorsqu’elle est fournie. Installez les prérequis obligatoires absents et examinez les facultatifs.", "result": "Les prérequis obligatoires sont disponibles, ou l’assistant identifie clairement celui qui bloque la suite.", "troubleshooting": "Si la détection d’un runtime échoue, vérifiez la version et l’architecture demandées dans les [prérequis](doc:prerequisites)."}, {"title": "Choisir le périmètre, le dossier, les composants et les réglages", "body": "Sélectionnez un périmètre autorisé et un dossier d’installation vide, puis les composants facultatifs et les réglages. Les composants obligatoires restent sélectionnés. L’éditeur peut restreindre les choix.", "result": "Le récapitulatif indique la destination, le périmètre et les options souhaités.", "troubleshooting": "Pour une installation existante, utilisez la [maintenance](doc:maintenance) ; pour un autre ancien installeur, consultez la [migration](doc:updater-migration)."}, {"title": "Installer et lancer", "body": "Démarrez depuis le récapitulatif et autorisez l’élévation si elle est nécessaire pour une installation partagée ou un prérequis. Ouvrez l’application depuis la fin si ce choix est proposé.", "result": "L’installation se termine et l’application est disponible à l’emplacement choisi.", "troubleshooting": "Si un redémarrage est demandé, suivez la reprise ci-dessous. Sinon, conservez l’erreur et consultez le [dépannage](doc:troubleshooting)."}]}
+```
 
 ```image
 {"id":"wizard-options","src":"assets/wizard-options-fr.png","alt":"Le véritable assistant CyInstaller affichant les réglages de Demo App","controls":"minimal"}

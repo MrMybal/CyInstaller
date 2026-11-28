@@ -4,7 +4,9 @@ title: Licence et composants tiers
 description: Conditions MIT de CyInstaller et notices des composants.
 section: Référence
 order: 400
-sourceRevision: 1
+sourceRevision: 2
+previous: overview
+next: license-notices
 ---
 
 ## Licence de l’application {#application}
@@ -49,7 +51,7 @@ SOFTWARE.
 | [stb · fourni avec CyUI](https://github.com/nothings/stb) | [MIT OR public domain](doc:license-notices#notice-stb) | Gestion des images et captures Linux ; notices propres aux composants. |
 | [SDL3 · révision épinglée fa2c02b](https://github.com/libsdl-org/SDL) | [zlib](doc:license-notices#notice-sdl) | Hôte graphique Linux uniquement. |
 | [doctest 2.4.11](https://github.com/doctest/doctest) | [MIT](doc:license-notices#notice-doctest) | Tests de développement ; absent des exécutables du moteur installés. |
-| [CyDoc 0.1.0](https://github.com/MrMybal/CyDoc) | [MIT](doc:license-notices#notice-cydoc) | Lecteur local et outillage de génération documentaire. |
+| [CyDoc 0.2.0](https://github.com/MrMybal/CyDoc) | [MIT](doc:license-notices#notice-cydoc) | Lecteur local et outillage de génération documentaire. |
 | [marked 17.0.6](https://github.com/markedjs/marked) | [MIT](doc:license-notices#notice-marked) | Compilation Markdown du manuel lors de sa génération. |
 | [PrismJS 1.30.0](https://github.com/PrismJS/prism) | [MIT](doc:license-notices#notice-prismjs) | Coloration du code lors de la génération du manuel. |
 | [esbuild 0.25.12](https://github.com/evanw/esbuild) | [MIT](doc:license-notices#notice-esbuild) | Regroupement des scripts lors de la génération du manuel. |

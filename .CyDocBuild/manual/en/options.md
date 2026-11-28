@@ -6,6 +6,8 @@ section: Reference
 parent: manifest
 order: 220
 revision: 1
+previous: manifest-fields
+next: answer-fields
 ---
 
 ## Declare an option {#declare}

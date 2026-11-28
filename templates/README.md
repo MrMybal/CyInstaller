@@ -1,7 +1,11 @@
 # Passer une app à CyInstaller
 
+Guide complet à suivre pour chaque application : [implémentation et remplacement de l’updater actuel](../Documentation/DocData/guides/CYINSTALLER-INTEGRATION.fr.md). Il couvre notamment le premier setup, les dossiers cibles vides, la conservation des données et le retrait des anciens mécanismes de mise à jour.
+
 Ces fichiers se copient à la racine du repo de l'app. Après migration, chaque tag `vX.Y.Z` produit
 automatiquement une release GitHub complète : setup, setup en ligne, paquet, `update.json` signé.
+
+L’automatisation nécessite une release du moteur réellement disponible et une référence de workflow accessible. Vérifier les accès et les fichiers publiés avant d’utiliser les valeurs d’exemple `@v1` et `0.1.0` ; les contraintes des dépôts privés sont détaillées dans le guide.
 
 ```
 templates/

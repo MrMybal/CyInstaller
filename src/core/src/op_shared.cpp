@@ -184,7 +184,7 @@ void copy_engine(const fs::path& engine_src_dir, const fs::path& manifest_file, 
     const bool      existed = fs::exists(engine_dir, ec);
     fs::create_directories(engine_dir);
     if (!existed) tx.undo_remove_tree(engine_dir);
-    const fs::path backup = fs::path(engine_dir).concat(L".cy-backup");
+    const fs::path backup = sibling(engine_dir,L".cy-backup");
 
     bool copied = false;
     for (const fs::path& name : {fs::path(exe_name("cyinstall")), fs::path(exe_name("cyinstall-ui"))}) {
@@ -212,6 +212,12 @@ void copy_engine(const fs::path& engine_src_dir, const fs::path& manifest_file, 
 
 json app_install_json(const Receipt& r)
 {
+    if(r.portable) {
+        const auto state=r.to_json();
+        return {{"schema_version",1},{"app_id",r.app_id},{"version",r.version},{"portable",true},{"scope","user"},
+                {"install_dir","."},{"paths",state["paths"]},{"options",r.options},{"components",r.components},
+                {"updater","_cyinstall/"+exe_name("cyinstall")}};
+    }
     return {
         {"schema_version", 1},
         {"app_id", r.app_id},
@@ -235,8 +241,7 @@ void write_app_install_json(const Receipt& r, Transaction& tx)
     const fs::path file = r.install_dir / kEngineFolder / L"app-install.json";
     std::error_code ec;
     if (fs::exists(file, ec)) {
-        fs::path backup = r.install_dir / kEngineFolder;
-        backup += L".cy-backup";
+        fs::path backup = sibling(r.install_dir/kEngineFolder,L".cy-backup");
         tx.backup_and_remove(file, backup);
     }
     write_json_atomic(file, app_install_json(r));
@@ -291,6 +296,7 @@ std::optional<Manifest> load_installed_manifest(const Receipt& r)
     if (!fs::exists(file, ec)) return std::nullopt;
     auto loaded = load_manifest_file(file);
     if (!loaded.ok()) return std::nullopt;
+    if(r.portable)apply_portable_policy(*loaded.manifest);
     return std::move(loaded.manifest);
 }
 

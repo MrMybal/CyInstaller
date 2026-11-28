@@ -1,0 +1,143 @@
+---
+id: updater-migration
+title: Replace an existing updater with CyInstaller
+description: Move existing installations and update entry points to one engine while preserving application data.
+section: Developers
+parent: app-adoption
+order: 106
+revision: 1
+previous: app-adoption
+next: integration
+---
+
+## Define the changeover {#scope}
+
+The migration is complete when all supported update paths of the new application go through CyInstaller: automatic checks, the update menu, notifications, downloads, applying, relaunch and rollback. Keep application-specific UI as needed, backed by the installed engine. Perform the [application implementation steps](doc:app-adoption) alongside this procedure.
+
+Start with the real existing updater and installer. Find their startup hooks, timers, tray/menu actions, background processes, services, scheduled tasks, downloads, extraction/replacement scripts, relaunch code, dependencies, settings and release workflow. Record which configuration/data directories belong to the application and which contain user-created work. The old updater's name alone does not tell you how it is deployed.
+
+| Existing behavior | CyInstaller replacement | Application change |
+| --- | --- | --- |
+| Query GitHub/latest or another version feed | `check` / `check --auto` | Route manual and automatic checks through one adapter. |
+| Download an application ZIP or delta | `update --download-only` or the update window | Remove application-payload downloads from the application code. |
+| Extract, copy, patch, rename or run a replacement script | `update --apply` or the update window | Delegate managed-file changes to the engine. |
+| Run updater with elevated rights | Engine elevation for the selected scope | Keep the normal application unelevated. |
+| Restart and show “what's new” | `--relaunch` and `--cy-updated-from` | Preserve existing document-saving and startup argument handling. |
+| Maintain a rollback copy | CyInstaller's retained previous version | Remove the old rollback mechanism from the new update path. |
+| Store channel/check interval preferences | Manifest defaults, then `config` | Convert only matching user preferences after installation. |
+
+## Distinguish the first handoff from normal updates {#bootstrap}
+
+| Current installation | Next action |
+| --- | --- |
+| Valid CyInstaller installation with the same `app.id` | Use its installed engine to update; do not run a second fresh installation. |
+| Existing application installed by another system, or a portable copy | Perform a first CyInstaller setup installation and preserve the relevant data. |
+| Expected CyInstaller installation with missing engine/registration | Offer repair or the known setup; do not synthesize a receipt or resume an old updater. |
+| Explicit developer build | Disable automatic updating or use an isolated test installation. |
+
+Copying `cyinstall` into a folder does not create a managed installation. The installer establishes the receipt, trusted key, `_cyinstall/app-install.json` and system registrations. `repair --dir` can recover an already managed installation with missing receipt data; it is not an importer for arbitrary legacy installations. Let the engine manage its metadata.
+
+The old installed application cannot read the new update protocol before it has been upgraded. There are two practical handoffs:
+
+1. Distribute the first CyInstaller offline setup through the application's established trusted download/support channel and ask existing users to run it.
+2. If maintaining the old update channel, publish one final transition release that offers or launches that CyInstaller setup. Its only migration role is handing over to the verified setup after the user saves work and closes the old application. It must not independently apply the new application payload.
+
+For an automatic transition, verify the setup through the established trusted publisher mechanism before running it. A hash downloaded alongside an untrusted binary is not publisher authentication. If the old system cannot establish that trust, use the manual setup handoff. The new application has one CyInstaller adapter and no automatic fallback to the previous updater. Retain the old feed only as needed to reach old clients during the announced transition period.
+
+## Choose a valid installation directory {#directory}
+
+In CyInstaller 0.1.0, fresh installation rejects a **nonempty** target directory. This check happens before `legacy.actions`, so putting an old uninstaller in `legacy` does not make installation into its occupied folder possible.
+
+Use a distinct, stable destination for the first migration, or perform a separate, verified removal of the old program files before starting setup. Keep an external backup of application data either way. This fragment illustrates a sibling destination for an application named `MonApp`:
+
+```json
+{
+  "install": {
+    "scopes": ["user", "machine"],
+    "default_scope": "user",
+    "default_dir": {
+      "user": "{programs}/MonApp-CyInstaller",
+      "machine": "{programfiles}/MonApp-CyInstaller"
+    },
+    "allow_custom_dir": true
+  }
+}
+```
+
+Adapt the name to the application's identity and keep the chosen location stable after migration. Do not insert a version number into the installation directory or silently switch the user/machine scope. Check that the old uninstaller cannot remove the new destination or shared data directories.
+
+## Preserve configuration and data {#data}
+
+First close the old application, updater and any background writer. The fresh install path does not automatically discover and stop arbitrary legacy services. Take a backup outside both old and new installation roots and verify how it can be restored.
+
+Prefer keeping the existing configuration/data locations by declaring their exact paths in the new manifest when the format remains compatible. This avoids moving personal data unnecessarily. Preserve user projects in their own locations; they are not application program files.
+
+If paths must change, use a controlled migration with a documented conflict policy. Convert old settings explicitly; do not import arbitrary old updater state, cached executables, download URLs or signing credentials as trusted CyInstaller metadata. After a managed installation exists, transfer appropriate user choices with `config`, using the command's documented options. Keep `app.id` and the new installation's publisher key intact.
+
+## Configure legacy actions carefully {#legacy}
+
+`legacy.detect` is an OR list: one matching condition triggers the ordered action list. Use exact application-specific paths or uninstall registry keys. The actions run before new files are applied. Set `on_failure: "abort"` for a migration whose failure makes continuation unsafe.
+
+Legacy handling can also run during later updates. Use an old-installation marker that stops matching after a successful migration, and make the actions safe to retry. A preserved configuration directory or the new installation directory is not a suitable legacy marker.
+
+This **Windows fragment** shows migration from a specific old data directory followed by the registered old uninstaller. It must be adapted to the real application and used with the separate empty destination above:
+
+```json
+{
+  "legacy": {
+    "detect": [
+      {
+        "type": "registry_key",
+        "key": "HKCU/Software/Microsoft/Windows/CurrentVersion/Uninstall/MonApp_is1"
+      }
+    ],
+    "actions": [
+      {
+        "type": "migrate",
+        "from": "{appdata}/Cyberalien/MonApp Legacy",
+        "to": "{paths.config}",
+        "mode": "merge_keep_target",
+        "on_failure": "abort"
+      },
+      {
+        "type": "run_uninstaller",
+        "from_registry": "HKCU/Software/Microsoft/Windows/CurrentVersion/Uninstall/MonApp_is1",
+        "timeout_s": 120,
+        "on_failure": "abort"
+      }
+    ]
+  }
+}
+```
+
+Review the old `QuietUninstallString`/`UninstallString` and its effects; command-line switches differ by installer. Do not add guessed universal silent arguments. A Linux migration uses the real old paths and supported actions instead of Windows registry detection.
+
+The `migrate` action **moves data**, rather than promising a retained backup. With `merge_keep_target`, existing destination files win; the source directory can then be removed when path guards allow it, including source versions of conflicting files that were not copied. `merge_overwrite` replaces matching destination files. `move_if_target_empty` skips a nonempty destination. Missing source paths are skipped. Use distinct, non-overlapping source and destination directories, and retain the independent backup until migration and recovery have been proven.
+
+External uninstallers, prerequisite installation and legacy moves are not all reversed by the new file transaction. If new installation fails after old cleanup, restoration can require the previous trusted installer and the data backup. Plan that recovery explicitly. Defer destructive legacy cleanup if it cannot safely precede a confirmed new installation.
+
+## Replace the code and packaging {#replace}
+
+Introduce the CyInstaller adapter, then connect the existing update controls to it. Remove the old automatic scheduler from the new application's initialization. Remove updater-only packages, helpers, service/task registrations and payload-application scripts after checking that they serve no unrelated feature. Stop/unregister installed legacy background components through the appropriate application-specific migration step.
+
+Keep unrelated networking, download tools, application health checks and document-recovery features. Translate old user preferences only where their meaning matches the new settings. A failed CyInstaller check should produce a recoverable error, with retry/manual setup options; it must not trigger the former updater.
+
+Update the release pipeline so **every** future application release contains the signed CyInstaller asset set. Remove the old updater's packaging step when it is no longer needed for remaining transition clients. Align the program's displayed version, changelog, tag and `update.json` application version.
+
+Publish a first managed application release and a second higher version to prove the complete path. Do not set an old, pre-CyInstaller update document as `--previous` unless it is a valid compatible CyInstaller update manifest for the same ID/trust chain. Read [release production](doc:app-adoption#release) and [distribution prerequisites](doc:app-adoption#ci).
+
+## Verify before switching users {#acceptance}
+
+| Scenario | Expected outcome |
+| --- | --- |
+| Fresh user-scope setup | Application, engine and receipt exist; the application's update command opens CyInstaller. |
+| Old installation with representative settings/projects | The chosen destination is valid, user data survives and old updater background activity stops. |
+| Deliberately occupied target | Setup refuses before legacy cleanup; existing files remain intact. |
+| Managed `1.0.0` to `1.1.0` | Engine checks, verifies, downloads, applies and relaunches the new application. |
+| User selects Later or cancels elevation | The application remains usable; no competing updater runs. |
+| Offline, invalid signature/digest or application still running | A clear error is returned; verification is preserved and data is retained. |
+| Startup confirmation and available rollback | Confirm healthy startup, and exercise the `103` rollback handoff in a separate controlled case. |
+| Clean uninstall with configuration retention | The declared retention policy is honored and personal projects remain untouched. |
+| Repeated setup/migration attempt | A managed installation is recognized; a destructive first-migration action is not blindly replayed. |
+
+A changeover is ready when the application adapter, manifest, first-install handoff, data preservation, release production and a real engine-managed update work together. Record application-specific recovery instructions and remaining platform limits in that application's own documentation. Do not claim that another application has been migrated merely because this guide or an installer template exists.

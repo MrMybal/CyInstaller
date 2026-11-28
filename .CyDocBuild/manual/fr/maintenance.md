@@ -6,6 +6,8 @@ section: Manuel
 parent: overview
 order: 20
 sourceRevision: 1
+previous: install
+next: updates
 ---
 
 ## Ouvrir la maintenance {#open}

@@ -131,7 +131,8 @@ bool Host::create(const HostOptions& o)
     POINT         pt{0, 0};
     const HMONITOR mon   = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
     const float    scale = ImGui_ImplWin32_GetDpiScaleForMonitor(mon);
-    const DWORD    style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    const DWORD    style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX |
+                           (o.resizable ? WS_THICKFRAME | WS_MAXIMIZEBOX : 0);
     RECT           rc{0, 0, static_cast<LONG>(o.width_dp * scale), static_cast<LONG>(o.height_dp * scale)};
     AdjustWindowRectEx(&rc, style, FALSE, 0);
     MONITORINFO mi{sizeof(mi)};

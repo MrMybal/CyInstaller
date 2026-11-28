@@ -18,6 +18,7 @@ struct ReleaseRequest {
     fs::path    manifest_file;    // .cyinstaller/cyinstaller.json
     fs::path    changelog_file;   // CHANGELOG.md
     fs::path    app_dir;          // the built application (what goes into the installation folder)
+    fs::path    portable_app_dir; // optional portable-ready build; defaults to app_dir
     fs::path    out_dir;          // must not exist or be empty
     std::string version;
     std::string platform;         // "win-x64", "linux-x64"... (default: the system running the command)

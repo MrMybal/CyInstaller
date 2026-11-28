@@ -4,7 +4,9 @@ title: License and third-party components
 description: MIT terms for CyInstaller and component license notices.
 section: Reference
 order: 400
-revision: 1
+revision: 2
+previous: overview
+next: license-notices
 ---
 
 ## Application license {#application}
@@ -49,7 +51,7 @@ SOFTWARE.
 | [stb · bundled with CyUI](https://github.com/nothings/stb) | [MIT OR public domain](doc:license-notices#notice-stb) | Image handling and Linux capture support; component notices apply. |
 | [SDL3 · pinned revision fa2c02b](https://github.com/libsdl-org/SDL) | [zlib](doc:license-notices#notice-sdl) | Linux graphical host only. |
 | [doctest 2.4.11](https://github.com/doctest/doctest) | [MIT](doc:license-notices#notice-doctest) | Development tests; not linked into installed engine executables. |
-| [CyDoc 0.1.0](https://github.com/MrMybal/CyDoc) | [MIT](doc:license-notices#notice-cydoc) | Local documentation reader and generation toolchain. |
+| [CyDoc 0.2.0](https://github.com/MrMybal/CyDoc) | [MIT](doc:license-notices#notice-cydoc) | Local documentation reader and generation toolchain. |
 | [marked 17.0.6](https://github.com/markedjs/marked) | [MIT](doc:license-notices#notice-marked) | Documentation Markdown compilation at build time. |
 | [PrismJS 1.30.0](https://github.com/PrismJS/prism) | [MIT](doc:license-notices#notice-prismjs) | Documentation syntax highlighting at build time. |
 | [esbuild 0.25.12](https://github.com/evanw/esbuild) | [MIT](doc:license-notices#notice-esbuild) | Documentation bundling at build time. |

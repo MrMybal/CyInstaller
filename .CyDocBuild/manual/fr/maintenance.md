@@ -5,7 +5,7 @@ description: Maintenir une application installée et choisir les données à con
 section: Manuel
 parent: overview
 order: 20
-sourceRevision: 1
+sourceRevision: 2
 previous: install
 next: updates
 ---
@@ -34,6 +34,16 @@ cyinstall repair --app example.demo
 ```
 
 La fenêtre de maintenance propose aussi la réparation. Un reçu manquant peut être reconstruit à partir des métadonnées installées dans `_cyinstall/` ; si la découverte automatique ne suffit pas, utilisez `repair --dir` avec le dossier d’installation. Le téléchargement du payload peut nécessiter un accès réseau.
+
+## Récupérer une opération interrompue ou un reçu endommagé {#recovery}
+
+Lors de l’opération suivante concernée, CyInstaller tente de récupérer une transaction interrompue avant de lire l’état de l’installation. Gardez ensemble son dossier d’état, son journal et ses sauvegardes. Un retour arrière en échec préserve les sauvegardes et `transaction.failed.json` pour le diagnostic, sans rejouer continuellement la récupération échouée.
+
+Un `receipt.json` illisible est mis de côté sous `receipt.damaged.json`. Pour une application installée déjà gérée, `repair --dir` peut reconstruire le reçu depuis `_cyinstall/app-install.json` et le manifeste conservé, puis restaurer et inventorier le payload. Tant que cela n’est pas terminé, `verify` signale un état incomplet (`13`, avec `receipt_rebuilt` en JSON), et la modification nécessite d’abord une réparation.
+
+Relancer un setup hors ligne connu sur ce dossier géré permet également la récupération : même version pour réparer, version supérieure pour mettre à jour, version inférieure refusée. Ce mécanisme n’importe pas un ancien dossier non vide quelconque. Le réseau peut rester nécessaire pour obtenir les fichiers de réparation si aucun paquet local n’est fourni.
+
+Les copies portables suivent un autre parcours : réextrayez une archive portable connue en préservant les dossiers locaux de données utilisateur déclarés. Les commandes de réparation, modification et désinstallation d’une installation classique ne constituent pas l’interface de maintenance portable ; voir les [mises à jour portables](doc:updates#portable).
 
 ## Modifier les composants et réglages {#modify}
 

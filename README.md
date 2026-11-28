@@ -3,6 +3,7 @@
     <td width="300" align="left" valign="top">
       <a href="Documentation/Documentation.html#/en/overview">Manual</a><br>
       <a href="Documentation/Documentation.html#/en/quickstart">Developer quickstart</a><br>
+      <a href="Documentation/DocData/guides/CYINSTALLER-INTEGRATION.md">Integration guide (.md)</a><br>
       <a href="Documentation/Documentation.html#/en/troubleshooting">Troubleshooting</a><br>
       <a href="https://github.com/MrMybal/CyInstaller">GitHub</a><br><br>
       <sub>README</sub><br>
@@ -43,6 +44,8 @@ The screenshots use a demonstration application. Available pages and options com
 
 - **Installation and maintenance:** install, verify, repair, modify, standard/clean uninstall and controlled data retention.
 - **Signed updates:** Ed25519 metadata, SHA-256 asset verification, stable/beta channels, download before applying, one-version rollback and optional startup confirmation.
+- **Prepared updates and recovery:** cache the payload, manifest and matching engine before closing the app, apply prepared files offline, recover interrupted operations and repair damaged installation records. External prerequisites can still need the network.
+- **Application lifecycle:** normal close/save handling, relaunch after an apply failure or a no-op when requested, and cancellation through the process interface or Windows C++ client.
 - **Autonomous portable apps:** separate Windows/Linux archives with a bundled updater, local state and preserved data; update directly from the portable copy, including after moving its folder.
 - **CyInstallerStudio:** native English/French project editor, preflight validation, external signing-key management and local setup/portable-release generation.
 - **Application choices:** required/optional components, typed settings, conditional pages and JSON answer files.
@@ -64,7 +67,7 @@ macOS is not implemented. See the [current platform limits](Documentation/Docume
 
 ## Source, build and required libraries
 
-Use CMake 3.24+ and a C++20 compiler. CMake downloads dependency archives pinned by version/revision and SHA-256. `-DCYI_BUILD_UI=OFF` builds without the UI.
+Use CMake 3.24+ and a C++20 compiler. CMake downloads dependency archives pinned by version/revision and SHA-256. Use `-DCYI_BUILD_UI=OFF -DCYI_BUILD_STUDIO=OFF` for a console-only build.
 
 ```sh
 git clone https://github.com/MrMybal/CyInstaller.git
@@ -126,6 +129,21 @@ For a portable-ready application, enable **Windows portable release** and/or **L
 Users extract `*-portable.zip` and launch `CyInstallerUpdate.exe` on Windows or `CyInstallerUpdate` on Linux to check and apply signed updates **from that copy**, without Studio or a setup. Applications can call their local `_cyinstall/cyinstall-ui update ui --wait-pid <PID> --relaunch` (add `.exe` on Windows), and use local CLI `check`, `startup` and `confirm` calls. No portable directory argument is needed when calling the bundled engine.
 
 The app must store portable data locally: defaults are `UserData/config`, `UserData/data`, `UserData/cache` and `UserData/logs`. Configure these directories and `portable.preserve` for additional data folders. CyInstaller preserves them during update/rollback and keeps its receipt, settings and rollback point under `_cyinstall/`. Keep that folder with the app when moving it; the portable directory must be writable. See [portable publishing](Documentation/Documentation.html#/en/publishing/portable) and [portable updates](Documentation/Documentation.html#/en/updates/portable).
+
+The [complete integration and migration guide](Documentation/DocData/guides/CYINSTALLER-INTEGRATION.md) explains how to connect the application's real menu, automatic checks, portable data paths, normal close and restart. A legacy portable application starts with a trusted generated portable archive; an already managed copy uses its own engine. Installed-mode repair and system registration are separate from portable recovery.
+
+### Apply a prepared update offline
+
+From the engine bundled with the application, prepare while online, then apply the same verified set later:
+
+```sh
+cyinstall update --app example.demo --download-only
+cyinstall update --app example.demo --apply
+```
+
+Replace `example.demo` with the installed application's ID. For a portable copy, run that copy's `_cyinstall/cyinstall` (`.exe` on Windows) with the same update flags and omit `--app` to keep the operation local.
+
+Code `102` means the application files, manifest and supplied release engine are ready locally. Keep their cache; any missing prerequisite or network-dependent publisher hook remains a separate requirement. The graphical update window downloads before asking the application to close. If a managed installation record is damaged, use [receipt recovery](Documentation/Documentation.html#/en/maintenance/recovery); do not delete the application's data to repair it. See [cancellation and recovery](Documentation/Documentation.html#/en/updates/cancel).
 
 ---
 

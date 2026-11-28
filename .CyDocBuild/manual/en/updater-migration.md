@@ -5,7 +5,7 @@ description: Move existing installations and update entry points to one engine w
 section: Developers
 parent: app-adoption
 order: 106
-revision: 2
+revision: 3
 previous: app-adoption
 next: integration
 ---
@@ -50,6 +50,8 @@ The old installed application cannot read the new update protocol before it has 
 For an automatic transition, verify the setup through the established trusted publisher mechanism before running it. A hash downloaded alongside an untrusted binary is not publisher authentication. If the old system cannot establish that trust, use the manual setup handoff. The new application has one CyInstaller adapter and no automatic fallback to the previous updater. Retain the old feed only as needed to reach old clients during the announced transition period.
 
 ## Choose a valid installation directory {#directory}
+
+An already managed installation whose receipt was lost/damaged has a recovery path: a known same-version setup repairs it, and a newer one updates it using its `_cyinstall/` metadata. This exception does not make an arbitrary occupied legacy directory a valid first-install destination. See [receipt recovery](doc:maintenance#recovery).
 
 In CyInstaller 0.1.0, fresh installation rejects a **nonempty** target directory. This check happens before `legacy.actions`, so putting an old uninstaller in `legacy` does not make installation into its occupied folder possible.
 

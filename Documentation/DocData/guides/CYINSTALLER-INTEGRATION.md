@@ -158,6 +158,10 @@ def open_update_window(installation_root):
 
 The returned process handle means the window was started, not that an update was installed. C#, Java, Electron and other hosts use their process API with the same executable path and arguments; use the packaged application's real root rather than its interpreter or working directory.
 
+The window downloads and verifies the application payload, manifest and release engine before asking the application to close. Once preparation returns `102`, the same copy can apply that cached set offline, subject to any external prerequisites/hooks. With `--relaunch`, an apply that fails or becomes unnecessary also attempts to restart the version still installed; a reopened application does not turn the operation's error into success.
+
+For cancellation from the application, use the [process cancellation contract](../../Documentation.html#/en/integration/cancel): the Windows C++ client supports `cancel(pid)` and an optional PID output from `run`; Linux uses SIGINT/SIGTERM. Wait for the final result instead of forcibly deleting/killing the updater. Preserve the application's save/close prompts throughout the handoff.
+
 <a id="app-adoption--portable"></a>
 
 ### Support autonomous portable copies
@@ -260,6 +264,8 @@ For an automatic transition, verify the setup through the established trusted pu
 <a id="updater-migration--directory"></a>
 
 ### Choose a valid installation directory
+
+An already managed installation whose receipt was lost/damaged has a recovery path: a known same-version setup repairs it, and a newer one updates it using its `_cyinstall/` metadata. This exception does not make an arbitrary occupied legacy directory a valid first-install destination. See [receipt recovery](../../Documentation.html#/en/maintenance/recovery).
 
 In CyInstaller 0.1.0, fresh installation rejects a **nonempty** target directory. This check happens before `legacy.actions`, so putting an old uninstaller in `legacy` does not make installation into its occupied folder possible.
 

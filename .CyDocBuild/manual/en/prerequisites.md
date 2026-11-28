@@ -5,12 +5,14 @@ description: Detect required software, select trusted sources and handle elevate
 section: Developers
 parent: quickstart
 order: 120
-revision: 1
+revision: 2
 previous: quickstart
 next: manifest
 ---
 
 ## Use the catalog {#catalog}
+
+Windows .NET runtime, desktop-runtime and ASP.NET runtime definitions inspect both registry views while retaining the requested architecture and major-version checks. Interactive prerequisite installers remain visible when the chosen installation mode requires user interaction.
 
 Reference an embedded catalog entry from `prerequisites`, for example `{"id":"vcredist-2015-2022","arch":"x64","min_version":"14.40"}`. Give a localized `reason` when readers need to understand why it is required. Catalog definitions are selected for the current operating system.
 

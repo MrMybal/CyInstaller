@@ -5,7 +5,7 @@ description: Resolve common installation, update, signature and prerequisite err
 section: Manual
 parent: overview
 order: 50
-revision: 2
+revision: 3
 previous: updates
 next:
 ---
@@ -36,11 +36,29 @@ Record `cyinstall --version`, the command or setup action, operating system, arc
 
 ## An update cannot be downloaded or verified {#downloads}
 
+On Windows, a corporate proxy may authenticate using the current Windows session. This proxy authentication does not provide access to private GitHub releases and does not replace anonymously readable application assets.
+
 **Check:** confirm connectivity, system TLS trust, available space and access to the configured release assets **without GitHub authentication**. The runtime does not consume the publisher’s GitHub token. Check the selected channel and compare SemVer values when no update is offered.
 
 **Remedy:** restore access to the original signed release and payload. If a signature or digest fails, the publisher must provide a coherent signed set of assets. Do not turn off verification, switch to HTTP or put a publisher credential in the application.
 
 **Success:** `check` selects the expected release (`100`) and `update --download-only` returns `102` for verified assets. Run a manual check without `--auto` when testing an explicit request.
+
+## A prepared update must apply without the network {#offline}
+
+**Check:** preparation must have completed with `102` for the intended version in the same application copy and scope. Its local cache must still contain the signed update metadata, application manifest, payload and engine files required by that release. Check whether an external prerequisite or hook still needs the network.
+
+**Remedy:** if preparation was incomplete or the cache was removed/damaged, restore connectivity and prepare again. Do not substitute unsigned files or disable digest checks. If the complete prepared set remains valid, use `update --apply` on the same copy.
+
+**Success:** replacement completes from the prepared files, then the application starts with the expected version and data.
+
+## The installation receipt is damaged or verification stays incomplete {#receipt}
+
+**Check:** look for `receipt.damaged.json`, `receipt_rebuilt` in the JSON result or a message that the record lists no files yet. The original metadata in `_cyinstall/` must identify the existing managed installation.
+
+**Remedy:** for an installed application, run `repair --dir` against its real directory or rerun the known same/newer offline setup. Complete the repair before modifying components. For a portable copy, restore a known portable archive and preserve its local data. If transaction rollback failed, retain `transaction.failed.json`, backups and logs for the maintainer; do not erase the remaining recovery evidence.
+
+**Success:** repair has rebuilt the file inventory and `verify` succeeds. A rebuilt receipt by itself is not proof that files were checked.
 
 ## Protect data while recovering {#data}
 

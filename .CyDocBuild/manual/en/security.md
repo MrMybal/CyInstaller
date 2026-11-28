@@ -5,7 +5,7 @@ description: Manage publisher keys, validate updates and understand the boundari
 section: Developers
 parent: quickstart
 order: 150
-revision: 1
+revision: 2
 previous: publishing
 next:
 ---
@@ -35,6 +35,8 @@ Application downloads require HTTPS and use the allowed GitHub asset hosts, incl
 Downloaded payloads are verified against their expected digest and size before extraction; cached payloads are checked again before use. ZIP extraction rejects unsafe absolute/traversal paths and symlinks. Staging and receipts constrain which files are replaced. Mutable application files and unknown user-added files have distinct treatment.
 
 ## Rights, hooks and deletion {#rights}
+
+On Windows, the machine-state directory must be protected against writes by ordinary accounts. A pre-existing unprotected state directory is set aside rather than trusted for an elevated operation; a protected directory is established before machine state is used. Keep private signing material separate from these runtime directories.
 
 Per-user installation is the default. Shared installations and some prerequisites need elevation. On Windows, machine state has restricted write permissions; per-user update preferences remain writable without elevation. Linux uses the supported elevation mechanism and preserves the invoking user's own folders when operating for that account.
 

@@ -158,6 +158,10 @@ def open_update_window(installation_root):
 
 Le processus retourné signifie que la fenêtre a été lancée, pas qu’une mise à jour a été installée. Les applications C#, Java, Electron ou autres utilisent leur API de processus avec les mêmes chemins et arguments ; partez de la vraie racine du produit empaqueté, pas de son interpréteur ou du dossier courant.
 
+La fenêtre télécharge et vérifie le payload applicatif, le manifeste et le moteur de release avant de demander la fermeture. Après le code `102`, la même copie peut appliquer cet ensemble en cache hors ligne, sous réserve des prérequis/hooks externes. Si l’application de la mise à jour échoue ou devient inutile, le moteur tente aussi de relancer la version encore installée lorsque `--relaunch` est demandé ; la réouverture du logiciel ne transforme pas l’erreur en succès.
+
+Pour annuler depuis l’application, utilisez le [contrat d’annulation par processus](../../Documentation.html#/fr/integration/cancel) : le client C++ Windows propose `cancel(pid)` et une sortie PID facultative de `run` ; Linux utilise SIGINT/SIGTERM. Attendez le résultat final au lieu de supprimer/arrêter brutalement l’updater. Préservez les demandes d’enregistrement et de fermeture de l’application pendant ce relais.
+
 <a id="app-adoption--portable"></a>
 
 ### Prendre en charge les copies portables autonomes
@@ -260,6 +264,8 @@ Pour une transition automatique, vérifiez le setup par le mécanisme de confian
 <a id="updater-migration--directory"></a>
 
 ### Choisir un dossier d’installation valide
+
+Une installation déjà gérée dont le reçu a été perdu/endommagé possède un parcours de récupération : un setup connu de même version la répare, et un plus récent la met à jour grâce aux métadonnées `_cyinstall/`. Cette exception ne transforme pas un ancien dossier occupé quelconque en destination valide pour une première installation. Voir la [récupération du reçu](../../Documentation.html#/fr/maintenance/recovery).
 
 Dans CyInstaller 0.1.0, une première installation refuse un dossier cible **non vide**. Ce contrôle précède `legacy.actions` : déclarer l’ancien désinstalleur dans `legacy` ne permet donc pas d’installer dans son dossier encore occupé.
 

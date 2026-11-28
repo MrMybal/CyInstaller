@@ -5,7 +5,7 @@ description: Maintain an installed application and control which data is retaine
 section: Manual
 parent: overview
 order: 20
-revision: 1
+revision: 2
 previous: install
 next: updates
 ---
@@ -34,6 +34,16 @@ cyinstall repair --app example.demo
 ```
 
 The graphical maintenance window offers repair as well. A missing receipt can be reconstructed from the installed `_cyinstall/` metadata; if automatic discovery is insufficient, use `repair --dir` with the installation folder. Network access may be needed to obtain the payload.
+
+## Recover an interrupted operation or damaged receipt {#recovery}
+
+On the next relevant operation, CyInstaller attempts recovery of an interrupted transaction before reading installation state. Keep its state directory, journal and backups together. A failed rollback preserves its backups and `transaction.failed.json` for diagnosis instead of repeatedly replaying the failed recovery.
+
+An unreadable `receipt.json` is set aside as `receipt.damaged.json`. For an already managed installed application, `repair --dir` can rebuild the receipt from `_cyinstall/app-install.json` and the saved manifest, then restore and inventory the payload. Until this finishes, `verify` reports incomplete state (`13`, with `receipt_rebuilt` in JSON), and modification requires repair first.
+
+Reopening a known offline setup against that managed directory can also recover it: the same version repairs, a newer version updates, and an older version is refused. This does not import an arbitrary nonempty legacy folder. Network access may still be needed to obtain repair files when no local package is supplied.
+
+Portable copies use a different recovery procedure: re-extract a known portable archive while preserving the declared local user-data folders. Installed-mode `repair`, `modify` and uninstall are not the portable maintenance interface; see [portable updates](doc:updates#portable).
 
 ## Change components and settings {#modify}
 

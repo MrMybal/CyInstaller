@@ -5,12 +5,14 @@ description: Détecter les logiciels requis, choisir des sources vérifiées et 
 section: Développeurs
 parent: quickstart
 order: 120
-sourceRevision: 1
+sourceRevision: 2
 previous: quickstart
 next: manifest
 ---
 
 ## Utiliser le catalogue {#catalog}
+
+Les définitions Windows des runtimes .NET, desktop et ASP.NET examinent les deux vues du registre en conservant les contrôles d’architecture et de version majeure demandés. Les installeurs interactifs de prérequis restent visibles lorsque le mode choisi nécessite une interaction.
 
 Référencez une entrée du catalogue embarqué dans `prerequisites`, par exemple `{"id":"vcredist-2015-2022","arch":"x64","min_version":"14.40"}`. Ajoutez un `reason` localisé si le lecteur doit comprendre son utilité. Les définitions du catalogue sont choisies pour le système d’exploitation courant.
 

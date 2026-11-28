@@ -5,7 +5,7 @@ description: Résoudre les erreurs courantes d’installation, de mise à jour, 
 section: Manuel
 parent: overview
 order: 50
-sourceRevision: 2
+sourceRevision: 3
 previous: updates
 next:
 ---
@@ -36,11 +36,29 @@ Relevez `cyinstall --version`, la commande ou l’action du setup, le système, 
 
 ## Une mise à jour ne se télécharge pas ou échoue à la vérification {#downloads}
 
+Sur Windows, un proxy d’entreprise peut s’authentifier avec la session Windows courante. Cette authentification du proxy ne donne pas accès aux releases GitHub privées et ne remplace pas des fichiers applicatifs accessibles anonymement.
+
 **Vérification :** contrôlez la connexion, la confiance TLS du système, l’espace disponible et l’accès aux fichiers de release **sans authentification GitHub**. Le moteur ne consomme pas le jeton GitHub de l’éditeur. Vérifiez le canal et comparez les SemVer si aucune mise à jour n’est proposée.
 
 **Solution :** rétablissez l’accès à la release signée et au payload d’origine. Si une signature ou une empreinte échoue, l’éditeur doit fournir un ensemble signé cohérent. Ne désactivez pas les vérifications, ne passez pas en HTTP et n’intégrez pas d’identifiant de l’éditeur dans l’application.
 
 **Réussite :** `check` sélectionne la release attendue (`100`) et `update --download-only` renvoie `102` pour les fichiers vérifiés. Testez une demande explicite sans `--auto`.
+
+## Appliquer une mise à jour préparée sans réseau {#offline}
+
+**Vérifier :** la préparation doit avoir terminé avec `102` pour la version souhaitée, dans la même copie applicative et le même périmètre. Son cache local doit encore contenir les métadonnées signées, le manifeste applicatif, le payload et les fichiers du moteur nécessaires à cette release. Vérifiez si un prérequis externe ou un hook nécessite encore le réseau.
+
+**Corriger :** si la préparation était incomplète ou si le cache a été supprimé/endommagé, rétablissez le réseau et préparez à nouveau. Ne remplacez pas les fichiers par des fichiers non signés et ne désactivez pas les contrôles d’empreinte. Si l’ensemble préparé reste complet et valide, utilisez `update --apply` sur la même copie.
+
+**Réussite :** le remplacement utilise les fichiers préparés, puis l’application démarre avec la version et les données attendues.
+
+## Reçu endommagé ou vérification toujours incomplète {#receipt}
+
+**Vérifier :** recherchez `receipt.damaged.json`, `receipt_rebuilt` dans le résultat JSON ou un message indiquant que le reçu ne liste pas encore les fichiers. Les métadonnées d’origine dans `_cyinstall/` doivent identifier l’installation gérée existante.
+
+**Corriger :** pour une application installée, lancez `repair --dir` sur son véritable dossier ou relancez le setup hors ligne connu de même version ou plus récent. Terminez la réparation avant de modifier les composants. Pour une copie portable, restaurez une archive portable connue en préservant ses données locales. Si le retour arrière transactionnel échoue, conservez `transaction.failed.json`, les sauvegardes et les journaux pour le mainteneur ; n’effacez pas les éléments restants nécessaires à la récupération.
+
+**Réussite :** la réparation a reconstruit l’inventaire et `verify` réussit. Un reçu reconstruit seul ne prouve pas que les fichiers ont été vérifiés.
 
 ## Protéger les données pendant la récupération {#data}
 

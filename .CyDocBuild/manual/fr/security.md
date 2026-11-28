@@ -5,7 +5,7 @@ description: Gérer les clés de l’éditeur, vérifier les mises à jour et co
 section: Développeurs
 parent: quickstart
 order: 150
-sourceRevision: 1
+sourceRevision: 2
 previous: publishing
 next:
 ---
@@ -35,6 +35,8 @@ Les téléchargements applicatifs exigent HTTPS et utilisent les hôtes GitHub a
 Les payloads sont vérifiés avec leur empreinte et taille attendues avant extraction ; ceux du cache sont revérifiés avant utilisation. L’extraction ZIP refuse les chemins absolus/d’évasion et les liens symboliques. La préparation et les reçus encadrent les fichiers remplacés. Les fichiers applicatifs modifiables et les fichiers ajoutés par l’utilisateur reçoivent un traitement distinct.
 
 ## Droits, hooks et suppression {#rights}
+
+Sur Windows, le dossier d’état machine doit être protégé contre les écritures des comptes ordinaires. Un dossier d’état préexistant non protégé est mis de côté au lieu d’être considéré comme fiable pour une opération élevée ; un dossier protégé est établi avant utilisation de cet état. Conservez les clés privées de signature séparément de ces dossiers d’exécution.
 
 L’installation personnelle est le choix par défaut. Une installation partagée et certains prérequis nécessitent une élévation. Sur Windows, les écritures de l’état machine sont restreintes ; les préférences personnelles de mise à jour restent modifiables sans élévation. Linux utilise le mécanisme d’élévation pris en charge et préserve les dossiers personnels du compte appelant lorsqu’il agit pour ce compte.
 

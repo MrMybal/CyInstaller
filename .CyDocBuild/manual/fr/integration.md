@@ -5,14 +5,14 @@ description: Appeler le moteur depuis C++, Python ou un autre langage et confirm
 section: Développeurs
 parent: quickstart
 order: 140
-sourceRevision: 2
+sourceRevision: 3
 previous: updater-migration
 next: publishing
 ---
 
 ## Appeler le moteur installé {#process}
 
-Pour la procédure complète de paquetage et d’implémentation, commencez par [implémenter CyInstaller](doc:app-adoption). Si un système de mise à jour existe déjà, suivez aussi le [guide de migration](doc:updater-migration). Cette page décrit l’adaptateur de processus utilisé après création d’une installation gérée.
+Pour la procédure complète de paquetage et d’implémentation, commencez par [implémenter CyInstaller](doc:app-adoption). Si un système de mise à jour existe déjà, suivez aussi le [guide de migration](doc:updater-migration). Cette page décrit l’adaptateur de processus pour une installation gérée ou une [copie portable générée](doc:app-adoption#portable).
 
 Utilisez l’exécutable du dossier `_cyinstall/` de votre installation. Un moteur installé lit `app-install.json` pour identifier son application ; une copie externe nécessite `--app`. Utilisez des tableaux d’arguments plutôt qu’une commande shell assemblée sans citation correcte.
 
@@ -62,9 +62,10 @@ void check_in_background() {
 
 | Fonction publique | Utilisation |
 | --- | --- |
-| `installed()` | Détecter si l’exécutable dispose d’un moteur installé. |
-| `run(args, on_event)` | Attendre un appel CLI ; recevoir un `Result` avec code de sortie, JSON final et événements. |
+| `installed()` | Détecter le moteur local d’une installation gérée ou d’une copie portable. |
+| `run(args, on_event, process_id)` | Attendre un appel CLI ; recevoir un `Result` avec code de sortie, JSON final et événements. |
 | `check(automatic)` | Vérifier immédiatement ou respecter les préférences automatiques. |
+| `cancel(pid)` | Demander l’annulation d’une opération CLI en cours sur Windows. |
 | `download(on_event)` | Télécharger et vérifier sans appliquer. |
 | `apply_on_exit(relaunch, relaunch_args)` | Lancer un moteur attendant ce processus ; quitter après son lancement réussi. |
 | `show_update_window(relaunch, mandatory_blocks)` | Confier l’interaction de mise à jour à CyInstaller. |
@@ -77,6 +78,14 @@ void check_in_background() {
 Lancez `cyinstall update --apply --wait-pid PID --relaunch` dans un processus détaché, puis fermez proprement l’application. Remplacez `PID` par son véritable identifiant de processus. Omettez `--relaunch` pour appliquer à la fermeture et démarrer normalement la fois suivante. Pour la fenêtre complète, utilisez `cyinstall-ui update ui --wait-pid PID --relaunch`.
 
 Après la relance, l’application reçoit `--cy-updated-from` avec l’ancienne version. Traitez ces arguments sans les transmettre à un gestionnaire d’ouverture de document sans rapport. Un moteur élevé relance l’application avec les droits de l’utilisateur du bureau sur Windows.
+
+Avec le parcours graphique, la préparation et la vérification précèdent la demande de fermeture de l’application. Si l’application de la mise à jour échoue ou devient inutile, `--relaunch` permet également au moteur de tenter de relancer la version encore installée. Traitez l’erreur finale indépendamment de la réussite de la relance. Si le moteur délègue à celui d’une release plus récente, son véritable code de sortie reste la référence.
+
+## Annuler une opération d’arrière-plan {#cancel}
+
+Sur Windows, signalez l’événement `Local\CyInstaller-Cancel-<pid>`, avec le PID du processus CLI lancé par l’application. Le moteur transmet ce canal d’annulation à ses copies relocalisées/élevées. L’en-tête C++ expose `cancel(pid)` ; le paramètre de sortie facultatif `process_id` de `run(args, on_event, process_id)` fournit le PID. Synchronisez son accès s’il est partagé entre threads et laissez le processus terminer avec le code `6`.
+
+Sur Linux, envoyez SIGINT ou SIGTERM au moteur en cours d’exécution. Ctrl+C est disponible dans la console. La CLI n’interprète pas stdin comme un canal de commandes JSON d’annulation. Préférez ces mécanismes pris en charge à l’arrêt brutal pendant le remplacement de fichiers ; conservez les erreurs si la récupération reste incomplète.
 
 ## Confirmer le démarrage {#startup}
 

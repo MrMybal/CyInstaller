@@ -5,7 +5,7 @@ description: Check for signed updates, choose when to apply them and recover the
 section: Manual
 parent: overview
 order: 30
-revision: 3
+revision: 4
 previous: maintenance
 next: troubleshooting
 ---
@@ -40,6 +40,14 @@ Downloading verifies and caches the update; exit code `102` means it is ready. A
 
 Options, component choices and mutable files are retained according to the new manifest. The engine stages replacements and keeps one previous version. A failed transaction attempts to restore the previous state. A shared installation can download updates without administrator rights; rights are requested when applying protected changes.
 
+Preparing an update downloads the application payload, its manifest and the matching engine archive when supplied. Once preparation returns `102`, `--apply` can use that verified local set without contacting the release server. Any newly required prerequisite or publisher hook that needs the network remains a separate requirement. Keep the cache until applying; a missing or altered asset is refused or must be downloaded again.
+
+The graphical update window prepares these files while the application remains open, then asks it to close before replacement. With `--relaunch`, the engine also attempts to restart the version still installed if applying fails or there is nothing to update; retain the error even if the application reopens. See [process integration](doc:integration#apply).
+
+## Cancel an operation {#cancel}
+
+Use the window's cancellation action or Ctrl+C in the console and wait for the final result. The engine checks cancellation between steps and attempts to undo changes already made; code `6` means cancellation. Cancelling a download does not replace the application. Avoid forcibly terminating the updater or deleting its journal/backups during recovery. Application developers can use the [supported process cancellation interface](doc:integration#cancel).
+
 ## Restore the previous version {#rollback}
 
 ```sh
@@ -47,6 +55,8 @@ cyinstall rollback --app example.demo
 ```
 
 Rollback restores the version retained by the last successful update. Only one previous version is kept, and it is consumed by rollback. This is not an archive of every released version. An intentional downgrade through `update --version` requires `--allow-downgrade`.
+
+After a successful rollback, the version you left is added to the skipped-version preference, so an optional update does not immediately reinstall it. A mandatory release overrides that skip. Review the selected version with `check`; clear the skipped list with `cyinstall config --app example.demo set skipped_versions ""` when you deliberately want to consider skipped versions again.
 
 ## Confirm successful startup {#startup}
 

@@ -5,7 +5,7 @@ description: Follow the setup wizard and choose the installation scope, files an
 section: Manual
 parent: overview
 order: 10
-revision: 2
+revision: 3
 previous: overview
 next: maintenance
 ---
@@ -40,6 +40,8 @@ These images show a demonstration application. The available pages and settings 
 If a prerequisite requires a restart before installation can continue, the setup saves the answers and registers a continuation at the next sign-in. Restart, sign in with the same account and let that setup continue. A successful operation that requires a restart returns code `101` in the command-line interface; this is a success status with an additional action.
 
 ## Silent installation {#silent}
+
+Silent setup errors are reported through the process result and exit code, without a graphical message box. In deployment scripts, wait for completion and distinguish cancellation (`6`), an already installed version (`18`) and successful restart-required completion (`101`).
 
 For managed deployment, use the publisher's setup with explicit answers:
 

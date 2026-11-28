@@ -5,14 +5,14 @@ description: Call the installed engine from C++, Python or another language and 
 section: Developers
 parent: quickstart
 order: 140
-revision: 2
+revision: 3
 previous: updater-migration
 next: publishing
 ---
 
 ## Call the installed engine {#process}
 
-For the complete application packaging and implementation procedure, start with [implement CyInstaller](doc:app-adoption). For an existing update system, follow [the migration guide](doc:updater-migration) as well. This page describes the process adapter used after a managed installation exists.
+For the complete application packaging and implementation procedure, start with [implement CyInstaller](doc:app-adoption). For an existing update system, follow [the migration guide](doc:updater-migration) as well. This page describes the process adapter for a managed installation or a [generated portable copy](doc:app-adoption#portable).
 
 Use the executable inside your installation's `_cyinstall/` folder. An installed engine reads `app-install.json` to find its application; an external copy needs `--app`. Use argument arrays instead of composing an unquoted shell command.
 
@@ -62,9 +62,10 @@ void check_in_background() {
 
 | Public helper | Use |
 | --- | --- |
-| `installed()` | Detect whether the executable has an installed engine. |
-| `run(args, on_event)` | Wait for a CLI call; return `Result` with exit code, final JSON and events. |
+| `installed()` | Detect the local engine of a managed installation or portable copy. |
+| `run(args, on_event, process_id)` | Wait for a CLI call; return `Result` with exit code, final JSON and events. |
 | `check(automatic)` | Check now or respect automatic-check preferences. |
+| `cancel(pid)` | Request cancellation of a running CLI operation on Windows. |
 | `download(on_event)` | Download and verify without applying. |
 | `apply_on_exit(relaunch, relaunch_args)` | Start an updater waiting for this process; quit after it succeeds in starting. |
 | `show_update_window(relaunch, mandatory_blocks)` | Delegate the update interaction to CyInstaller. |
@@ -77,6 +78,14 @@ void check_in_background() {
 Start `cyinstall update --apply --wait-pid PID --relaunch` in a detached process, then shut down cleanly. Replace `PID` with your actual process ID. Omit `--relaunch` to apply at exit and start normally next time. For the complete window, use `cyinstall-ui update ui --wait-pid PID --relaunch`.
 
 After a relaunch, the application receives `--cy-updated-from` with the old version. Process those arguments without passing them to an unrelated document-opening handler. An elevated updater relaunches the application with desktop-user rights on Windows.
+
+With the graphical route, preparation and verification happen before the application is asked to close. With `--relaunch`, a failed or unnecessary apply also attempts to restart the version still installed. Handle the final error independently of restart success. When the engine delegates to a newer release engine, its real exit code remains authoritative.
+
+## Cancel a background operation {#cancel}
+
+On Windows, signal the event `Local\CyInstaller-Cancel-<pid>`, using the PID of the CLI process your application started. The engine passes that cancellation channel to its relocated/elevated copies. The C++ helper exposes `cancel(pid)`; the optional `process_id` output of `run(args, on_event, process_id)` supplies the PID. Synchronize access when sharing it between threads, and allow the child to finish with code `6`.
+
+On Linux, send SIGINT or SIGTERM to the running engine. Ctrl+C is available for console use. The CLI does not treat stdin as a JSON cancellation-command channel. Prefer these supported mechanisms to killing the process while it is replacing files; retain errors when recovery is incomplete.
 
 ## Startup confirmation {#startup}
 

@@ -5,7 +5,7 @@ description: Parcourir le setup et choisir le périmètre, les fichiers et les r
 section: Manuel
 parent: overview
 order: 10
-sourceRevision: 2
+sourceRevision: 3
 previous: overview
 next: maintenance
 ---
@@ -40,6 +40,8 @@ Les images présentent une application de démonstration. Les pages et réglages
 Si un prérequis impose de redémarrer avant de poursuivre, le setup enregistre les réponses et programme une reprise à la prochaine ouverture de session. Redémarrez, reconnectez-vous avec le même compte et laissez ce setup continuer. Une opération réussie qui nécessite un redémarrage renvoie le code `101` dans la CLI : il s’agit d’un succès accompagné d’une action supplémentaire.
 
 ## Installation silencieuse {#silent}
+
+Les erreurs d’un setup silencieux sont transmises par le résultat et le code de sortie, sans boîte de message graphique. Dans les scripts de déploiement, attendez la fin et distinguez l’annulation (`6`), une version déjà installée (`18`) et une réussite nécessitant un redémarrage (`101`).
 
 Pour un déploiement administré, utilisez le setup de l’éditeur avec des réponses explicites :
 

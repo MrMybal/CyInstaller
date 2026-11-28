@@ -20,6 +20,16 @@
 - Complete application implementation and existing-updater migration guide, available in the manual and as standalone English/French Markdown.
 - CyDoc 0.2.0 manual reader, separate user/developer reading paths, guided installation/update tutorials and symptom-based recovery instructions.
 
+## Recent changes in 0.1.0
+
+- Prepared updates cache the application manifest and supplied release engine alongside the payload. The verified set can be applied offline; external prerequisites or network-dependent hooks can still require a connection.
+- The update window prepares files while the application stays open, then asks it to close normally. Requested relaunch also attempts to restart the installed version after an apply failure or a no-op. Delegated engines retain their actual exit code.
+- Applications can request cancellation through the Windows C++ client or operating-system process interface, including when the engine relocates or elevates itself.
+- Interrupted transactions recover before installation state is read. Incomplete recovery preserves its backup and diagnostic journal. Installed-mode repair or a compatible offline setup can reconstruct a damaged receipt; verification reports code `13` until the complete file inventory is restored.
+- Updates handle removed or renamed components while retaining ownership of custom registry integrations. Cached payloads and engines are checked again before use, and rollback skips the version just left unless an update is mandatory.
+
+See [updates](Documentation/Documentation.html#/en/updates), [recovery](Documentation/Documentation.html#/en/maintenance/recovery) and [application cancellation](Documentation/Documentation.html#/en/integration/cancel) for the operating procedures and portable-specific limits.
+
 ## Known limitations and pending deployment work
 
 - macOS has no implementation. The configured Windows engine release target is x64; manifest architecture fields are not a promise of additional engine binaries.

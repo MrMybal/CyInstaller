@@ -5,7 +5,7 @@ description: Définir un fournisseur unique de mises à jour, préparer l’appl
 section: Développeurs
 parent: quickstart
 order: 105
-sourceRevision: 4
+sourceRevision: 5
 previous: quickstart
 next: updater-migration
 ---
@@ -139,6 +139,10 @@ def open_update_window(installation_root):
 ```
 
 Le processus retourné signifie que la fenêtre a été lancée, pas qu’une mise à jour a été installée. Les applications C#, Java, Electron ou autres utilisent leur API de processus avec les mêmes chemins et arguments ; partez de la vraie racine du produit empaqueté, pas de son interpréteur ou du dossier courant.
+
+La fenêtre télécharge et vérifie le payload applicatif, le manifeste et le moteur de release avant de demander la fermeture. Après le code `102`, la même copie peut appliquer cet ensemble en cache hors ligne, sous réserve des prérequis/hooks externes. Si l’application de la mise à jour échoue ou devient inutile, le moteur tente aussi de relancer la version encore installée lorsque `--relaunch` est demandé ; la réouverture du logiciel ne transforme pas l’erreur en succès.
+
+Pour annuler depuis l’application, utilisez le [contrat d’annulation par processus](doc:integration#cancel) : le client C++ Windows propose `cancel(pid)` et une sortie PID facultative de `run` ; Linux utilise SIGINT/SIGTERM. Attendez le résultat final au lieu de supprimer/arrêter brutalement l’updater. Préservez les demandes d’enregistrement et de fermeture de l’application pendant ce relais.
 
 ## Prendre en charge les copies portables autonomes {#portable}
 

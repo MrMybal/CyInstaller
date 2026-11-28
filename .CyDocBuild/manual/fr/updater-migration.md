@@ -5,7 +5,7 @@ description: Basculer les installations et les commandes de mise à jour vers un
 section: Développeurs
 parent: app-adoption
 order: 106
-sourceRevision: 2
+sourceRevision: 3
 previous: app-adoption
 next: integration
 ---
@@ -50,6 +50,8 @@ L’ancienne application installée ne peut pas lire le nouveau protocole avant 
 Pour une transition automatique, vérifiez le setup par le mécanisme de confiance de l’éditeur déjà établi avant de l’exécuter. Une empreinte téléchargée avec un binaire non vérifié n’authentifie pas son éditeur. Si l’ancien système ne peut établir cette confiance, utilisez le relais manuel par setup. La nouvelle application possède un adaptateur CyInstaller unique et aucun repli automatique sur l’ancien updater. Conservez l’ancien flux seulement pour joindre les anciens clients pendant la période de transition annoncée.
 
 ## Choisir un dossier d’installation valide {#directory}
+
+Une installation déjà gérée dont le reçu a été perdu/endommagé possède un parcours de récupération : un setup connu de même version la répare, et un plus récent la met à jour grâce aux métadonnées `_cyinstall/`. Cette exception ne transforme pas un ancien dossier occupé quelconque en destination valide pour une première installation. Voir la [récupération du reçu](doc:maintenance#recovery).
 
 Dans CyInstaller 0.1.0, une première installation refuse un dossier cible **non vide**. Ce contrôle précède `legacy.actions` : déclarer l’ancien désinstalleur dans `legacy` ne permet donc pas d’installer dans son dossier encore occupé.
 

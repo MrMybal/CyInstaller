@@ -20,6 +20,16 @@
 - Guide complet d’implémentation applicative et de remplacement d’un updater existant, dans le manuel et en Markdown autonome anglais/français.
 - Lecteur documentaire CyDoc 0.2.0, parcours utilisateur/développeur distincts, tutoriels guidés d’installation/mise à jour et dépannage par symptôme.
 
+## Changements récents de la version 0.1.0
+
+- Les mises à jour préparées mettent en cache le manifeste applicatif et le moteur fourni par la release avec le payload. Cet ensemble vérifié peut être appliqué hors ligne ; les prérequis externes ou hooks utilisant le réseau peuvent encore nécessiter une connexion.
+- La fenêtre de mise à jour prépare les fichiers pendant que l’application reste ouverte, puis demande sa fermeture normale. Lorsqu’elle est demandée, la relance tente aussi de redémarrer la version installée après un échec d’application ou une mise à jour devenue inutile. Les moteurs délégués conservent leur véritable code de sortie.
+- Les applications peuvent demander l’annulation par le client C++ Windows ou l’interface de processus du système, y compris lorsque le moteur se relocalise ou s’élève.
+- Les transactions interrompues sont récupérées avant la lecture de l’état d’installation. Une récupération incomplète conserve sa sauvegarde et son journal de diagnostic. La réparation en mode installé ou un setup hors ligne compatible peut reconstruire un reçu endommagé ; la vérification signale le code `13` tant que l’inventaire complet des fichiers n’est pas rétabli.
+- Les mises à jour gèrent les composants supprimés ou renommés tout en conservant la propriété des intégrations de registre personnalisées. Les payloads et moteurs en cache sont revérifiés avant utilisation, et le retour arrière ignore la version quittée sauf si une mise à jour est obligatoire.
+
+Consultez les [mises à jour](Documentation/Documentation.html#/fr/updates), la [récupération](Documentation/Documentation.html#/fr/maintenance/recovery) et l’[annulation depuis l’application](Documentation/Documentation.html#/fr/integration/cancel) pour les procédures et les limites propres au portable.
+
 ## Limites connues et déploiements restant à réaliser
 
 - macOS n’est pas implémenté. La release du moteur Windows est configurée pour x64 ; les champs d’architecture ne promettent pas d’autres binaires du moteur.

@@ -5,7 +5,7 @@ description: Compile the engine and graphical interface on Windows or Linux.
 section: Developers
 parent: quickstart
 order: 160
-revision: 1
+revision: 2
 previous: quickstart
 next: quickstart#prepare
 ---
@@ -14,7 +14,7 @@ next: quickstart#prepare
 
 Use CMake 3.24 or newer and a C++20 compiler. CMake downloads pinned dependencies and verifies their archive SHA-256 values. The first configure therefore needs network access unless those dependencies are already available.
 
-`CYI_BUILD_UI=OFF` omits the graphical interface. `CYI_BUILD_TESTS=OFF` omits the project tests. The CLI and UI share the same core, with native operating-system services selected at build time.
+Use `-DCYI_BUILD_UI=OFF -DCYI_BUILD_STUDIO=OFF` for a console-only build. `CYI_BUILD_TESTS=OFF` omits the project tests. The CLI, graphical updater and Studio share the same core, with native operating-system services selected at build time.
 
 ## Windows x64 {#windows}
 
@@ -26,7 +26,7 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-The executables are `build/bin/Release/cyinstall.exe` and `cyinstall-ui.exe`. Keep them together for setup generation. The C++ runtime is linked statically. The graphical host uses DirectX 11, with WARP available for rendering without a hardware GPU.
+The executables are `build/bin/Release/CyInstallerStudio.exe`, `cyinstall.exe` and `cyinstall-ui.exe`. Keep all three together to use Studio and generate setups. Run `cmake --build build --config Release --target studio_bundle` to create the Studio ZIP under `build/studio-dist/`. The C++ runtime is linked statically. The graphical host uses DirectX 11, with WARP available for rendering without a hardware GPU.
 
 ## Linux {#linux}
 
@@ -39,7 +39,9 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-SDL3 is fetched and linked statically. `build/bin/cyinstall` and `cyinstall-ui` use the host architecture. HTTPS requires the distribution's runtime libcurl. X11/Wayland/OpenGL are loaded through SDL3 as needed; static C++ runtime linking does not remove every operating-system dependency.
+SDL3 is fetched and linked statically. `build/bin/CyInstallerStudio`, `cyinstall` and `cyinstall-ui` use the host architecture. Keep them together and run `cmake --build build --target studio_bundle` to create the Studio ZIP under `build/studio-dist/`. HTTPS requires the distribution's runtime libcurl. X11/Wayland/OpenGL are loaded through SDL3 as needed; static C++ runtime linking does not remove every operating-system dependency.
+
+A native build inherits its host's glibc requirements. Generating a portable application archive does not lower those binary requirements; use the release build below when targeting glibc 2.28.
 
 ## Portable Linux release builds {#portable}
 
@@ -51,6 +53,8 @@ tools/build_linux_portable.sh build-portable-arm64 arm64
 These scripts use an AlmaLinux 8 container with GCC 13 to target glibc 2.28. Podman or Docker is required. Building arm64 on x64 also needs configured user-mode emulation and is slower. `tools/check_linux_binary.py` checks the resulting dependency and glibc requirements; actual deployment still needs testing on the intended distribution.
 
 ## Developer checks {#checks}
+
+The focused `e2e_regressions` CTest scenario covers prepared offline updates, receipt recovery, component changes, retained custom registry integrations and cache revalidation. It uses a dedicated sandbox directory. The optional real CyMD portable scenario is described in `tests/e2e_linux/REAL_APP.md`; it requires a real application build and is not a substitute for the engine tests.
 
 CTest contains unit, end-to-end and interface tests. Linux's real machine-scope test is opt-in and belongs in a disposable machine. `CYI_SANDBOX` redirects application test files and Windows integration state into test locations.
 

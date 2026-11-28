@@ -3,6 +3,7 @@
     <td width="300" align="left" valign="top">
       <a href="Documentation/Documentation.html#/fr/overview">Manuel</a><br>
       <a href="Documentation/Documentation.html#/fr/quickstart">Démarrage développeur</a><br>
+      <a href="Documentation/DocData/guides/CYINSTALLER-INTEGRATION.fr.md">Guide d’intégration (.md)</a><br>
       <a href="Documentation/Documentation.html#/fr/troubleshooting">Dépannage</a><br>
       <a href="https://github.com/MrMybal/CyInstaller">GitHub</a><br><br>
       <sub>README</sub><br>
@@ -43,6 +44,8 @@ Les captures utilisent une application de démonstration. Les pages et options d
 
 - **Installation et maintenance** : installer, vérifier, réparer, modifier, désinstaller en mode standard/complet et contrôler les données conservées.
 - **Mises à jour signées** : métadonnées Ed25519, vérification SHA-256, canaux stable/beta, téléchargement anticipé, retour à la version précédente et confirmation facultative du démarrage.
+- **Préparation et récupération** : payload, manifeste et moteur correspondant mis en cache avant fermeture du logiciel, application des fichiers préparés hors ligne, reprise après interruption et réparation d’un reçu endommagé. Les prérequis externes peuvent encore nécessiter le réseau.
+- **Cycle de vie applicatif** : demandes normales d’enregistrement/fermeture, relance après échec ou mise à jour devenue inutile lorsqu’elle est demandée, et annulation par processus ou client C++ Windows.
 - **Applications portables autonomes** : archives distinctes Windows/Linux avec updater embarqué, état local et données préservées ; mise à jour depuis la copie portable, même après déplacement du dossier.
 - **CyInstallerStudio** : éditeur natif français/anglais, validation, gestion de clés de signature externes et génération locale des setups et releases portables.
 - **Choix de l’application** : composants obligatoires/facultatifs, réglages typés, pages conditionnelles et réponses JSON.
@@ -64,7 +67,7 @@ macOS n’est pas implémenté. Consultez les [limites actuelles des plateformes
 
 ## Sources, compilation et bibliothèques nécessaires
 
-Utilisez CMake 3.24+ et un compilateur C++20. CMake télécharge les dépendances épinglées par version/révision et SHA-256. `-DCYI_BUILD_UI=OFF` compile sans interface.
+Utilisez CMake 3.24+ et un compilateur C++20. CMake télécharge les dépendances épinglées par version/révision et SHA-256. Utilisez `-DCYI_BUILD_UI=OFF -DCYI_BUILD_STUDIO=OFF` pour compiler uniquement la console.
 
 ```sh
 git clone https://github.com/MrMybal/CyInstaller.git
@@ -126,6 +129,21 @@ Pour une application compatible avec un fonctionnement portable, activez **Relea
 L’utilisateur extrait `*-portable.zip` et lance `CyInstallerUpdate.exe` sous Windows ou `CyInstallerUpdate` sous Linux pour rechercher et appliquer les mises à jour signées **depuis cette copie**, sans Studio ni setup. L’application peut appeler son moteur local `_cyinstall/cyinstall-ui update ui --wait-pid <PID> --relaunch` (ajoutez `.exe` sous Windows), ainsi que les commandes CLI locales `check`, `startup` et `confirm`. Aucun argument de dossier portable n’est nécessaire avec le moteur embarqué.
 
 L’application doit stocker ses données portables localement : les valeurs par défaut sont `UserData/config`, `UserData/data`, `UserData/cache` et `UserData/logs`. Configurez ces dossiers et `portable.preserve` pour les autres dossiers à conserver. CyInstaller les préserve pendant les mises à jour et retours arrière, et garde son reçu, ses réglages et sa version précédente dans `_cyinstall/`. Gardez ce dossier avec l’application en cas de déplacement ; le dossier portable doit être accessible en écriture. Voir la [publication portable](Documentation/Documentation.html#/fr/publishing/portable) et les [mises à jour portables](Documentation/Documentation.html#/fr/updates/portable).
+
+Le [guide complet d’intégration et de migration](Documentation/DocData/guides/CYINSTALLER-INTEGRATION.fr.md) explique comment raccorder le véritable menu de l’application, les recherches automatiques, les chemins des données portables, la fermeture normale et la relance. Une ancienne application portable commence par une archive portable générée de confiance ; une copie déjà gérée utilise son propre moteur. La réparation en mode installé et l’enregistrement système sont distincts de la récupération portable.
+
+### Appliquer une mise à jour préparée hors ligne
+
+Depuis le moteur embarqué avec l’application, préparez les fichiers en ligne, puis appliquez le même ensemble vérifié ultérieurement :
+
+```sh
+cyinstall update --app example.demo --download-only
+cyinstall update --app example.demo --apply
+```
+
+Remplacez `example.demo` par l’identifiant de l’application installée. Pour une copie portable, lancez son propre `_cyinstall/cyinstall` (`.exe` sur Windows) avec les mêmes options de mise à jour et omettez `--app` pour que l’opération reste locale.
+
+Le code `102` indique que les fichiers applicatifs, le manifeste et le moteur fourni par la release sont prêts localement. Conservez leur cache ; un prérequis manquant ou un hook de l’éditeur utilisant le réseau reste une exigence distincte. La fenêtre graphique télécharge avant de demander la fermeture de l’application. Si le reçu d’une installation gérée est endommagé, suivez la [récupération du reçu](Documentation/Documentation.html#/fr/maintenance/recovery) ; ne supprimez pas les données applicatives pour le réparer. Voir aussi l’[annulation et la récupération](Documentation/Documentation.html#/fr/updates/cancel).
 
 ---
 

@@ -5,7 +5,7 @@ description: Rechercher des mises à jour signées, choisir leur application et 
 section: Manuel
 parent: overview
 order: 30
-sourceRevision: 3
+sourceRevision: 4
 previous: maintenance
 next: troubleshooting
 ---
@@ -40,6 +40,14 @@ Le téléchargement vérifie et met en cache la mise à jour ; le code `102` sig
 
 Les options, choix de composants et fichiers modifiables sont conservés selon le nouveau manifeste. Le moteur prépare les remplacements et conserve une seule version précédente. Une transaction en échec tente de restaurer l’état antérieur. Une installation partagée peut télécharger sans droits administrateur ; les droits sont demandés pour appliquer les changements protégés.
 
+La préparation télécharge le payload applicatif, son manifeste et l’archive du moteur correspondant lorsqu’elle est fournie. Après le code `102`, `--apply` peut utiliser cet ensemble local vérifié sans contacter le serveur de releases. Un nouveau prérequis ou un hook éditeur nécessitant le réseau reste une exigence distincte. Gardez le cache jusqu’à l’application ; un fichier absent ou altéré est refusé ou doit être téléchargé à nouveau.
+
+La fenêtre de mise à jour prépare ces fichiers pendant que l’application reste ouverte, puis demande sa fermeture avant remplacement. Avec `--relaunch`, le moteur tente également de relancer la version encore installée si l’application de la mise à jour échoue ou s’il n’y a rien à mettre à jour ; conservez le diagnostic même si le logiciel se rouvre. Voir l’[intégration par processus](doc:integration#apply).
+
+## Annuler une opération {#cancel}
+
+Utilisez l’action d’annulation de la fenêtre ou Ctrl+C dans la console, puis attendez le résultat final. Le moteur contrôle l’annulation entre les étapes et tente d’annuler les changements déjà effectués ; le code `6` indique une annulation. Annuler un téléchargement ne remplace pas l’application. Évitez d’arrêter brutalement l’updater ou de supprimer son journal/ses sauvegardes pendant une récupération. Les développeurs peuvent utiliser l’[interface d’annulation par processus prise en charge](doc:integration#cancel).
+
 ## Restaurer la version précédente {#rollback}
 
 ```sh
@@ -47,6 +55,8 @@ cyinstall rollback --app example.demo
 ```
 
 Le retour arrière restaure la version conservée par la dernière mise à jour réussie. Une seule version précédente est gardée et elle est consommée par le retour arrière. Ce mécanisme ne constitue pas une archive de toutes les versions publiées. Une rétrogradation volontaire par `update --version` nécessite `--allow-downgrade`.
+
+Après un retour arrière réussi, la version quittée est ajoutée aux versions ignorées, afin qu’une mise à jour facultative ne la réinstalle pas immédiatement. Une release obligatoire prend le pas sur ce choix. Contrôlez la version sélectionnée avec `check` ; videz la liste avec `cyinstall config --app example.demo set skipped_versions ""` pour réexaminer volontairement les versions ignorées.
 
 ## Confirmer un démarrage réussi {#startup}
 

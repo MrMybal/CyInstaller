@@ -5,7 +5,7 @@ description: Establish one update provider, package the application and connect 
 section: Developers
 parent: quickstart
 order: 105
-revision: 4
+revision: 5
 previous: quickstart
 next: updater-migration
 ---
@@ -139,6 +139,10 @@ def open_update_window(installation_root):
 ```
 
 The returned process handle means the window was started, not that an update was installed. C#, Java, Electron and other hosts use their process API with the same executable path and arguments; use the packaged application's real root rather than its interpreter or working directory.
+
+The window downloads and verifies the application payload, manifest and release engine before asking the application to close. Once preparation returns `102`, the same copy can apply that cached set offline, subject to any external prerequisites/hooks. With `--relaunch`, an apply that fails or becomes unnecessary also attempts to restart the version still installed; a reopened application does not turn the operation's error into success.
+
+For cancellation from the application, use the [process cancellation contract](doc:integration#cancel): the Windows C++ client supports `cancel(pid)` and an optional PID output from `run`; Linux uses SIGINT/SIGTERM. Wait for the final result instead of forcibly deleting/killing the updater. Preserve the application's save/close prompts throughout the handoff.
 
 ## Support autonomous portable copies {#portable}
 

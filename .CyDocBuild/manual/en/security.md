@@ -5,7 +5,7 @@ description: Manage publisher keys, validate updates and understand the boundari
 section: Developers
 parent: quickstart
 order: 150
-revision: 5
+revision: 6
 previous: publishing
 next:
 ---
@@ -48,7 +48,7 @@ Ed25519 update signing and Windows Authenticode are separate. The reusable workf
 
 ## Choose a verification mode {#trust-modes}
 
-In Studio, open **Updates & signing** and select the verification mode, then choose **Local** or **GitHub Actions** as the signing location. These are separate choices: in the signed modes, Actions can hold the Ed25519 release key as a repository secret. Verification is built into the engine; nothing else is bundled with the application. Generation alone never starts a remote job. Existing manifests without `signing.mode` keep using Ed25519.
+In Studio, open **Updates & signing** and select the verification mode, then choose **Local** or **GitHub Actions** as the signing location. These are separate choices: in the signed modes, Actions can hold the Ed25519 release key as a repository secret. Verification is built into the engine; nothing else is bundled with the application. Generation alone never starts a remote job. A new Studio project starts in GitHub-only mode: it validates and generates without any key, and creating a release key later switches it to Ed25519. Existing manifests without `signing.mode` keep using Ed25519.
 
 | `signing.mode` | Publisher uses | Installed/portable user verifies with |
 | --- | --- | --- |

@@ -5,7 +5,7 @@ description: Gérer les clés de l’éditeur, vérifier les mises à jour et co
 section: Développeurs
 parent: quickstart
 order: 150
-sourceRevision: 5
+sourceRevision: 6
 previous: publishing
 next:
 ---
@@ -48,7 +48,7 @@ La signature Ed25519 des mises à jour et Authenticode sur Windows sont distinct
 
 ## Choisir le mode de vérification {#trust-modes}
 
-Dans **Mises à jour et signature** du Studio, sélectionnez le mode, puis **Local** ou **GitHub Actions** comme lieu de signature. Ce sont deux choix distincts : dans les modes signés, Actions peut conserver la clé de release Ed25519 comme secret du dépôt. La vérification est intégrée au moteur ; rien d’autre n’est embarqué avec l’application. La génération seule ne lance aucun travail distant. Un manifeste sans `signing.mode` conserve Ed25519.
+Dans **Mises à jour et signature** du Studio, sélectionnez le mode, puis **Local** ou **GitHub Actions** comme lieu de signature. Ce sont deux choix distincts : dans les modes signés, Actions peut conserver la clé de release Ed25519 comme secret du dépôt. La vérification est intégrée au moteur ; rien d’autre n’est embarqué avec l’application. La génération seule ne lance aucun travail distant. Un nouveau projet Studio démarre en mode GitHub sans clé : il se valide et se génère sans aucune clé, et créer une clé de release plus tard le fait passer en Ed25519. Un manifeste sans `signing.mode` conserve Ed25519.
 
 | `signing.mode` | L’éditeur utilise | L’application installée/portable vérifie avec |
 | --- | --- | --- |

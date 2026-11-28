@@ -64,7 +64,8 @@ Project Project::create(const fs::path& directory) {
         {"platforms", {{win ? "windows" : "linux", {{"archs", {system_arch()}}, {"main_executable", win ? "MyApp.exe" : "MyApp"}}}}},
         {"install", {{"scopes", {"user"}}, {"default_scope", "user"}, {"allow_custom_dir", true}}},
         {"update", {{"channels", {"stable"}}, {"default_channel", "stable"}, {"check_interval_hours", 24}}},
-        {"signing", {{"publisher_key", ""}}}
+        // No key is needed to start: updates trust the repository alone until the publisher signs.
+        {"signing", {{"mode", "github"}}}
     };
     p.app_dir = base / "dist" / path_from_utf8(p.platform);
     p.output_dir = base / "out";
@@ -311,7 +312,11 @@ std::string create_signing_key(Project& project, const fs::path& folder, bool ro
     fs::permissions(secret, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
 #endif
     write_text_atomic(pub, keys.public_key + "\n");
-    project.manifest["signing"][root_authority ? "root_key" : "publisher_key"] = keys.public_key;
+    auto& signing = project.manifest["signing"];
+    // Creating a release key is the decision to sign: a project that trusted its repository alone
+    // switches to Ed25519 (a policy cannot hold a key in "github" mode).
+    if (!root_authority && signing.value("mode", "ed25519") == "github") signing = {{"mode", "ed25519"}};
+    signing[root_authority ? "root_key" : "publisher_key"] = keys.public_key;
     return path_to_utf8(secret);
 }
 } // namespace cyi::studio

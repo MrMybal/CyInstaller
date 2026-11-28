@@ -16,7 +16,7 @@ struct Workspace {
 };
 void identity(Project& p) {
     p.manifest["source"]["github"] = "example/MyApp";
-    p.manifest["signing"]["publisher_key"] = generate_key_pair().public_key;
+    p.manifest["signing"] = {{"publisher_key", generate_key_pair().public_key}};
 }
 bool field(const std::vector<Issue>& list, const char* name) {
     for(const auto& i:list) if(i.field==name&&!i.warning)return true; return false;
@@ -53,6 +53,7 @@ TEST_CASE("Studio generated keys are external and never overwrite an existing pa
     const auto location=create_signing_key(p,w.dir/"private-keys");
     const auto secret=read_secret(path_from_utf8(location));
     CHECK(public_key_of(secret)==p.manifest["signing"]["publisher_key"].get<std::string>());
+    CHECK(p.manifest["signing"]["mode"]=="ed25519");
     CHECK_THROWS(create_signing_key(p,w.dir/"private-keys"));
     p.save();CHECK(read_json_file(p.project_file).dump().find(secret)==std::string::npos);
     CHECK(read_json_file(p.project_file).dump().find(location)==std::string::npos);
@@ -71,6 +72,13 @@ TEST_CASE("Studio release preflight rejects overlapping payload and output and i
     p.version="../../elsewhere";CHECK_THROWS(p.release_dir());
     CHECK_THROWS(p.release_request(w.dir,{}));
     p.version="1.0.0";p.platform="../other";CHECK_THROWS(p.release_dir());
+}
+TEST_CASE("A new Studio project trusts its repository and needs no signing key to be generated") {
+    Workspace w;auto p=w.project();
+    CHECK(p.manifest["signing"]==json({{"mode","github"}}));
+    p.manifest["source"]["github"]="example/MyApp";p.changelog="Other notes";fs::create_directories(p.app_dir);
+    const auto issues=p.validate(w.dir,{},true);
+    CHECK_FALSE(field(issues,"key"));CHECK_FALSE(field(issues,"/signing"));CHECK(field(issues,"engine"));
 }
 TEST_CASE("Studio preflight reports missing main executable, engine, key, and release notes") {
     Workspace w;auto p=w.project();identity(p);p.changelog="Other notes";fs::create_directories(p.app_dir);

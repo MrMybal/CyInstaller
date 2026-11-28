@@ -27,6 +27,6 @@
 - Le retour arrière conserve une seule version installée précédente.
 - Les compilations Linux portables ciblent glibc 2.28 et nécessitent des bibliothèques système/de bureau compatibles ; musl et chaque configuration graphique ne sont pas couverts par cette cible.
 - La migration d’une application réelle, le déploiement des workflows hébergés et la couverture élargie de machines vierges/bureaux restent des travaux de développement.
-- Le Studio et les mises à jour portables autonomes ont été exercés sur Windows x64. Leur nouveau code n’a pas encore été compilé ni exercé sur Linux dans cet espace de travail.
+- Le Studio et les mises à jour portables autonomes ont été compilés et exercés sur Windows x64 et dans une VM Ubuntu 24.04 x64 existante. Le véritable éditeur portable CyMD a aussi été exercé par son menu Aide, avec un connecteur adapté au portable dans une copie applicative isolée. Cette compilation Ubuntu native ne valide pas la cible de release glibc 2.28 ni l’exécution Linux arm64.
 
 Les limites ci-dessus ne constituent pas une liste exhaustive des bugs. Consultez les [limites des plateformes](Documentation/Documentation.html#/fr/platforms) et le [dépannage](Documentation/Documentation.html#/fr/troubleshooting).

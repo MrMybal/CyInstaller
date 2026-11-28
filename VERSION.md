@@ -27,6 +27,6 @@
 - Rollback retains one previous installed version.
 - Portable Linux builds target glibc 2.28 and require compatible system/desktop libraries; musl and every desktop setup are not covered by that target.
 - Real-application migration, hosted workflow deployment and wider clean-machine/desktop coverage remain development work.
-- Studio and autonomous portable updates have been exercised on Windows x64. The new Studio/portable runtime has not yet been built or exercised on Linux in this workspace.
+- Studio and autonomous portable updates have been built and exercised on Windows x64 and an existing Ubuntu 24.04 x64 VM. The real CyMD portable editor was also exercised through its Help update menu, with a portable-aware adapter in an isolated application copy. This native Ubuntu build does not validate the separate glibc 2.28 release target or Linux arm64 runtime coverage.
 
 The limits above are not an exhaustive list of bugs. Read [platform limits](Documentation/Documentation.html#/en/platforms) and [troubleshooting](Documentation/Documentation.html#/en/troubleshooting).

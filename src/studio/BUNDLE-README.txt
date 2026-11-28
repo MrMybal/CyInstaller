@@ -98,7 +98,7 @@ Signing choices / Choix de signature
 FR : Choisir Ed25519, racine separee, Sigstore/cosign, cosign avec cle chiffree
 ou KMS, ou GitHub sans cle. Choisir separement signature locale ou Actions.
 Actions peut consommer des minutes ; la generation locale ne lance aucun job.
-Les modes cosign necessitent cosign v3.1.4+ (majeure 3) pour la cible ; le
+Les modes cosign necessitent cosign v3.1.4 officiel approuve pour la cible ; le
 verificateur et ses elements publics sont embarques pour l'update autonome.
 Le projet ne sauvegarde ni secret, ni mot de passe, ni reference KMS privee.
 Lire le manuel de securite avant de distribuer le premier installateur.
@@ -106,7 +106,7 @@ Lire le manuel de securite avant de distribuer le premier installateur.
 EN: Choose Ed25519, separate root authority, Sigstore/cosign, cosign with an
 encrypted key or KMS, or GitHub-only mode without a signing key. Choose local
 or Actions signing separately. Actions can consume minutes; local generation
-starts no job. Cosign modes require matching cosign v3.1.4+ within major 3;
+starts no job. Cosign modes require matching official cosign v3.1.4 approved by the engine;
 the verifier and public trust resources are bundled for autonomous updates.
 Projects save no secret, password or private KMS reference. Read the security
 manual before distributing the first installer.

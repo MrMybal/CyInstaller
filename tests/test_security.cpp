@@ -5,9 +5,11 @@
 #include <cyi/error.hpp>
 #include <cyi/platform.hpp>
 #include <cyi/text.hpp>
+#include "cosign_runner.hpp"
 #include <doctest/doctest.h>
 #include <ctime>
 #include <cstdlib>
+#include <fstream>
 
 using namespace cyi;
 namespace {
@@ -119,6 +121,47 @@ TEST_CASE("Receipts retain the chosen public policy while legacy receipts retain
 }
 
 // Optional upstream public fixture: no OIDC login, KMS credentials or transparency submission.
+TEST_CASE("Unapproved cosign files are refused before every command even with a writable checksum override") {
+    Workspace w;
+    const auto executable = w.dir / exe_name("cosign");
+    write_text_atomic(executable, "{\"gitVersion\":\"v3.1.4\"}");
+    write_text_atomic(w.dir / (exe_name("cosign") + ".sha256"), "a locally supplied hash is not a trust anchor");
+    for (const auto* command : {"version", "initialize", "public-key", "sign-blob", "verify-blob"}) {
+        try {
+            detail::run_pinned_cosign(executable, {command}, {{L"CYINSTALLER_COSIGN_SHA256", L"local-override"}});
+            FAIL("an unapproved cosign executable was accepted");
+        } catch (const Error& error) {
+            CHECK(error.code() == ExitCode::IntegrityFailed);
+        }
+    }
+    const auto& catalog = detail::approved_cosign_binaries();
+    CHECK(catalog.at("version") == "3.1.4");
+    for (const auto* platform : {"win-x64", "linux-x64", "linux-arm64"}) {
+        CHECK(catalog.at("binaries").at(platform).at("sha256").get<std::string>().size() == 64);
+        CHECK(catalog.at("binaries").at(platform).at("size").get<uint64_t>() > 0);
+    }
+}
+
+TEST_CASE("A previously accepted real cosign is rehashed when its content changes without changing size") {
+    const auto* fixture = std::getenv("CYI_COSIGN_FIXTURES");
+    if (!fixture) return;
+    Workspace w;
+    const auto executable = w.dir / exe_name("cosign");
+    fs::copy_file(path_from_utf8(fixture) / exe_name("cosign"), executable);
+    REQUIRE_NOTHROW(validate_cosign(executable));
+    const auto size = fs::file_size(executable);
+    { std::fstream edit(executable, std::ios::in | std::ios::out | std::ios::binary);
+      edit.seekg(64); char byte = 0; edit.read(&byte, 1); REQUIRE(edit.good());
+      byte ^= 1; edit.seekp(64); edit.write(&byte, 1); }
+    REQUIRE(fs::file_size(executable) == size);
+    try {
+        detail::run_pinned_cosign(executable, {"version", "--json"});
+        FAIL("modified cosign was accepted after a successful earlier validation");
+    } catch (const Error& error) {
+        CHECK(error.code() == ExitCode::IntegrityFailed);
+    }
+}
+
 TEST_CASE("Real cosign verifies a public Sigstore bundle and rejects wrong identity, issuer and content") {
     const auto* fixture = std::getenv("CYI_COSIGN_FIXTURES");
     if (!fixture) return;

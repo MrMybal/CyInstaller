@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 import zipfile
+import hashlib
 
 parser=argparse.ArgumentParser()
 for name in ('studio','engine','sample','work'):
@@ -87,8 +88,19 @@ def release(version):
     settings['version']=version;write(project_file,settings)
     (project/'CHANGELOG.md').write_text('## ['+version+']\n\n- Portable release.\n\n## [1.0.0]\n\n- Initial release.\n' if version!='1.0.0' else '## [1.0.0]\n\n- Initial release.\n',encoding='utf-8')
     for directory in (normal,portable_input):(directory/'version.txt').write_text(version,encoding='utf-8')
-    run(args.studio,'--project',project_file,'--build','--key',key,'--lang','en',*extra,timeout=240)
     out=project/'out'/('v'+version+'-'+settings['platform'])
+    if mode=='cosign' and win and version=='1.0.0':
+        # A publisher's Authenticode command must not alter the independently pinned cosign.
+        signer=work/'signer';signer.mkdir();environment['CYI_FAKE_GH_ROOT']=str(signer)
+        sign_command='call "'+str((args.engine.parent/'cyi_fake_gh.exe').resolve())+'" record-sign {file}'
+        try:
+            run(args.engine,'release','--manifest',manifest_dir/'cyinstaller.json','--changelog',project/'CHANGELOG.md',
+                '--app-dir',normal,'--portable-app-dir',portable_input,'--platform',settings['platform'],'--version',version,
+                '--out',out,'--no-websetup','--sign-command',sign_command,*extra,timeout=240)
+        finally:environment.pop('CYI_FAKE_GH_ROOT',None)
+        signed=[Path(json.loads(line)[1]).name for line in (signer/'calls.jsonl').read_text().splitlines()]
+        assert len(signed)==3 and 'cosign.exe' not in signed
+    else:run(args.studio,'--project',project_file,'--build','--key',key,'--lang','en',*extra,timeout=240)
     archive=next(out.glob('*-portable.zip'))
     with zipfile.ZipFile(archive) as z:
         names=z.namelist()
@@ -134,6 +146,38 @@ if mode=='root':
     authorize(2,[signing['publisher_key']]);write(manifest_dir/'cyinstaller.json',manifest)
 (portable_input/'UserData'/'data'/'defaults.txt').write_text('new publisher defaults',encoding='utf-8')
 out2,archive2=release('1.1.0')
+def refuse_modified_cosign(directory,engine,prepared=False):
+    binary=directory/'_cyinstall'/('cosign.exe' if win else 'cosign')
+    before=json.loads((directory/'_cyinstall/state/receipt.json').read_text()) if directory!=installed else None
+    if before:assert before['version']=='1.0.0'
+    saved=work/('official-cosign-'+directory.name);shutil.copy2(binary,saved)
+    marker=work/('untrusted-cosign-'+directory.name);marker.mkdir(exist_ok=True)
+    environment['CYI_FAKE_GH_ROOT']=str(marker)
+    checksum=binary.with_suffix(binary.suffix+'.sha256')
+    offline=work/'releases-offline'
+    if prepared:(work/'releases').rename(offline)
+    try:
+        for variant in ('changed-byte','replaced-executable') if not prepared else ('changed-byte',):
+            if variant=='changed-byte':
+                shutil.copy2(saved,binary)
+                with binary.open('r+b') as f:f.seek(64);byte=f.read(1);f.seek(64);f.write(bytes([byte[0]^1]))
+                assert binary.stat().st_size==saved.stat().st_size
+            else:shutil.copy2(args.engine.parent/('cyi_fake_gh.exe' if win else 'cyi_fake_gh'),binary)
+            checksum.write_text(hashlib.sha256(binary.read_bytes()).hexdigest()+'  '+binary.name+'\n')
+            if prepared:run(engine,'update','--apply',expected=4)
+            else:
+                run(engine,'check',expected=4)
+                run(engine,'update','--download-only',expected=4)
+            assert not (marker/'calls.jsonl').exists(),'The substituted executable was launched before integrity rejection'
+            assert (directory/'version.txt').read_text()=='1.0.0','An update was applied with modified cosign'
+        print('Modified cosign blocked before execution: '+directory.name+(' (prepared apply)' if prepared else ' (check/prepare)'),flush=True)
+    finally:
+        shutil.copy2(saved,binary);saved.unlink();checksum.unlink(missing_ok=True)
+        if prepared:offline.rename(work/'releases')
+        environment.pop('CYI_FAKE_GH_ROOT',None)
+if mode=='cosign':
+    refuse_modified_cosign(copy_a,engine_a)
+    refuse_modified_cosign(installed,installed/'_cyinstall'/('cyinstall.exe' if win else 'cyinstall'))
 remote_payload=next((work/'releases'/'example'/'PortableDemo'/'v1.1.0').glob('*-portable-payload.zip'))
 original=remote_payload.read_bytes();remote_payload.write_bytes(original+b'corruption')
 run(engine_a,'update','--download-only',expected=4)
@@ -141,6 +185,7 @@ assert json.loads((copy_a/'_cyinstall'/'state'/'receipt.json').read_text())['ver
 remote_payload.write_bytes(original)
 run(engine_a,'check',expected=100)
 run(engine_a,'update','--download-only',expected=102)
+if mode=='cosign':refuse_modified_cosign(copy_a,engine_a,prepared=True)
 run(engine_a,'check',expected=102)
 run(engine_a,'update','--apply')
 run(engine_a,'startup');run(engine_a,'confirm');run(engine_a,'verify')
@@ -176,6 +221,7 @@ if args.updater_ui:
     assert (copy_b/'UserData'/'config'/'settings.ini').read_text()=='portable-B'
 normal_engine=installed/'_cyinstall'/('cyinstall.exe' if win else 'cyinstall')
 run(normal_engine,'update','--app','example.portableacceptance','--download-only',expected=102)
+if mode=='cosign':refuse_modified_cosign(installed,normal_engine,prepared=True)
 run(normal_engine,'update','--app','example.portableacceptance','--apply')
 run(normal_engine,'repair','--app','example.portableacceptance')
 if mode=='root':

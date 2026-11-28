@@ -1,4 +1,5 @@
 #include "cyi/security.hpp"
+#include "cosign_runner.hpp"
 
 #include "cyi/error.hpp"
 #include "cyi/fs_util.hpp"
@@ -31,17 +32,7 @@ bool pem_key(const std::string& value) {
 bool single_line(const std::string& value) { return value.find_first_of("\r\n\0", 0, 3) == std::string::npos; }
 std::string run_cosign(const fs::path& exe, const std::vector<std::string>& values,
                        const std::map<std::wstring, std::wstring>& environment = {}) {
-    std::wstring args;
-    for (const auto& value : values) { if (!args.empty()) args += L" "; args += quote_argument(widen(value)); }
-    RunOptions opts;
-    opts.timeout = std::chrono::minutes(10);
-    opts.environment.assign(environment.begin(), environment.end());
-    std::string output;
-    opts.on_output = [&](const std::string& line) { output += line + "\n"; };
-    auto result = run_captured(exe, args, opts);
-    if (result.timed_out || result.exit_code != 0)
-        throw Error(ExitCode::IntegrityFailed, "cosign did not complete successfully (exit " + std::to_string(result.exit_code) + ")");
-    return output;
+    return detail::run_pinned_cosign(exe, values, environment);
 }
 std::string root_message(const json& body) { return "CyInstaller root policy v1\n" + body.dump(); }
 std::span<const uint8_t> as_bytes(const std::string& text) {

@@ -5,7 +5,7 @@ description: Manage publisher keys, validate updates and understand the boundari
 section: Developers
 parent: quickstart
 order: 150
-revision: 3
+revision: 4
 previous: publishing
 next:
 ---
@@ -62,7 +62,9 @@ The first trusted installer establishes this policy. An ordinary update cannot c
 
 ## Sigstore / cosign without a persistent key {#sigstore}
 
-Use patched **cosign v3.1.4 or newer within major version 3**, matching the target OS/architecture; v4 needs a reviewed adapter. Obtain it from [official cosign releases](https://github.com/sigstore/cosign/releases) and verify the release checksum. The CLI, Studio and generated installers use this external executable; CMake does not download or bundle it automatically. Select its path in Studio or pass `release --cosign`. It is packaged with its Apache-2.0 notice, so the installed app can verify updates autonomously. It adds substantially to installer/portable size.
+Use the **official cosign v3.1.4 binary approved by the engine**, matching the target OS/architecture. Other builds or versions require a reviewed engine update with new approved hashes. Obtain it from [official cosign releases](https://github.com/sigstore/cosign/releases) and verify the release checksum. The CLI, Studio and generated installers use this external executable; CMake does not download or bundle it automatically. Select its path in Studio or pass `release --cosign`. It is packaged with its Apache-2.0 notice, so the installed app can verify updates autonomously. It adds substantially to installer/portable size.
+
+Before **every cosign execution**, including `--version`, public-key export, signing, trust-root retrieval and update verification, CyInstaller checks the full binary size and SHA-256 against its compiled trust catalog. A modified, truncated, re-signed or unapproved binary is refused with integrity error `4`, before execution; a checksum file beside cosign or a manifest/environment value cannot authorize it. This applies to installed applications, Debian packages and portable copies, including prepared offline updates. Under Windows the verified file and its path are locked during execution; under Linux the verified bytes execute from a sealed anonymous memory file, requiring `/proc` and kernel memfd/sealing support. Failure to prepare that protected execution blocks the operation. Application data stays unchanged when verification is refused. Restore the approved binary from a trusted installer/archive. Do not apply the application publisher’s Authenticode command to cosign: it must keep its official bytes. This check assumes the CyInstaller engine itself remains trusted.
 
 The manifest contains only the expected **exact** identity and HTTPS issuer. For a GitHub workflow on `main`, an example policy is:
 

@@ -1,4 +1,5 @@
 #include "cyi/security.hpp"
+#include "cosign_runner.hpp"
 // check, update, rollback, skip, config and installation from a release (docs/08-updater.md).
 
 #include "cyi/operations.hpp"
@@ -149,6 +150,8 @@ std::optional<Fetched> cached_update(const Receipt& r, const std::string& channe
                 if (!wanted || f.um.version != *wanted) continue;
             } else if (channel == "stable" && f.um.channel != "stable") continue;   // beta also takes the stable releases
             if (!newest || f.um.version > newest->um.version) newest = std::move(f);
+        } catch (const detail::CosignIntegrityError&) {
+            throw;
         } catch (const std::exception&) {
             // a damaged cache is ignored
         }
@@ -251,7 +254,8 @@ std::optional<Fetched> cached_debian_version(const Receipt& r, const std::string
         try {
             auto um = verify_update_file(dir / "update.json", dir / "update.json.sig", r);
             if (um.version.to_string() == version) return Fetched{std::move(um)};
-        } catch (const std::exception&) {}
+        } catch (const detail::CosignIntegrityError&) { throw; }
+        catch (const std::exception&) {}
     }
     return std::nullopt;
 }

@@ -113,7 +113,7 @@ tools/build_linux_portable.sh build-portable-arm64 arm64
 
 Open CyInstallerStudio, create a project or import `cyinstaller.json`, select your compiled application folder and configure the release. The Studio saves its settings in `.cyinstaller/studio.json`, keeps private signing keys outside the project, and generates the same signed assets as the CLI. It requires no Node.js or Python at runtime. Optional GitHub Actions signing is a separate explicit command: it sends a draft and verifies the returned proof before any requested publication. Generate each platform on its matching OS and architecture.
 
-Choose the [trust mode](Documentation/Documentation.html#/en/security/trust-modes) before the first distribution. Sigstore/cosign requires a matching cosign v3.1.4+ executable within major 3, bundled with the needed public trust material. Users receive no secrets or KMS access. [Optional Actions signing](Documentation/Documentation.html#/en/publishing/signing-actions) can consume minutes; local signing and GitHub-only mode need none.
+Choose the [trust mode](Documentation/Documentation.html#/en/security/trust-modes) before the first distribution. Sigstore/cosign requires a matching official cosign v3.1.4 executable approved by the engine, bundled with the needed public trust material. Users receive no secrets or KMS access. [Optional Actions signing](Documentation/Documentation.html#/en/publishing/signing-actions) can consume minutes; local signing and GitHub-only mode need none.
 
 Adapt the files in [templates/](templates/README.md), generate signing keys outside your repository and copy the public key into the manifest. With the built application in `dist/win-x64` and a matching changelog section:
 

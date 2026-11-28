@@ -5,7 +5,7 @@ description: Gérer les clés de l’éditeur, vérifier les mises à jour et co
 section: Développeurs
 parent: quickstart
 order: 150
-sourceRevision: 3
+sourceRevision: 4
 previous: publishing
 next:
 ---
@@ -62,7 +62,9 @@ Le premier installateur de confiance établit cette politique. Une mise à jour 
 
 ## Sigstore / cosign sans clé permanente {#sigstore}
 
-Utilisez **cosign v3.1.4 ou ultérieur dans la version majeure 3**, pour le système et l’architecture cibles ; la v4 nécessite un adaptateur revu. Téléchargez-le depuis les [releases officielles](https://github.com/sigstore/cosign/releases) et vérifiez son empreinte. CLI, Studio et installateurs utilisent cet exécutable externe ; CMake ne le télécharge ni ne l’embarque automatiquement. Sélectionnez son chemin dans le Studio ou avec `release --cosign`. Il est embarqué avec sa licence Apache-2.0 pour permettre la vérification autonome dans l’application. Sa taille augmente sensiblement celle des installateurs et archives portables.
+Utilisez le **binaire officiel cosign v3.1.4 approuvé par le moteur**, pour le système et l’architecture cibles. Un autre build ou une autre version nécessite une mise à jour revue du moteur avec de nouvelles empreintes approuvées. Téléchargez-le depuis les [releases officielles](https://github.com/sigstore/cosign/releases) et vérifiez son empreinte. CLI, Studio et installateurs utilisent cet exécutable externe ; CMake ne le télécharge ni ne l’embarque automatiquement. Sélectionnez son chemin dans le Studio ou avec `release --cosign`. Il est embarqué avec sa licence Apache-2.0 pour permettre la vérification autonome dans l’application. Sa taille augmente sensiblement celle des installateurs et archives portables.
+
+Avant **chaque exécution de cosign**, y compris `--version`, export de clé publique, signature, récupération des racines et vérification des updates, CyInstaller compare la taille complète et le SHA-256 au catalogue intégré dans son exécutable. Un binaire modifié, tronqué, resigné ou non approuvé est refusé avec le code d’intégrité `4`, sans exécution ; un fichier de hash à côté de cosign ou une valeur du manifeste/de l’environnement ne peut pas l’autoriser. Ce contrôle couvre les installations classiques, les paquets Debian et les copies portables, y compris les updates préparées hors ligne. Sous Windows, le fichier vérifié et son chemin sont verrouillés pendant son exécution ; sous Linux, les octets vérifiés sont exécutés depuis un fichier mémoire anonyme scellé, nécessitant `/proc` et le support memfd/scellement du noyau. Tout échec de préparation de cette exécution protégée bloque l’opération. Les données applicatives restent inchangées lors du refus. Restaurez le binaire approuvé depuis un installateur/une archive de confiance. N’appliquez pas la signature Authenticode de l’éditeur applicatif à cosign : ses octets officiels doivent rester identiques. Ce contrôle suppose que le moteur CyInstaller lui-même reste fiable.
 
 Le manifeste contient uniquement l’identité **exacte** attendue et l’émetteur HTTPS. Exemple pour un workflow GitHub sur `main` :
 

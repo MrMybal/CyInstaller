@@ -25,7 +25,7 @@ int studio_main(std::vector<std::string> args) {
     cli.add_option("--key",key,"Private key file, kept outside the project");
     std::string cosign, trusted_root, cosign_key, root_policy, provider, gh, workflow, workflow_ref;
     bool allow_sigstore = false, github_sign = false, publish = false;
-    cli.add_option("--cosign", cosign, "Patched cosign v3 executable");
+    cli.add_option("--cosign", cosign, "Approved official cosign 3.1.4 executable");
     cli.add_option("--trusted-root", trusted_root, "Public Sigstore trusted root JSON");
     cli.add_option("--cosign-key", cosign_key, "Encrypted cosign key path or KMS URI; session only");
     cli.add_option("--root-policy", root_policy, "Public root-signed authorization document");

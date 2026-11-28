@@ -4,7 +4,7 @@ title: Référence de la ligne de commande
 description: Commandes et paramètres publics de cyinstall 0.1.0.
 section: Référence
 order: 300
-sourceRevision: 3
+sourceRevision: 4
 ---
 
 ## Utiliser cette référence {#usage}
@@ -388,7 +388,7 @@ Options:
   --notes-file TEXT           Write the release notes (Markdown) to this file
   --history INT               Versions kept in the changelog of update.json
   --rotate-from TEXT          Previous secret key file: the new signing.publisher_key is trusted by installed copies (default: variable CYINSTALLER_ROTATE_FROM_KEY)
-  --cosign TEXT               Patched cosign v3 executable to package (3.1.4 or newer)
+  --cosign TEXT               Approved official cosign 3.1.4 executable to package
   --trusted-root TEXT         Public Sigstore trusted_root.json to package
   --cosign-key TEXT           Encrypted cosign key path or KMS URI; session input only
   --root-policy TEXT          Public root-signed cyinstaller-trust.json
@@ -517,7 +517,7 @@ Options:
   -h,--help                   Print this help message and exit
   --dir TEXT REQUIRED         Prepared release directory
   --key TEXT                  Ed25519 release key file (or CYINSTALLER_SIGNING_KEY)
-  --cosign TEXT               Patched cosign v3 executable
+  --cosign TEXT               Approved official cosign 3.1.4 executable
   --trusted-root TEXT         Public Sigstore trusted root file
   --cosign-key TEXT           Encrypted cosign key path or KMS URI
   --root-policy TEXT          Public root authorization document
@@ -582,7 +582,7 @@ Usage: cyinstall trust sigstore-root [OPTIONS]
 
 Options:
   -h,--help                   Print this help message and exit
-  --cosign TEXT REQUIRED      Patched cosign v3 executable
+  --cosign TEXT REQUIRED      Approved official cosign 3.1.4 executable
   --out TEXT REQUIRED         Public trusted root output JSON
 ```
 

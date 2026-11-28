@@ -817,7 +817,7 @@ int main(int argc, char** cargv)
                         "Previous secret key file: the new signing.publisher_key is trusted by installed copies "
                         "(default: variable CYINSTALLER_ROTATE_FROM_KEY)");
     std::string rel_cosign, rel_trusted_root, rel_root_policy;
-    release->add_option("--cosign", rel_cosign, "Patched cosign v3 executable to package (3.1.4 or newer)");
+    release->add_option("--cosign", rel_cosign, "Approved official cosign 3.1.4 executable to package");
     release->add_option("--trusted-root", rel_trusted_root, "Public Sigstore trusted_root.json to package");
     release->add_option("--cosign-key", rel_req.signing_session.cosign_key, "Encrypted cosign key path or KMS URI; session input only");
     release->add_option("--root-policy", rel_root_policy, "Public root-signed cyinstaller-trust.json");
@@ -829,7 +829,7 @@ int main(int argc, char** cargv)
     auto* release_sign = app.add_subcommand("release-sign", "Verify and sign a locally prepared release directory");
     release_sign->add_option("--dir", sign_release_dir, "Prepared release directory")->required();
     release_sign->add_option("--key", finalize_key, "Ed25519 release key file (or CYINSTALLER_SIGNING_KEY)");
-    release_sign->add_option("--cosign", finalize_cosign, "Patched cosign v3 executable");
+    release_sign->add_option("--cosign", finalize_cosign, "Approved official cosign 3.1.4 executable");
     release_sign->add_option("--trusted-root", finalize_trusted, "Public Sigstore trusted root file");
     release_sign->add_option("--cosign-key", finalize_session.cosign_key, "Encrypted cosign key path or KMS URI");
     release_sign->add_option("--root-policy", finalize_root, "Public root authorization document");
@@ -852,7 +852,7 @@ int main(int argc, char** cargv)
     authorize->add_option("--out", trust_out, "Public cyinstaller-trust.json output file")->required();
     auto* sigstore_root = trust->add_subcommand("sigstore-root", "Retrieve public trust roots through authenticated Sigstore TUF metadata");
     std::string fetch_cosign, fetch_trusted_out;
-    sigstore_root->add_option("--cosign", fetch_cosign, "Patched cosign v3 executable")->required();
+    sigstore_root->add_option("--cosign", fetch_cosign, "Approved official cosign 3.1.4 executable")->required();
     sigstore_root->add_option("--out", fetch_trusted_out, "Public trusted root output JSON")->required();
     auto* trust_publish = trust->add_subcommand("publish", "Publish public root authorizations independently of application releases");
     std::string trust_publish_manifest, trust_publish_policy, trust_publish_gh;

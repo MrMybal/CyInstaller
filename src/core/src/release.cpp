@@ -252,7 +252,7 @@ json build_release(const ReleaseRequest& request, EventSink& ev)
         ev.step("engine", StepStatus::Start, "Preparing the engine");
         for (const auto& name : engine_files) {
             fs::copy_file(security_source(name), work / L"engine" / name, fs::copy_options::overwrite_existing);
-            if (fs::path(name).extension() == ".exe") sign_exe(req.sign_command, work / L"engine" / name, ev);
+            if (fs::path(name).extension() == ".exe" && name != exe_name("cosign")) sign_exe(req.sign_command, work / L"engine" / name, ev);
         }
         const fs::path engine_zip = req.out_dir / widen("cyinstall-" + req.platform + ".zip");
         validate_security_resources(m.signing, work / "engine");

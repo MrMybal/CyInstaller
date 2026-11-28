@@ -517,7 +517,7 @@ void Studio::draw_signing() {
         }
     }
     if (mode == "sigstore" || mode == "cosign") {
-        path_field("cosign-exe", "Cosign v3 executable (3.1.4+) — session only", "Exécutable cosign v3 (3.1.4+) — session uniquement", project.signing_session.cosign_exe, false, false);
+        path_field("cosign-exe", "Approved cosign 3.1.4 executable — session only", "Exécutable cosign 3.1.4 approuvé — session uniquement", project.signing_session.cosign_exe, false, false);
         if (mode == "sigstore") {
             field("/signing/certificate_identity", "Expected certificate identity (exact)", "Identité de certificat attendue (exacte)");
             field("/signing/certificate_oidc_issuer", "Expected OIDC issuer (HTTPS, exact)", "Émetteur OIDC attendu (HTTPS, exact)");

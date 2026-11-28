@@ -23,6 +23,7 @@ struct Template {
 
 // clang-format off
 const Template kFrench[] = {
+    {"cosign integrity check failed; execution blocked; restore the approved official binary", "Échec du contrôle d’intégrité de cosign ; exécution bloquée ; restaurez le binaire officiel approuvé"},
     {"a new-format Sigstore blob bundle is required", "Un bundle Sigstore de fichier au nouveau format est nécessaire"},
     {"package a bounded public root authorization document with the engine", "Embarquez avec le moteur un document public d’autorisation racine de taille limitée"},
     {"--rotate-from is only for the legacy Ed25519 mode", "--rotate-from concerne uniquement le mode Ed25519 d’origine"},

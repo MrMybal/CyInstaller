@@ -5,7 +5,7 @@ description: Resolve common installation, update, signature and prerequisite err
 section: Manual
 parent: overview
 order: 50
-revision: 4
+revision: 5
 previous: updates
 next:
 ---
@@ -70,4 +70,6 @@ Share only the relevant diagnostic excerpt with the maintainer. Remove private p
 
 ## Trust or signing refusal {#trust-modes}
 
-Check the mode recorded in the receipt first. For Sigstore check the exact identity, issuer, bundle, patched cosign v3.1.4+ and bundled public roots; do not disable transparency checks. For root mode check the retained version, expiry and authorized keys: an old policy cannot undo a revocation. KMS credentials are publisher-only. A `CYINSTALLER-SIGNING-PENDING.json` draft must be finalized before publication. GitHub-only mode is an explicit initial choice, never a fix for an invalid signature. See [security](doc:security#trust-modes) and [remote signing](doc:publishing#signing-actions).
+Check the mode recorded in the receipt first. For Sigstore check the exact identity, issuer, bundle, the engine-approved official cosign v3.1.4 and bundled public roots; do not disable transparency checks. For root mode check the retained version, expiry and authorized keys: an old policy cannot undo a revocation. KMS credentials are publisher-only. A `CYINSTALLER-SIGNING-PENDING.json` draft must be finalized before publication. GitHub-only mode is an explicit initial choice, never a fix for an invalid signature. See [security](doc:security#trust-modes) and [remote signing](doc:publishing#signing-actions).
+
+An integrity refusal for cosign means the verifier itself was changed, is unapproved or could not be safely opened. Restore the exact approved binary from the trusted installation archive; editing a nearby checksum file cannot fix it. The update stays blocked before verifier execution, including when its payload was already downloaded.

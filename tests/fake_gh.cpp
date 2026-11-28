@@ -7,15 +7,15 @@
 #include <fstream>
 using namespace cyi;
 using json = nlohmann::json;
-int main(int argc, char** argv) {
+int run_fixture(const std::vector<std::string>& a) {
     try {
         const auto* value = std::getenv("CYI_FAKE_GH_ROOT"); if (!value) return 1;
         const auto dir = path_from_utf8(value); fs::create_directories(dir);
-        std::vector<std::string> a(argv + 1, argv + argc);
         { std::ofstream log(dir / "calls.jsonl", std::ios::app); log << json(a).dump() << '\n'; }
         auto option = [&](const std::string& name) { for (size_t i=0;i+1<a.size();++i) if(a[i]==name)return a[i+1]; return std::string{}; };
         const auto options = fs::is_regular_file(dir / "options.json") ? read_json_file(dir / "options.json") : json::object();
         if (a.size()<2) return 1;
+        if (a[0]=="record-sign" && a.size()==2) return 0;
         if (a[0]=="release") {
             if(a.size()<3)return 1;
             const auto release=dir/path_from_utf8(a[2]);
@@ -48,3 +48,12 @@ int main(int argc, char** argv) {
         return 1;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+    std::vector<std::string> arguments;
+    for (int i=1;i<argc;++i) arguments.push_back(narrow(argv[i]));
+    return run_fixture(arguments);
+}
+#else
+int main(int argc, char** argv) { return run_fixture({argv+1,argv+argc}); }
+#endif

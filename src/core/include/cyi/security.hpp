@@ -28,7 +28,8 @@ struct SigningSession {
     bool allow_identity_login = false; // explicit consent to OIDC login/public transparency services
 };
 
-// Requires patched Cosign v3 (>=3.1.4), and uses argument quoting, never an interpolated shell.
+// Only compiled-in official Cosign hashes are accepted (currently v3.1.4).
+// Every invocation is checked, including --version; no environment/manifest hash override.
 void validate_cosign(const fs::path& executable);
 std::string cosign_public_key(const fs::path& executable, const std::string& key_reference,
                               const std::optional<std::string>& password = {});

@@ -11,7 +11,7 @@ Developer guide for CyInstaller 0.1.0. Apply to one application at a time, from 
 
 ## Implement CyInstaller in an application
 
-The walkthrough below uses Ed25519. You can choose [a root authority or GitHub-only mode](../../Documentation.html#/en/security/trust-modes) instead before the first distribution; installed and portable update calls stay the same. A GitHub-only application can [start signing later](../../Documentation.html#/en/security/start-signing). [Actions signing](../../Documentation.html#/en/publishing/signing-actions) is optional and explicitly initiated.
+Start with GitHub-only mode, as new Studio projects do, or choose [Ed25519 or a root authority](../../Documentation.html#/en/security/trust-modes). The release examples below need no key unless you choose signing. Installed, `.deb` and portable copies use the same update calls in all three modes. A GitHub-only application can [start signing later](../../Documentation.html#/en/security/start-signing); [Actions signing](../../Documentation.html#/en/publishing/signing-actions) remains optional.
 
 <a id="app-adoption--architecture"></a>
 
@@ -23,7 +23,7 @@ Use this guide for one application repository at a time. The resulting applicati
 flowchart LR
   app["Application"]
   engine["CyInstaller engine"]
-  release["Signed releases"]
+  release["GitHub Releases"]
   app -->|"Calls"| engine
   engine -->|"HTTPS"| release
 ```
@@ -31,7 +31,7 @@ flowchart LR
 | Responsibility | Owner after integration |
 | --- | --- |
 | Compare versions, select stable/beta and interpret importance | CyInstaller `check`. |
-| Download/cache payloads and verify signatures and hashes | CyInstaller `update --download-only` or its update window. |
+| Download/cache payloads and verify hashes and required signatures | CyInstaller `update --download-only` or its update window. |
 | Wait for application exit, replace files, elevate and relaunch | CyInstaller `update --apply` or its update window. |
 | Restore the previous version and track startup health | CyInstaller `rollback`, `startup` and `confirm`. |
 | Save open documents, close normally and display application-specific notifications | The application. |
@@ -44,7 +44,7 @@ Keep one adapter/service in the application and route every update entry point t
 
 Record the application's permanent ID, publisher, current SemVer, target platforms, executable path, installed layout, configuration/data paths, prerequisites and existing installer. Preserve a previously established CyInstaller `app.id` and trusted signing key. A new application gets its own permanent ID; an engine version is independent of the application's version.
 
-Choose the repository named by `source.github` as the **application release repository**. It holds `update.json`, its signature, payloads and platform engine assets. It can differ from the source-code repository when release files are published separately.
+Choose the repository named by `source.github` as the **application release repository**. It holds `update.json`, its signature when signing is enabled, payloads and platform engine assets. It can differ from the source-code repository when release files are published separately.
 
 The current runtime makes unauthenticated GitHub release requests. Online application updates therefore require release assets readable without a GitHub login. It has no supported manifest field for a user's GitHub token. Keep private credentials out of the application and payload. A private source repository can produce an offline setup or publish to a separately accessible distribution repository through a publisher-controlled process. The supplied reusable workflow publishes to its caller repository; it does not automatically redirect publication to `source.github`.
 
@@ -73,15 +73,17 @@ This is a Windows layout example. Linux uses executable names without `.exe`. Th
 
 <a id="app-adoption--release"></a>
 
-### Generate signing keys and packages
+### Generate packages and optionally sign
 
-Use a trusted built CyInstaller CLI and keep its matching UI beside it. Generate the private key outside the repository:
+Use a trusted built CyInstaller CLI and keep its matching UI beside it. For GitHub-only mode, replace the template's entire `signing` object with `{"mode":"github"}` and skip key generation. New Studio projects already use this mode; importing an existing manifest preserves its policy.
+
+**Optional Ed25519 alternative:** generate the private key outside the repository:
 
 ```sh
 cyinstall keygen --out ../monapp-signing-keys
 ```
 
-Copy the public value from `publisher.pub` into `signing.publisher_key` and retain `publisher.key` privately. Then validate the manifest:
+For Ed25519, set `signing.mode` to `ed25519`, copy the public value from `publisher.pub` into `signing.publisher_key` and retain `publisher.key` privately. Add `--key ../monapp-signing-keys/publisher.key` to both release commands below. In either mode, validate the manifest:
 
 ```sh
 cyinstall manifest validate .cyinstaller/cyinstaller.json
@@ -90,16 +92,16 @@ cyinstall manifest validate .cyinstaller/cyinstaller.json
 Create the application version's changelog section, then generate an initial release:
 
 ```sh
-cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0 --key ../monapp-signing-keys/publisher.key
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0
 ```
 
 For the next release, keep the application ID and signing trust and supply the previous update manifest:
 
 ```sh
-cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.1.0 --out out/v1.1.0 --key ../monapp-signing-keys/publisher.key --previous out/v1.0.0/update.json
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.1.0 --out out/v1.1.0 --previous out/v1.0.0/update.json
 ```
 
-These are application versions. Use the matching Linux engine and application directory to generate Linux releases. Publish the complete generated asset set to the repository declared by the manifest. First try the offline setup; an online setup also requires the published, accessible signed release.
+These are application versions. Use the matching Linux engine and application directory to generate Linux releases. Publish the complete generated asset set, including `.sig` when enabled, to the repository declared by the manifest. First try the offline setup; an online setup requires an accessible release compatible with its embedded verification policy.
 
 <a id="app-adoption--lifecycle"></a>
 
@@ -168,7 +170,7 @@ For cancellation from the application, use the [process cancellation contract](.
 
 ### Integrate Linux .run and .deb installations
 
-Use the same local-engine process adapter for both installed formats. A `.run` installation updates its CyInstaller payload; a generated `.deb` records its package identity and updates by installing the signed GitHub `.deb` through APT. The application still calls `check`, `update`, `startup` and `confirm` through its own `_cyinstall/` engine. The `.deb` needs administrator rights only for package changes; checks/downloads use the user's cache. No publisher APT repository is needed.
+Use the same local-engine process adapter for both installed formats. A `.run` installation updates its CyInstaller payload; a generated `.deb` records its package identity and updates by installing the verified GitHub `.deb` through APT. The application still calls `check`, `update`, `startup` and `confirm` through its own `_cyinstall/` engine. The `.deb` needs administrator rights only for package changes; checks/downloads use the user's cache. No publisher APT repository is needed.
 
 For `.deb`, retain the application's normal per-user XDG storage. Its package-owned `app-install.json` identifies the machine installation and package; its `paths`/`options` objects do not supply per-user data directories. The native package contains all components and does not run the CyInstaller installation wizard's hooks, migration actions or option pages. Configure native dependencies and optional APT integration in [Linux publishing](../../Documentation.html#/en/publishing/linux-packages); keep the installed package format stable across updates.
 
@@ -200,11 +202,11 @@ Merge this fragment into the application manifest, enabling only its declared, s
 }
 ```
 
-Enable each portable target in Studio or the manifest, optionally provide a separate portable-ready build, then publish the full signed release set described in [portable publishing](../../Documentation.html#/en/publishing/portable). Test two extracted copies alongside an installed version, move a copy, update it from its own engine, verify user data, and exercise rollback after a second move. None of these operations should modify the installed version or the other portable copy.
+Enable each portable target in Studio or the manifest, optionally provide a separate portable-ready build, then publish the complete release set described in [portable publishing](../../Documentation.html#/en/publishing/portable). Test two extracted copies alongside an installed version, move a copy, update it from its own engine, verify user data, and exercise rollback after a second move. None of these operations should modify the installed version or the other portable copy.
 
-Use `release --portable-app-dir` when the portable-ready build differs from the installed build. Publish `*-portable.zip`, `*-portable-payload.zip`, the engine archive, application manifest, signed `update.json` and the other generated release assets together. Portable copies select `portable_payload`; normal installations keep selecting `payload`. Preserve the existing application ID and signing trust chain for both modes.
+Use `release --portable-app-dir` when the portable-ready build differs from the installed build. Publish `*-portable.zip`, `*-portable-payload.zip`, the engine archive, application manifest, `update.json`, its signature when required, and the other generated release assets together. Portable copies select `portable_payload`; normal installations keep selecting `payload`. Preserve the existing application ID and signing trust chain for both modes.
 
-For acceptance, invoke the application's actual update menu/button, choose **Later**, then reopen it and accept an update between two signed test versions. Verify normal closure, a new application process/version, `--cy-updated-from`, healthy-startup confirmation when enabled, and the same document and settings after relaunch. A standalone updater test alone does not establish that the application invokes it correctly. The optional Linux driver `tests/e2e_linux/cymd_portable.py` exercises this route with a real portable-ready CyMD build; its requirements are documented in `tests/e2e_linux/REAL_APP.md`.
+For acceptance, invoke the application's actual update menu/button, choose **Later**, then reopen it and accept an update between two test versions using the chosen verification policy. Verify normal closure, a new application process/version, `--cy-updated-from`, healthy-startup confirmation when enabled, and the same document and settings after relaunch. A standalone updater test alone does not establish that the application invokes it correctly. The optional Linux driver `tests/e2e_linux/cymd_portable.py` exercises this route with a real portable-ready CyMD build; its requirements are documented in `tests/e2e_linux/REAL_APP.md`.
 
 <a id="app-adoption--ci"></a>
 
@@ -262,7 +264,7 @@ Start with the real existing updater and installer. Find their startup hooks, ti
 
 Copying `cyinstall` into a folder does not create a managed installation. The installer establishes the receipt, trusted key, `_cyinstall/app-install.json` and system registrations. `repair --dir` can recover an already managed installation with missing receipt data; it is not an importer for arbitrary legacy installations. Let the engine manage its metadata.
 
-For portable distributions, `cyinstall release` creates the initial `*-portable.zip` with its engine, marker, trusted key and relative receipt already present, without system registration. Use that generated archive as the first handoff for an old portable application. Preserve the existing application ID/signing trust where applicable, map its old data directories explicitly, then connect the application to the local engine as described in [portable integration](#app-adoption--portable). Subsequent updates use the signed portable payload. The setup/destination/legacy-cleanup procedures below concern installed applications; portable updates do not run those system-integration actions.
+For portable distributions, `cyinstall release` creates the initial `*-portable.zip` with its engine, marker, verification policy and relative receipt already present, without system registration. Use that generated archive as the first handoff for an old portable application. Preserve the existing application ID/signing trust where applicable, map its old data directories explicitly, then connect the application to the local engine as described in [portable integration](#app-adoption--portable). Subsequent updates use the verified portable payload. The setup/destination/legacy-cleanup procedures below concern installed applications; portable updates do not run those system-integration actions.
 
 The old installed application cannot read the new update protocol before it has been upgraded. There are two practical handoffs:
 
@@ -359,7 +361,7 @@ Introduce the CyInstaller adapter, then connect the existing update controls to 
 
 Keep unrelated networking, download tools, application health checks and document-recovery features. Translate old user preferences only where their meaning matches the new settings. A failed CyInstaller check should produce a recoverable error, with retry/manual setup options; it must not trigger the former updater.
 
-Update the release pipeline so **every** future application release contains the signed CyInstaller asset set. Remove the old updater's packaging step when it is no longer needed for remaining transition clients. Align the program's displayed version, changelog, tag and `update.json` application version.
+Update the release pipeline so **every** future application release contains the complete CyInstaller asset set, signed when required by its policy. Remove the old updater's packaging step when it is no longer needed for remaining transition clients. Align the program's displayed version, changelog, tag and `update.json` application version.
 
 Publish a first managed application release and a second higher version to prove the complete path. Do not set an old, pre-CyInstaller update document as `--previous` unless it is a valid compatible CyInstaller update manifest for the same ID/trust chain. Read [release production](#app-adoption--release) and [distribution prerequisites](#app-adoption--ci).
 

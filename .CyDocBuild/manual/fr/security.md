@@ -5,14 +5,14 @@ description: Gérer les clés de l’éditeur, vérifier les mises à jour et co
 section: Développeurs
 parent: quickstart
 order: 150
-sourceRevision: 6
+sourceRevision: 7
 previous: publishing
 next:
 ---
 
 ## Clés de l’éditeur {#keys}
 
-Cette section décrit le mode Ed25519 d’origine. Commencez par [choisir le mode de vérification](#trust-modes) pour une autorité racine séparée ou les mises à jour GitHub sans clé. La politique choisie s’applique aux installations, aux copies portables autonomes et aux mises à jour `.deb` par CyInstaller.
+Cette section décrit le mode Ed25519 facultatif. Les nouveaux projets Studio utilisent le mode GitHub et n’exigent aucune clé ; commencez par [choisir le mode de vérification](#trust-modes) pour comparer les trois choix. La politique choisie s’applique aux installations, aux copies portables autonomes et aux mises à jour `.deb` par CyInstaller.
 
 `cyinstall keygen` crée une clé publique Ed25519 et une graine privée de 32 octets. Le format public est `ed25519:` suivi de base64 ; le fichier privé utilise le préfixe `ed25519-secret:`. Distribuez uniquement la clé publique dans `signing.publisher_key`. Gardez la clé privée dans un emplacement externe protégé et dans le secret de signature du workflow.
 
@@ -93,3 +93,5 @@ Utilisez `"signing": {"mode": "github"}`. Aucune clé privée ni aucun `.sig` ne
 Une application en mode GitHub peut passer à `ed25519` ou `root` sans réinstallation. Créez la paire de clés, gardez la clé privée hors du dépôt, placez la politique publique dans le manifeste et publiez une release signée comme d’habitude. Une copie installée en mode GitHub qui rencontre une release annonçant une politique signée vérifie cette release avec la clé annoncée (et, en mode racine, avec l’autorisation publiée), adopte la politique lorsque la mise à jour est appliquée, puis exige la signature pour toutes les mises à jour suivantes. Les copies qui sautent des versions l’adoptent à la première release signée qu’elles installent.
 
 Le passage se fait dans un seul sens : une mise à jour ne peut jamais ramener une installation signée au mode GitHub, et les releases non signées sont refusées à partir de là. Tant qu’une copie ne s’est pas mise à jour, elle ne fait confiance qu’au dépôt : ce changement ne protège donc pas contre quelqu’un qui contrôle déjà le dépôt. Sauvegardez la clé privée avant de publier la première release signée : avec `ed25519`, la perdre empêche de mettre à jour les copies installées ; le mode `root` permet à une clé racine conservée séparément d’autoriser une clé de release de remplacement. Un retour arrière local vers une version antérieure au changement rétablit la politique GitHub de cette version jusqu’à la mise à jour suivante.
+
+La recherche ou le téléchargement seuls n’adoptent pas la nouvelle politique : l’adoption intervient lorsque l’application de la mise à jour réussit. Joignez les métadonnées signées et leur preuve dans la même release complète ; gardez-les intactes après préparation d’une mise à jour hors ligne. En mode racine, fournissez une autorisation valide lors de la génération de la release ou du setup et maintenez le document de contrôle publié à jour pour les clients.

@@ -10,12 +10,12 @@
 
 - Installation par manifeste, désinstallation standard/complète, vérification, réparation et modification.
 - Composants, options typées, libellés localisés, réponses JSON, hooks, nettoyage des anciennes versions et intégrations natives.
-- Manifestes de mise à jour signés, fichiers vérifiés, canaux, cache, retour arrière et confirmation du démarrage.
+- Manifestes de mise à jour avec signature facultative, fichiers vérifiés, canaux, cache, retour arrière et confirmation du démarrage.
 - Rotation de clé d’éditeur et élévation à la demande pour modifier une installation partagée.
 - CLI et assistant CyUI Windows x64 ; moteur Linux x64/arm64, interface SDL3, setups `.run` et prérequis par gestionnaire de paquets.
 - Génération de releases, workflows GitHub réutilisables, modèles applicatifs et client C++17 Windows.
 - CyInstallerStudio natif français/anglais : édition de projet, validation, choix d’une clé de signature et génération locale des setups/releases.
-- Format portable Windows/Linux avec updater autonome, état local isolé, payloads portables signés, données préservées et retour arrière après déplacement du dossier.
+- Format portable Windows/Linux avec updater autonome, état local isolé, payloads portables vérifiés, données préservées et retour arrière après déplacement du dossier.
 - Manuel local anglais/français et licence applicative MIT.
 - Guide complet d’implémentation applicative et de remplacement d’un updater existant, dans le manuel et en Markdown autonome anglais/français.
 - Lecteur documentaire CyDoc 0.2.0, parcours utilisateur/développeur distincts, tutoriels guidés d’installation/mise à jour et dépannage par symptôme.
@@ -33,7 +33,7 @@ Consultez les [mises à jour](Documentation/Documentation.html#/fr/updates), la 
 ## Formats d’installateurs Linux
 
 - Sélection des `.run`, `.deb` ou des deux dans une même release Linux par le manifeste du moteur et le Studio ; la sortie portable reste indépendante.
-- Mise à jour des paquets Debian natifs depuis les assets GitHub signés par installation du fichier local avec APT, avec réparation, suppression et retour arrière adaptés au paquet. Aucun dépôt APT éditeur n’est nécessaire.
+- Mise à jour des paquets Debian natifs depuis les assets GitHub vérifiés par installation du fichier local avec APT, avec réparation, suppression et retour arrière adaptés au paquet. Les trois modes de vérification s’appliquent. Aucun dépôt APT éditeur n’est nécessaire.
 - Configuration APT éditeur facultative par HTTPS et clé publique OpenPGP dédiée. La publication du dépôt APT signé reste une opération distincte de l’éditeur.
 - Les paquets Debian ont des composants fixes et un dossier d’installation machine ; les données personnelles utilisent le stockage XDG normal de l’application. Leur cycle de vie nécessite APT/dpkg et la génération nécessite `dpkg-deb` (`gpg` si la source APT facultative est activée).
 
@@ -51,3 +51,5 @@ Les limites ci-dessus ne constituent pas une liste exhaustive des bugs. Consulte
 ## Modes de signature et de confiance
 
 Le moteur et le Studio proposent trois modes de vérification des mises à jour : GitHub sans clé, Ed25519 et autorité racine séparée. Une signature locale ou un workflow Actions explicitement demandé peut être choisi ; la génération locale ne lance aucun workflow. La racine autorise/révoque les clés Ed25519 par un document public versionné et expirant. Les clients refusent les changements implicites de politique et conservent les révocations observées ; une installation en mode GitHub adopte une politique signée par une mise à jour, dans ce sens uniquement. Un setup en ligne vérifie la release avec la politique avec laquelle il a été construit. Voir le [guide de sécurité](Documentation/Documentation.html#/fr/security/trust-modes) et les [prérequis Actions](Documentation/Documentation.html#/fr/publishing/signing-actions).
+
+Les nouveaux projets Studio démarrent en mode GitHub et ne nécessitent aucune clé pour valider ou générer. Créer une clé de release sélectionne Ed25519 ; les manifestes importés sans mode explicite conservent Ed25519. La vérification est native dans le moteur. En mode racine, l’autorisation publiée doit être à jour ; une copie authentique embarquée dans un ancien setup ou une ancienne release peut avoir expiré, tandis que la génération exige toujours une autorisation valide.

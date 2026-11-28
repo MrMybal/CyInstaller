@@ -10,12 +10,12 @@
 
 - Manifest-driven installation, standard/clean uninstall, verification, repair and modification.
 - Components, typed options, localized labels, answer files, hooks, legacy cleanup and native integrations.
-- Signed update manifests, verified assets, channels, cached downloads, rollback and startup confirmation.
+- Update manifests with optional signing, verified assets, channels, cached downloads, rollback and startup confirmation.
 - Publisher-key rotation and on-demand elevation for shared installation changes.
 - Windows x64 CLI and CyUI wizard; Linux x64/arm64 engine, SDL3 UI, `.run` setups and package-manager prerequisites.
 - Release generation, reusable GitHub workflows, application templates and Windows C++17 client.
 - Native English/French CyInstallerStudio for project editing, validation, signing-key selection and local setup/release generation.
-- Windows/Linux portable release format with a standalone updater, isolated local state, signed portable payloads, preserved user data and rollback after moving the folder.
+- Windows/Linux portable release format with a standalone updater, isolated local state, verified portable payloads, preserved user data and rollback after moving the folder.
 - English/French local manual and MIT application licensing.
 - Complete application implementation and existing-updater migration guide, available in the manual and as standalone English/French Markdown.
 - CyDoc 0.2.0 manual reader, separate user/developer reading paths, guided installation/update tutorials and symptom-based recovery instructions.
@@ -33,7 +33,7 @@ See [updates](Documentation/Documentation.html#/en/updates), [recovery](Document
 ## Linux installer formats
 
 - Select `.run`, `.deb` or both for the same Linux release in the engine manifest and Studio; portable output remains independent.
-- Native Debian packages update from signed GitHub assets through APT's local-file installation, with package-specific repair, removal and rollback. No publisher APT repository is required.
+- Native Debian packages update from verified GitHub assets through APT's local-file installation, with package-specific repair, removal and rollback. All three verification modes apply. No publisher APT repository is required.
 - Optional publisher APT configuration uses HTTPS and a scoped OpenPGP public key. Publishing the signed APT repository remains a separate publisher operation.
 - Debian packages have a fixed component set and machine installation path; personal data uses the application's normal XDG storage. Their lifecycle requires APT/dpkg, and generation requires `dpkg-deb` (`gpg` when the optional APT source is enabled).
 
@@ -51,3 +51,5 @@ The limits above are not an exhaustive list of bugs. Read [platform limits](Docu
 ## Signing and trust modes
 
 The engine and Studio offer three update verification modes: GitHub-only, Ed25519 and a separate root authority. Signing can run locally or through an explicitly requested Actions workflow; local generation starts no workflow. Root mode authorizes/revokes Ed25519 release keys with a versioned, expiring public document. Clients refuse implicit policy changes and retain observed revocations; a GitHub-only installation adopts a signed policy through an update, one way only. An online setup verifies the release with the policy it was built with. See [security](Documentation/Documentation.html#/en/security/trust-modes) and [Actions prerequisites](Documentation/Documentation.html#/en/publishing/signing-actions).
+
+New Studio projects default to GitHub-only mode and need no key to validate or generate. Creating a release key selects Ed25519; imported manifests without an explicit mode retain Ed25519. Verification runs natively in the engine. In root mode, the published authorization must be current; an authentic copy bundled with an older setup or release may have expired, while generation still requires a current authorization.

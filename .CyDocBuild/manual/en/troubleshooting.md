@@ -5,7 +5,7 @@ description: Resolve common installation, update, signature and prerequisite err
 section: Manual
 parent: overview
 order: 50
-revision: 6
+revision: 7
 previous: updates
 next:
 ---
@@ -40,15 +40,15 @@ On Windows, a corporate proxy may authenticate using the current Windows session
 
 **Check:** confirm connectivity, system TLS trust, available space and access to the configured release assets **without GitHub authentication**. The runtime does not consume the publisher’s GitHub token. Check the selected channel and compare SemVer values when no update is offered.
 
-**Remedy:** restore access to the original signed release and payload. If a signature or digest fails, the publisher must provide a coherent signed set of assets. Do not turn off verification, switch to HTTP or put a publisher credential in the application.
+**Remedy:** restore access to the original release and payload. If a required signature or digest fails, the publisher must provide a coherent set of assets matching the installed verification policy. Do not turn off verification, switch to HTTP or put a publisher credential in the application.
 
 **Success:** `check` selects the expected release (`100`) and `update --download-only` returns `102` for verified assets. Run a manual check without `--auto` when testing an explicit request.
 
 ## A prepared update must apply without the network {#offline}
 
-**Check:** preparation must have completed with `102` for the intended version in the same application copy and scope. Its local cache must still contain the signed update metadata, application manifest, payload and engine files required by that release. Check whether an external prerequisite or hook still needs the network.
+**Check:** preparation must have completed with `102` for the intended version in the same application copy and scope. Its local cache must still contain the verified update metadata and any required signature, application manifest, payload and engine files required by that release. Check whether an external prerequisite or hook still needs the network.
 
-**Remedy:** if preparation was incomplete or the cache was removed/damaged, restore connectivity and prepare again. Do not substitute unsigned files or disable digest checks. If the complete prepared set remains valid, use `update --apply` on the same copy.
+**Remedy:** if preparation was incomplete or the cache was removed/damaged, restore connectivity and prepare again. Do not substitute unverified files or disable digest checks. If the complete prepared set remains valid, use `update --apply` on the same copy.
 
 **Success:** replacement completes from the prepared files, then the application starts with the expected version and data.
 
@@ -70,4 +70,4 @@ Share only the relevant diagnostic excerpt with the maintainer. Remove private p
 
 ## Trust or signing refusal {#trust-modes}
 
-Check the mode recorded in the receipt first. For root mode check the retained version, the expiry of the published authorization and its authorized keys: an old policy cannot undo a revocation. An expired copy inside an older setup or release does not block installation or update; the published authorization must be current. A `CYINSTALLER-SIGNING-PENDING.json` draft must be finalized before publication. GitHub-only mode is an explicit initial choice, never a fix for an invalid signature. See [security](doc:security#trust-modes) and [remote signing](doc:publishing#signing-actions).
+Check the mode recorded in the receipt first. New Studio projects need no key in GitHub-only mode; imported manifests without `signing.mode` still require Ed25519. If a GitHub-only copy has applied a signed release, it now requires that signed policy: later unsigned releases or unrelated keys are refused. For root mode check the retained version, the expiry of the published authorization and its authorized keys: an old policy cannot undo a revocation. An expired copy inside an older setup or release does not block installation or update; the published authorization must be current. A `CYINSTALLER-SIGNING-PENDING.json` draft must be finalized before publication. GitHub-only mode is an explicit initial choice, never a fix for an invalid signature. See [security](doc:security#trust-modes) and [remote signing](doc:publishing#signing-actions).

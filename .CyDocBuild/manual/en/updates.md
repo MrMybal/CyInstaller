@@ -1,11 +1,11 @@
 ---
 id: updates
 title: Update and restore an application
-description: Check for signed updates, choose when to apply them and recover the previous version.
+description: Check for updates, choose when to apply them and recover the previous version.
 section: Manual
 parent: overview
 order: 30
-revision: 5
+revision: 6
 previous: maintenance
 next: troubleshooting
 ---
@@ -23,7 +23,7 @@ cyinstall config --app example.demo set channel beta
 
 ## Update a portable copy directly {#portable}
 
-Open `CyInstallerUpdate.exe` beside the portable application on Windows, or `CyInstallerUpdate` on Linux. The window checks for releases, displays the portable folder being updated and handles the signed download/replacement. Accept the update and let the application close when requested. Studio and an installer are not required.
+Open `CyInstallerUpdate.exe` beside the portable application on Windows, or `CyInstallerUpdate` on Linux. The window checks for releases, displays the portable folder being updated and verifies the download and replaces the files. Accept the update and let the application close when requested. Studio and an installer are not required.
 
 The publisher must provide portable update assets for your platform. The updater keeps your declared local data folders and stores its settings, receipt, cache and previous version in `_cyinstall/`. Keep this folder with the application when moving or copying it. Each copy has independent state, including when a normally installed version of the same application also exists. The portable folder must be writable; the updater does not request administrator rights.
 
@@ -46,11 +46,11 @@ The graphical update window prepares these files while the application remains o
 
 ## Update a Linux .deb installation from GitHub {#linux-packages}
 
-A generated Debian/Ubuntu package includes its local CyInstaller updater. Use the application's normal update command or call the `_cyinstall/cyinstall` inside that installation. Checks and downloads read the signed GitHub release; no publisher APT repository is required. The native package selects `deb`, while `.run` installations select `payload` and portable copies select `portable_payload`.
+A generated Debian/Ubuntu package includes its local CyInstaller updater. Use the application's normal update command or call the `_cyinstall/cyinstall` inside that installation. Checks and downloads read the GitHub release under the application’s verification policy; no publisher APT repository is required. The native package selects `deb`, while `.run` installations select `payload` and portable copies select `portable_payload`.
 
 Preparing downloads/verifies the `.deb` and manifest without changing installed files. Applying requests administrator rights, verifies package name/version/architecture and invokes APT on the verified local file. APT updates its own database and keeps ownership of the installed files; CyInstaller never unpacks a ZIP over them. An already prepared application update can apply without GitHub access, but any missing system dependency may still require the distribution's repositories. Do not interrupt dpkg while it is committing a package operation.
 
-CyInstaller also attempts to cache the previous signed Debian package for rollback. A retained complete set supports native rollback offline; otherwise the original signed GitHub release must remain accessible. Repair reinstalls the signed current `.deb`. If a package operation fails, retain APT/dpkg's error and restore a consistent package state before retrying. The optional publisher APT source is an additional system integration; it does not change the source used by CyInstaller's update menu.
+CyInstaller also attempts to cache the previous verified Debian package for rollback. A retained complete set supports native rollback offline; otherwise the original GitHub release must remain accessible. Repair reinstalls the verified current `.deb`. If a package operation fails, retain APT/dpkg's error and restore a consistent package state before retrying. The optional publisher APT source is an additional system integration; it does not change the source used by CyInstaller's update menu.
 
 ## Cancel an operation {#cancel}
 
@@ -74,10 +74,10 @@ See [application integration](doc:integration#startup) for the host-side calls a
 
 ## Walk through one complete update {#walkthrough}
 
-Use an isolated managed installation such as `1.0.0` and a higher signed release such as `1.1.0` available from its configured distribution repository. Local release generation alone does not publish it. Application users normally use their application’s update command; these engine calls are also useful to developers validating the integration. Replace `example.demo` with the actual ID and use the installed engine.
+Use an isolated managed installation such as `1.0.0` and a higher release matching its verification policy such as `1.1.0` available from its configured distribution repository. Local release generation alone does not publish it. Application users normally use their application’s update command; these engine calls are also useful to developers validating the integration. Replace `example.demo` with the actual ID and use the installed engine.
 
 ```steps
-{"items": [{"title": "Check manually", "body": "Run `cyinstall check --app example.demo` without `--auto` for an explicit user request.", "result": "Code `100` identifies an available update, and `102` means it is already downloaded and ready; `0` means no update is selected. Other results need diagnosis, not an “up to date” message.", "troubleshooting": "Check the configured channel, release version, anonymous asset access and [network/signature symptoms](doc:troubleshooting#downloads)."}, {"title": "Download without changing the application", "body": "Run `cyinstall update --app example.demo --download-only`.", "result": "Code `102` indicates that the verified update is ready. The installed application has not yet been replaced.", "troubleshooting": "Keep the error and check connectivity, available space and original signed assets. Never bypass signature verification."}, {"title": "Save work and apply", "body": "Save documents and close the application, then run `cyinstall update --app example.demo --apply`. An application integration instead hands off with its real `--wait-pid` and handles normal close requests.", "result": "The engine applies the update, requesting elevation if protected changes require it. Starting the application shows the new version.", "troubleshooting": "If the application is still open or elevation is cancelled, resolve that condition and retry; do not start a second updater."}, {"title": "Confirm a healthy start", "body": "Exercise the application’s normal startup. When confirmation is enabled, its integration calls `confirm` only after initialization succeeds.", "result": "The new version runs with the intended settings and data. A previous version is available for [rollback](doc:updates#rollback) when retained.", "troubleshooting": "If startup is unhealthy, preserve user data and follow the startup/rollback guidance above."}]}
+{"items": [{"title": "Check manually", "body": "Run `cyinstall check --app example.demo` without `--auto` for an explicit user request.", "result": "Code `100` identifies an available update, and `102` means it is already downloaded and ready; `0` means no update is selected. Other results need diagnosis, not an “up to date” message.", "troubleshooting": "Check the configured channel, release version, anonymous asset access and [network/signature symptoms](doc:troubleshooting#downloads)."}, {"title": "Download without changing the application", "body": "Run `cyinstall update --app example.demo --download-only`.", "result": "Code `102` indicates that the verified update is ready. The installed application has not yet been replaced.", "troubleshooting": "Keep the error and check connectivity, available space and original release assets. Never bypass hash checks or required signature verification."}, {"title": "Save work and apply", "body": "Save documents and close the application, then run `cyinstall update --app example.demo --apply`. An application integration instead hands off with its real `--wait-pid` and handles normal close requests.", "result": "The engine applies the update, requesting elevation if protected changes require it. Starting the application shows the new version.", "troubleshooting": "If the application is still open or elevation is cancelled, resolve that condition and retry; do not start a second updater."}, {"title": "Confirm a healthy start", "body": "Exercise the application’s normal startup. When confirmation is enabled, its integration calls `confirm` only after initialization succeeds.", "result": "The new version runs with the intended settings and data. A previous version is available for [rollback](doc:updates#rollback) when retained.", "troubleshooting": "If startup is unhealthy, preserve user data and follow the startup/rollback guidance above."}]}
 ```
 
 ```diagram

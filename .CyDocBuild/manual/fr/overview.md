@@ -4,7 +4,7 @@ title: CyInstaller
 description: Installer, maintenir et mettre à jour les applications avec un moteur commun.
 section: Manuel
 order: 0
-sourceRevision: 5
+sourceRevision: 6
 previous:
 next: install
 ---
@@ -25,7 +25,7 @@ L’implémentation cible Windows x64 et Linux x64/arm64. Windows utilise CyUI a
 | Préparer la distribution de votre première application | [Démarrage développeur](doc:quickstart) |
 | Implémenter CyInstaller dans une application | [Guide d’implémentation complet](doc:app-adoption) |
 | Remplacer l’updater actuel d’une application | [Migration et premier relais par setup](doc:updater-migration) |
-| Générer une release signée et automatiser sa publication | [Publication des releases](doc:publishing) |
+| Générer une release avec signature facultative et automatiser sa publication | [Publication des releases](doc:publishing) |
 | Rechercher des mises à jour depuis votre application | [Intégration dans une application](doc:integration) |
 | Retrouver une commande ou un champ du manifeste | [CLI](doc:cli), [manifeste](doc:manifest), [protocole JSON](doc:protocol) |
 
@@ -37,7 +37,7 @@ L’implémentation cible Windows x64 et Linux x64/arm64. Windows utilise CyUI a
 ## Fonctionnement général {#flow}
 
 ```diagram
-{"type": "flow", "title": "De l’application compilée à l’application installée", "nodes": [{"id": "build", "label": "Application compilée + manifeste", "x": 0, "y": 0}, {"id": "release", "label": "Release signée + setup", "x": 360, "y": 0}, {"id": "install", "label": "Application installée", "x": 720, "y": 0}], "edges": [{"from": "build", "to": "release", "label": "Générer"}, {"from": "release", "to": "install", "label": "Installer"}], "description": "L’éditeur prépare une release signée ; le setup installe l’application et son propre moteur de maintenance."}
+{"type": "flow", "title": "De l’application compilée à l’application installée", "nodes": [{"id": "build", "label": "Application compilée + manifeste", "x": 0, "y": 0}, {"id": "release", "label": "Release + setup", "x": 360, "y": 0}, {"id": "install", "label": "Application installée", "x": 720, "y": 0}], "edges": [{"from": "build", "to": "release", "label": "Générer"}, {"from": "release", "to": "install", "label": "Installer"}], "description": "L’éditeur prépare une release avec la politique de vérification choisie ; le setup installe l’application et son propre moteur de maintenance."}
 ```
 
 Chaque application installée possède sa propre copie du moteur dans `_cyinstall/`. Elle peut l’appeler depuis n’importe quel langage, sans lier le moteur d’installation. La [politique de confiance](doc:security#trust-modes) choisit le mode GitHub sans clé, Ed25519 ou une autorité racine ; la vérification est intégrée au moteur. Les fichiers téléchargés restent vérifiés par SHA-256.

@@ -11,7 +11,7 @@ Guide développeur pour CyInstaller 0.1.0. Appliquer à une application à la fo
 
 ## Implémenter CyInstaller dans une application
 
-Le parcours ci-dessous utilise Ed25519. Vous pouvez choisir à la place [une autorité racine ou le mode GitHub sans clé](../../Documentation.html#/fr/security/trust-modes) avant la première distribution ; les appels d’update installés et portables restent les mêmes. Une application en mode GitHub peut [commencer à signer plus tard](../../Documentation.html#/fr/security/start-signing). La [signature via Actions](../../Documentation.html#/fr/publishing/signing-actions) est facultative et explicitement déclenchée.
+Commencez en mode GitHub sans clé, comme les nouveaux projets Studio, ou choisissez [Ed25519 ou une autorité racine](../../Documentation.html#/fr/security/trust-modes). Les exemples de release ci-dessous ne nécessitent aucune clé sauf si vous choisissez la signature. Installations, `.deb` et copies portables utilisent les mêmes appels de mise à jour dans les trois modes. Une application en mode GitHub peut [commencer à signer plus tard](../../Documentation.html#/fr/security/start-signing) ; la [signature via Actions](../../Documentation.html#/fr/publishing/signing-actions) reste facultative.
 
 <a id="app-adoption--architecture"></a>
 
@@ -23,7 +23,7 @@ Appliquez ce guide à un dépôt d’application à la fois. L’application obt
 flowchart LR
   app["Application"]
   engine["Moteur CyInstaller"]
-  release["Releases signées"]
+  release["GitHub Releases"]
   app -->|"Appels"| engine
   engine -->|"HTTPS"| release
 ```
@@ -31,7 +31,7 @@ flowchart LR
 | Responsabilité | Responsable après intégration |
 | --- | --- |
 | Comparer les versions, choisir stable/beta et interpréter l’importance | `check` de CyInstaller. |
-| Télécharger/mettre en cache les payloads et vérifier signatures et empreintes | `update --download-only` de CyInstaller ou sa fenêtre de mise à jour. |
+| Télécharger/mettre en cache les payloads et vérifier les empreintes et les signatures exigées | `update --download-only` de CyInstaller ou sa fenêtre de mise à jour. |
 | Attendre la fermeture, remplacer les fichiers, élever les droits et relancer | `update --apply` de CyInstaller ou sa fenêtre. |
 | Restaurer la version précédente et suivre le bon démarrage | `rollback`, `startup` et `confirm` de CyInstaller. |
 | Enregistrer les documents ouverts, fermer normalement et afficher les notifications propres au produit | L’application. |
@@ -44,7 +44,7 @@ Gardez un seul adaptateur/service dans l’application et faites-y passer toutes
 
 Relevez l’identifiant permanent, l’éditeur, la SemVer actuelle, les plateformes, le chemin de l’exécutable, la disposition installée, les dossiers de configuration/données, les prérequis et l’installeur existant. Conservez un `app.id` CyInstaller déjà établi et sa clé de confiance. Une nouvelle application reçoit son propre identifiant permanent ; la version du moteur reste indépendante de celle de l’application.
 
-Choisissez le dépôt désigné par `source.github` comme **dépôt de distribution de l’application**. Il contient `update.json`, sa signature, les payloads et les moteurs par plateforme. Il peut différer du dépôt des sources si la publication des fichiers est organisée séparément.
+Choisissez le dépôt désigné par `source.github` comme **dépôt de distribution de l’application**. Il contient `update.json`, sa signature lorsqu’elle est activée, les payloads et les moteurs par plateforme. Il peut différer du dépôt des sources si la publication des fichiers est organisée séparément.
 
 Le moteur actuel effectue ses requêtes de releases GitHub sans authentification. Les mises à jour applicatives en ligne nécessitent donc des fichiers lisibles sans connexion GitHub. Aucun champ de manifeste ne permet de fournir un jeton GitHub utilisateur. Gardez les identifiants privés hors de l’application et du payload. Un dépôt de sources privé peut produire un setup hors ligne ou publier dans un dépôt de distribution accessible par un processus maîtrisé par l’éditeur. Le workflow réutilisable fourni publie dans le dépôt appelant ; il ne redirige pas automatiquement la publication vers `source.github`.
 
@@ -73,15 +73,17 @@ Il s’agit d’un exemple Windows. Linux utilise des noms sans `.exe`. Le dossi
 
 <a id="app-adoption--release"></a>
 
-### Créer les clés et les paquets
+### Créer les paquets et signer si souhaité
 
-Utilisez une CLI CyInstaller compilée de confiance, avec son interface correspondante à côté. Générez la clé privée hors du dépôt :
+Utilisez une CLI CyInstaller compilée de confiance, avec son interface correspondante à côté. Pour le mode GitHub sans clé, remplacez tout l’objet `signing` du modèle par `{"mode":"github"}` et passez la création des clés. Les nouveaux projets Studio utilisent déjà ce mode ; importer un manifeste existant préserve sa politique.
+
+**Alternative Ed25519 facultative :** générez la clé privée hors du dépôt :
 
 ```sh
 cyinstall keygen --out ../monapp-signing-keys
 ```
 
-Recopiez la valeur publique de `publisher.pub` dans `signing.publisher_key` et gardez `publisher.key` privé. Validez ensuite le manifeste :
+Pour Ed25519, réglez `signing.mode` sur `ed25519`, recopiez la valeur publique de `publisher.pub` dans `signing.publisher_key` et gardez `publisher.key` privé. Ajoutez `--key ../monapp-signing-keys/publisher.key` aux deux commandes de release ci-dessous. Dans les deux modes, validez le manifeste :
 
 ```sh
 cyinstall manifest validate .cyinstaller/cyinstaller.json
@@ -90,16 +92,16 @@ cyinstall manifest validate .cyinstaller/cyinstaller.json
 Créez la section du changelog pour la version de l’application, puis générez une première release :
 
 ```sh
-cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0 --key ../monapp-signing-keys/publisher.key
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0
 ```
 
 Pour la release suivante, gardez l’identifiant et la confiance de signature et fournissez le manifeste de mise à jour précédent :
 
 ```sh
-cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.1.0 --out out/v1.1.0 --key ../monapp-signing-keys/publisher.key --previous out/v1.0.0/update.json
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.1.0 --out out/v1.1.0 --previous out/v1.0.0/update.json
 ```
 
-Ces numéros sont ceux de l’application. Utilisez le moteur et le dossier applicatif Linux correspondants pour produire les releases Linux. Publiez l’ensemble complet des fichiers générés dans le dépôt déclaré par le manifeste. Essayez d’abord le setup hors ligne ; le setup en ligne exige aussi la release signée publiée et accessible.
+Ces numéros sont ceux de l’application. Utilisez le moteur et le dossier applicatif Linux correspondants pour produire les releases Linux. Publiez l’ensemble complet des fichiers générés, dont `.sig` lorsqu’il est activé, dans le dépôt déclaré par le manifeste. Essayez d’abord le setup hors ligne ; le setup en ligne exige une release accessible compatible avec sa politique de vérification embarquée.
 
 <a id="app-adoption--lifecycle"></a>
 
@@ -168,7 +170,7 @@ Pour annuler depuis l’application, utilisez le [contrat d’annulation par pro
 
 ### Intégrer les installations Linux .run et .deb
 
-Utilisez le même adaptateur de processus vers le moteur local pour les deux formats installés. Une installation `.run` met à jour son payload CyInstaller ; un `.deb` généré enregistre son identité de paquet et se met à jour en faisant installer le `.deb` GitHub signé par APT. L’application appelle toujours `check`, `update`, `startup` et `confirm` par son propre moteur `_cyinstall/`. Le `.deb` nécessite les droits administrateur seulement pour modifier le paquet ; recherches et téléchargements utilisent le cache utilisateur. Aucun dépôt APT éditeur n’est nécessaire.
+Utilisez le même adaptateur de processus vers le moteur local pour les deux formats installés. Une installation `.run` met à jour son payload CyInstaller ; un `.deb` généré enregistre son identité de paquet et se met à jour en faisant installer le `.deb` GitHub vérifié par APT. L’application appelle toujours `check`, `update`, `startup` et `confirm` par son propre moteur `_cyinstall/`. Le `.deb` nécessite les droits administrateur seulement pour modifier le paquet ; recherches et téléchargements utilisent le cache utilisateur. Aucun dépôt APT éditeur n’est nécessaire.
 
 Pour le `.deb`, conservez le stockage XDG normal par utilisateur de l’application. Son `app-install.json`, qui appartient au paquet, identifie l’installation machine et le paquet ; ses objets `paths`/`options` ne fournissent pas de dossiers de données par utilisateur. Le paquet natif contient tous les composants et n’exécute pas les hooks, actions de migration ou pages d’options de l’assistant d’installation CyInstaller. Configurez les dépendances natives et l’intégration APT facultative dans la [publication Linux](../../Documentation.html#/fr/publishing/linux-packages) ; conservez le format installé entre les mises à jour.
 
@@ -200,11 +202,11 @@ Fusionnez ce fragment dans le manifeste de l’application, en activant seulemen
 }
 ```
 
-Activez chaque cible portable dans le Studio ou le manifeste, fournissez éventuellement une compilation portable distincte, puis publiez tous les fichiers signés décrits dans la [publication portable](../../Documentation.html#/fr/publishing/portable). Testez deux copies extraites à côté d’une version installée, déplacez une copie, mettez-la à jour avec son propre moteur, vérifiez ses données puis exercez le retour arrière après un second déplacement. Aucune de ces opérations ne doit modifier la version installée ni l’autre copie portable.
+Activez chaque cible portable dans le Studio ou le manifeste, fournissez éventuellement une compilation portable distincte, puis publiez tous les fichiers de release décrits dans la [publication portable](../../Documentation.html#/fr/publishing/portable). Testez deux copies extraites à côté d’une version installée, déplacez une copie, mettez-la à jour avec son propre moteur, vérifiez ses données puis exercez le retour arrière après un second déplacement. Aucune de ces opérations ne doit modifier la version installée ni l’autre copie portable.
 
-Utilisez `release --portable-app-dir` si la compilation portable diffère de la compilation installée. Publiez ensemble `*-portable.zip`, `*-portable-payload.zip`, l’archive du moteur, le manifeste applicatif, `update.json` signé et les autres fichiers générés. Les copies portables sélectionnent `portable_payload` ; les installations classiques continuent de sélectionner `payload`. Conservez l’identifiant applicatif et la chaîne de confiance de signature existants dans les deux modes.
+Utilisez `release --portable-app-dir` si la compilation portable diffère de la compilation installée. Publiez ensemble `*-portable.zip`, `*-portable-payload.zip`, l’archive du moteur, le manifeste applicatif, `update.json` et sa signature lorsqu’elle est requise et les autres fichiers générés. Les copies portables sélectionnent `portable_payload` ; les installations classiques continuent de sélectionner `payload`. Conservez l’identifiant applicatif et la chaîne de confiance de signature existants dans les deux modes.
 
-Pour la validation, appelez le véritable menu/bouton de mise à jour de l’application, choisissez **Plus tard**, puis rouvrez-le et acceptez une mise à jour entre deux versions de test signées. Vérifiez la fermeture normale, un nouveau processus/version de l’application, `--cy-updated-from`, la confirmation du bon démarrage si elle est activée, puis le même document et les mêmes réglages après relance. Un test de l’updater autonome seul ne démontre pas que l’application l’appelle correctement. Le pilote Linux facultatif `tests/e2e_linux/cymd_portable.py` exerce ce parcours avec une vraie compilation CyMD compatible portable ; ses prérequis figurent dans `tests/e2e_linux/REAL_APP.md`.
+Pour la validation, appelez le véritable menu/bouton de mise à jour de l’application, choisissez **Plus tard**, puis rouvrez-le et acceptez une mise à jour entre deux versions de test utilisant la politique de vérification choisie. Vérifiez la fermeture normale, un nouveau processus/version de l’application, `--cy-updated-from`, la confirmation du bon démarrage si elle est activée, puis le même document et les mêmes réglages après relance. Un test de l’updater autonome seul ne démontre pas que l’application l’appelle correctement. Le pilote Linux facultatif `tests/e2e_linux/cymd_portable.py` exerce ce parcours avec une vraie compilation CyMD compatible portable ; ses prérequis figurent dans `tests/e2e_linux/REAL_APP.md`.
 
 <a id="app-adoption--ci"></a>
 
@@ -262,7 +264,7 @@ Partez de l’updater et de l’installeur réellement présents. Retrouvez leur
 
 Copier `cyinstall` dans un dossier ne crée pas une installation gérée. L’installeur établit le reçu, la clé de confiance, `_cyinstall/app-install.json` et les enregistrements système. `repair --dir` peut récupérer une installation déjà gérée dont le reçu manque ; il n’importe pas une installation ancienne quelconque. Laissez le moteur gérer ses métadonnées.
 
-Pour les distributions portables, `cyinstall release` crée le premier `*-portable.zip` avec moteur, marqueur, clé de confiance et reçu relatif déjà présents, sans enregistrement système. Utilisez cette archive générée pour le premier relais d’une ancienne application portable. Conservez l’identifiant applicatif et la confiance de signature existants lorsqu’ils s’appliquent, faites correspondre explicitement ses anciens dossiers de données, puis raccordez l’application à son moteur local selon l’[intégration portable](#app-adoption--portable). Les mises à jour suivantes utilisent le payload portable signé. Les procédures ci-dessous de setup/destination/nettoyage ancien concernent les applications installées ; les mises à jour portables n’exécutent pas ces intégrations système.
+Pour les distributions portables, `cyinstall release` crée le premier `*-portable.zip` avec moteur, marqueur, politique de vérification et reçu relatif déjà présents, sans enregistrement système. Utilisez cette archive générée pour le premier relais d’une ancienne application portable. Conservez l’identifiant applicatif et la confiance de signature existants lorsqu’ils s’appliquent, faites correspondre explicitement ses anciens dossiers de données, puis raccordez l’application à son moteur local selon l’[intégration portable](#app-adoption--portable). Les mises à jour suivantes utilisent le payload portable vérifié. Les procédures ci-dessous de setup/destination/nettoyage ancien concernent les applications installées ; les mises à jour portables n’exécutent pas ces intégrations système.
 
 L’ancienne application installée ne peut pas lire le nouveau protocole avant d’avoir été mise à niveau. Deux relais sont possibles :
 
@@ -359,7 +361,7 @@ Introduisez l’adaptateur CyInstaller, puis raccordez-y les commandes de mise �
 
 Conservez le réseau sans rapport, les outils de téléchargement applicatifs, les contrôles de fonctionnement et la récupération de documents. Traduisez les préférences anciennes seulement lorsque leur sens correspond aux nouveaux réglages. Un échec de CyInstaller doit produire une erreur récupérable avec possibilité de réessai/setup manuel ; il ne doit pas déclencher l’ancien updater.
 
-Adaptez le pipeline pour que **chaque** future release applicative comporte l’ensemble signé des fichiers CyInstaller. Retirez l’étape de paquetage de l’ancien updater lorsqu’elle ne sert plus aux clients de transition restants. Alignez la version affichée par le logiciel, le changelog, le tag et la version applicative de `update.json`.
+Adaptez le pipeline pour que **chaque** future release applicative comporte l’ensemble complet des fichiers CyInstaller, signé lorsque sa politique l’exige. Retirez l’étape de paquetage de l’ancien updater lorsqu’elle ne sert plus aux clients de transition restants. Alignez la version affichée par le logiciel, le changelog, le tag et la version applicative de `update.json`.
 
 Publiez une première release gérée et une seconde version supérieure pour démontrer le parcours complet. Ne donnez pas à `--previous` un document d’updater antérieur à CyInstaller, sauf s’il s’agit déjà d’un manifeste CyInstaller compatible avec le même identifiant et la même chaîne de confiance. Voir la [production des releases](#app-adoption--release) et les [conditions de distribution](#app-adoption--ci).
 

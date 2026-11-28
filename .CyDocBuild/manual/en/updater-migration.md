@@ -5,7 +5,7 @@ description: Move existing installations and update entry points to one engine w
 section: Developers
 parent: app-adoption
 order: 106
-revision: 3
+revision: 4
 previous: app-adoption
 next: integration
 ---
@@ -40,7 +40,7 @@ Start with the real existing updater and installer. Find their startup hooks, ti
 
 Copying `cyinstall` into a folder does not create a managed installation. The installer establishes the receipt, trusted key, `_cyinstall/app-install.json` and system registrations. `repair --dir` can recover an already managed installation with missing receipt data; it is not an importer for arbitrary legacy installations. Let the engine manage its metadata.
 
-For portable distributions, `cyinstall release` creates the initial `*-portable.zip` with its engine, marker, trusted key and relative receipt already present, without system registration. Use that generated archive as the first handoff for an old portable application. Preserve the existing application ID/signing trust where applicable, map its old data directories explicitly, then connect the application to the local engine as described in [portable integration](doc:app-adoption#portable). Subsequent updates use the signed portable payload. The setup/destination/legacy-cleanup procedures below concern installed applications; portable updates do not run those system-integration actions.
+For portable distributions, `cyinstall release` creates the initial `*-portable.zip` with its engine, marker, verification policy and relative receipt already present, without system registration. Use that generated archive as the first handoff for an old portable application. Preserve the existing application ID/signing trust where applicable, map its old data directories explicitly, then connect the application to the local engine as described in [portable integration](doc:app-adoption#portable). Subsequent updates use the verified portable payload. The setup/destination/legacy-cleanup procedures below concern installed applications; portable updates do not run those system-integration actions.
 
 The old installed application cannot read the new update protocol before it has been upgraded. There are two practical handoffs:
 
@@ -129,7 +129,7 @@ Introduce the CyInstaller adapter, then connect the existing update controls to 
 
 Keep unrelated networking, download tools, application health checks and document-recovery features. Translate old user preferences only where their meaning matches the new settings. A failed CyInstaller check should produce a recoverable error, with retry/manual setup options; it must not trigger the former updater.
 
-Update the release pipeline so **every** future application release contains the signed CyInstaller asset set. Remove the old updater's packaging step when it is no longer needed for remaining transition clients. Align the program's displayed version, changelog, tag and `update.json` application version.
+Update the release pipeline so **every** future application release contains the complete CyInstaller asset set, signed when required by its policy. Remove the old updater's packaging step when it is no longer needed for remaining transition clients. Align the program's displayed version, changelog, tag and `update.json` application version.
 
 Publish a first managed application release and a second higher version to prove the complete path. Do not set an old, pre-CyInstaller update document as `--previous` unless it is a valid compatible CyInstaller update manifest for the same ID/trust chain. Read [release production](doc:app-adoption#release) and [distribution prerequisites](doc:app-adoption#ci).
 

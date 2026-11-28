@@ -5,7 +5,7 @@ description: Basculer les installations et les commandes de mise à jour vers un
 section: Développeurs
 parent: app-adoption
 order: 106
-sourceRevision: 3
+sourceRevision: 4
 previous: app-adoption
 next: integration
 ---
@@ -40,7 +40,7 @@ Partez de l’updater et de l’installeur réellement présents. Retrouvez leur
 
 Copier `cyinstall` dans un dossier ne crée pas une installation gérée. L’installeur établit le reçu, la clé de confiance, `_cyinstall/app-install.json` et les enregistrements système. `repair --dir` peut récupérer une installation déjà gérée dont le reçu manque ; il n’importe pas une installation ancienne quelconque. Laissez le moteur gérer ses métadonnées.
 
-Pour les distributions portables, `cyinstall release` crée le premier `*-portable.zip` avec moteur, marqueur, clé de confiance et reçu relatif déjà présents, sans enregistrement système. Utilisez cette archive générée pour le premier relais d’une ancienne application portable. Conservez l’identifiant applicatif et la confiance de signature existants lorsqu’ils s’appliquent, faites correspondre explicitement ses anciens dossiers de données, puis raccordez l’application à son moteur local selon l’[intégration portable](doc:app-adoption#portable). Les mises à jour suivantes utilisent le payload portable signé. Les procédures ci-dessous de setup/destination/nettoyage ancien concernent les applications installées ; les mises à jour portables n’exécutent pas ces intégrations système.
+Pour les distributions portables, `cyinstall release` crée le premier `*-portable.zip` avec moteur, marqueur, politique de vérification et reçu relatif déjà présents, sans enregistrement système. Utilisez cette archive générée pour le premier relais d’une ancienne application portable. Conservez l’identifiant applicatif et la confiance de signature existants lorsqu’ils s’appliquent, faites correspondre explicitement ses anciens dossiers de données, puis raccordez l’application à son moteur local selon l’[intégration portable](doc:app-adoption#portable). Les mises à jour suivantes utilisent le payload portable vérifié. Les procédures ci-dessous de setup/destination/nettoyage ancien concernent les applications installées ; les mises à jour portables n’exécutent pas ces intégrations système.
 
 L’ancienne application installée ne peut pas lire le nouveau protocole avant d’avoir été mise à niveau. Deux relais sont possibles :
 
@@ -129,7 +129,7 @@ Introduisez l’adaptateur CyInstaller, puis raccordez-y les commandes de mise �
 
 Conservez le réseau sans rapport, les outils de téléchargement applicatifs, les contrôles de fonctionnement et la récupération de documents. Traduisez les préférences anciennes seulement lorsque leur sens correspond aux nouveaux réglages. Un échec de CyInstaller doit produire une erreur récupérable avec possibilité de réessai/setup manuel ; il ne doit pas déclencher l’ancien updater.
 
-Adaptez le pipeline pour que **chaque** future release applicative comporte l’ensemble signé des fichiers CyInstaller. Retirez l’étape de paquetage de l’ancien updater lorsqu’elle ne sert plus aux clients de transition restants. Alignez la version affichée par le logiciel, le changelog, le tag et la version applicative de `update.json`.
+Adaptez le pipeline pour que **chaque** future release applicative comporte l’ensemble complet des fichiers CyInstaller, signé lorsque sa politique l’exige. Retirez l’étape de paquetage de l’ancien updater lorsqu’elle ne sert plus aux clients de transition restants. Alignez la version affichée par le logiciel, le changelog, le tag et la version applicative de `update.json`.
 
 Publiez une première release gérée et une seconde version supérieure pour démontrer le parcours complet. Ne donnez pas à `--previous` un document d’updater antérieur à CyInstaller, sauf s’il s’agit déjà d’un manifeste CyInstaller compatible avec le même identifiant et la même chaîne de confiance. Voir la [production des releases](doc:app-adoption#release) et les [conditions de distribution](doc:app-adoption#ci).
 

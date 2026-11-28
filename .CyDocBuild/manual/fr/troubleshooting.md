@@ -5,7 +5,7 @@ description: Résoudre les erreurs courantes d’installation, de mise à jour, 
 section: Manuel
 parent: overview
 order: 50
-sourceRevision: 6
+sourceRevision: 7
 previous: updates
 next:
 ---
@@ -40,15 +40,15 @@ Sur Windows, un proxy d’entreprise peut s’authentifier avec la session Windo
 
 **Vérification :** contrôlez la connexion, la confiance TLS du système, l’espace disponible et l’accès aux fichiers de release **sans authentification GitHub**. Le moteur ne consomme pas le jeton GitHub de l’éditeur. Vérifiez le canal et comparez les SemVer si aucune mise à jour n’est proposée.
 
-**Solution :** rétablissez l’accès à la release signée et au payload d’origine. Si une signature ou une empreinte échoue, l’éditeur doit fournir un ensemble signé cohérent. Ne désactivez pas les vérifications, ne passez pas en HTTP et n’intégrez pas d’identifiant de l’éditeur dans l’application.
+**Solution :** rétablissez l’accès à la release d’origine et au payload. Si une signature exigée ou une empreinte échoue, l’éditeur doit fournir un ensemble cohérent conforme à la politique de vérification installée. Ne désactivez pas les vérifications, ne passez pas en HTTP et n’intégrez pas d’identifiant de l’éditeur dans l’application.
 
 **Réussite :** `check` sélectionne la release attendue (`100`) et `update --download-only` renvoie `102` pour les fichiers vérifiés. Testez une demande explicite sans `--auto`.
 
 ## Appliquer une mise à jour préparée sans réseau {#offline}
 
-**Vérifier :** la préparation doit avoir terminé avec `102` pour la version souhaitée, dans la même copie applicative et le même périmètre. Son cache local doit encore contenir les métadonnées signées, le manifeste applicatif, le payload et les fichiers du moteur nécessaires à cette release. Vérifiez si un prérequis externe ou un hook nécessite encore le réseau.
+**Vérifier :** la préparation doit avoir terminé avec `102` pour la version souhaitée, dans la même copie applicative et le même périmètre. Son cache local doit encore contenir les métadonnées vérifiées et toute signature exigée, le manifeste applicatif, le payload et les fichiers du moteur nécessaires à cette release. Vérifiez si un prérequis externe ou un hook nécessite encore le réseau.
 
-**Corriger :** si la préparation était incomplète ou si le cache a été supprimé/endommagé, rétablissez le réseau et préparez à nouveau. Ne remplacez pas les fichiers par des fichiers non signés et ne désactivez pas les contrôles d’empreinte. Si l’ensemble préparé reste complet et valide, utilisez `update --apply` sur la même copie.
+**Corriger :** si la préparation était incomplète ou si le cache a été supprimé/endommagé, rétablissez le réseau et préparez à nouveau. Ne remplacez pas les fichiers par des fichiers non vérifiés et ne désactivez pas les contrôles d’empreinte. Si l’ensemble préparé reste complet et valide, utilisez `update --apply` sur la même copie.
 
 **Réussite :** le remplacement utilise les fichiers préparés, puis l’application démarre avec la version et les données attendues.
 
@@ -70,4 +70,4 @@ Ne partagez que l’extrait pertinent avec le mainteneur. Retirez les chemins pr
 
 ## Refus de confiance ou signature {#trust-modes}
 
-Vérifiez d’abord le mode enregistré dans le reçu. En mode racine, vérifiez la version mémorisée, l’expiration de l’autorisation publiée et ses clés autorisées : une ancienne politique ne peut annuler une révocation. Une copie expirée dans un ancien setup ou une ancienne release ne bloque ni l’installation ni la mise à jour ; c’est l’autorisation publiée qui doit être en cours de validité. Un brouillon marqué `CYINSTALLER-SIGNING-PENDING.json` doit être finalisé avant publication. Le mode GitHub sans clé est un choix initial explicite, jamais une solution à une signature invalide. Voir [sécurité](doc:security#trust-modes) et [signature distante](doc:publishing#signing-actions).
+Vérifiez d’abord le mode enregistré dans le reçu. Les nouveaux projets Studio n’exigent aucune clé en mode GitHub ; les manifestes importés sans `signing.mode` exigent toujours Ed25519. Si une copie GitHub a appliqué une release signée, elle exige désormais cette politique : les releases non signées suivantes ou les clés étrangères sont refusées. En mode racine, vérifiez la version mémorisée, l’expiration de l’autorisation publiée et ses clés autorisées : une ancienne politique ne peut annuler une révocation. Une copie expirée dans un ancien setup ou une ancienne release ne bloque ni l’installation ni la mise à jour ; c’est l’autorisation publiée qui doit être en cours de validité. Un brouillon marqué `CYINSTALLER-SIGNING-PENDING.json` doit être finalisé avant publication. Le mode GitHub sans clé est un choix initial explicite, jamais une solution à une signature invalide. Voir [sécurité](doc:security#trust-modes) et [signature distante](doc:publishing#signing-actions).

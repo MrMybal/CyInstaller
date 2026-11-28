@@ -4,7 +4,7 @@ title: CyInstaller
 description: Install, maintain and update applications with one shared engine.
 section: Manual
 order: 0
-revision: 5
+revision: 6
 previous:
 next: install
 ---
@@ -25,7 +25,7 @@ The implementation targets Windows x64 and Linux x64/arm64. Windows uses CyUI wi
 | Package your application for the first time | [Developer quickstart](doc:quickstart) |
 | Integrate CyInstaller into an application | [Complete implementation guide](doc:app-adoption) |
 | Replace an application's existing updater | [Migration and first setup handoff](doc:updater-migration) |
-| Generate signed release files and automate publication | [Release workflow](doc:publishing) |
+| Generate release files with optional signing and automate publication | [Release workflow](doc:publishing) |
 | Check for updates from your own application | [Application integration](doc:integration) |
 | Look up a command or manifest field | [CLI](doc:cli), [manifest](doc:manifest), [JSON protocol](doc:protocol) |
 
@@ -37,7 +37,7 @@ The implementation targets Windows x64 and Linux x64/arm64. Windows uses CyUI wi
 ## How it fits together {#flow}
 
 ```diagram
-{"type": "flow", "title": "From application build to installed application", "nodes": [{"id": "build", "label": "Built application + manifest", "x": 0, "y": 0}, {"id": "release", "label": "Signed release + setup", "x": 360, "y": 0}, {"id": "install", "label": "Installed application", "x": 720, "y": 0}], "edges": [{"from": "build", "to": "release", "label": "Package"}, {"from": "release", "to": "install", "label": "Install"}], "description": "The publisher prepares a signed release; the setup installs the application and its own maintenance engine."}
+{"type": "flow", "title": "From application build to installed application", "nodes": [{"id": "build", "label": "Built application + manifest", "x": 0, "y": 0}, {"id": "release", "label": "Release + setup", "x": 360, "y": 0}, {"id": "install", "label": "Installed application", "x": 720, "y": 0}], "edges": [{"from": "build", "to": "release", "label": "Package"}, {"from": "release", "to": "install", "label": "Install"}], "description": "The publisher prepares a release with the chosen verification policy; the setup installs the application and its own maintenance engine."}
 ```
 
 Every installed application has its own `_cyinstall/` engine copy. The application can call that copy from any language; it does not need to link the installation engine. The [trust policy](doc:security#trust-modes) selects GitHub-only mode, Ed25519 or a root authority; verification is built into the engine. Downloaded assets remain SHA-256 checked.

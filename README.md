@@ -22,7 +22,7 @@
 
 <h1 align="center">CyInstaller</h1>
 
-A shared installer and updater engine for developers distributing applications through GitHub releases. Describe your application once, then create native setups, signed update metadata and a consistent maintenance experience.
+A shared installer and updater engine for developers distributing applications through GitHub releases. Describe your application once, then create native setups, update metadata with optional signing and a consistent maintenance experience.
 
 > **IN DEVELOPMENT · 0.1.0**
 >
@@ -34,7 +34,7 @@ A shared installer and updater engine for developers distributing applications t
 
 Your application manifest defines files, components, settings, prerequisites and system integration. `cyinstall` provides the console and JSON interface; `cyinstall-ui` presents the same installation engine through a configurable wizard and maintenance/update windows. Each installed application keeps its own engine in `_cyinstall/`.
 
-Use `cyinstall release` to turn a built application folder into a payload, signed `update.json`, engine archive and offline/online setups. The reusable GitHub workflow automates that process after you adapt it to your application's build and publishing repository.
+Use `cyinstall release` to turn a built application folder into a payload, `update.json`, engine archive and offline/online setups. Build locally without Actions; an optional reusable GitHub workflow can automate packaging and publication after adaptation to your application.
 
 [![The welcome page for Demo App in CyInstaller's actual installation wizard](assets/screenshots/wizard-welcome-en.png)](assets/screenshots/wizard-welcome-en.png)
 
@@ -111,24 +111,24 @@ tools/build_linux_portable.sh build-portable-arm64 arm64
 
 ### Package an application
 
-Open CyInstallerStudio, create a project or import `cyinstaller.json`, select your compiled application folder and configure the release. The Studio saves its settings in `.cyinstaller/studio.json`, keeps private signing keys outside the project, and generates the same signed assets as the CLI. It requires no Node.js or Python at runtime. Optional GitHub Actions signing is a separate explicit command: it sends a draft and verifies the returned proof before any requested publication. Generate each platform on its matching OS and architecture.
+Open CyInstallerStudio, create a project or import `cyinstaller.json`, select your compiled application folder and configure the release. **New projects start in GitHub-only mode: no signing key is needed to validate or generate.** The Studio saves its settings in `.cyinstaller/studio.json` and generates the same assets as the CLI. It requires no Node.js or Python at runtime. Generate each platform on its matching OS and architecture.
 
 Choose the [trust mode](Documentation/Documentation.html#/en/security/trust-modes) before the first distribution. Verification is built into the engine: nothing else is bundled with your application, and users receive no secrets. A GitHub-only application can move to a signed mode later, never the reverse. [Optional Actions signing](Documentation/Documentation.html#/en/publishing/signing-actions) can consume minutes; local signing and GitHub-only mode need none.
 
-Adapt the files in [templates/](templates/README.md), generate signing keys outside your repository and copy the public key into the manifest. With the built application in `dist/win-x64` and a matching changelog section:
+For a CLI release without signing, adapt the files in [templates/](templates/README.md) and replace the manifest's entire `signing` object with `{"mode":"github"}`. With the built application in `dist/win-x64` and a matching changelog section:
 
 ```sh
 cyinstall manifest validate .cyinstaller/cyinstaller.json
-cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0 --key ../demo-signing-keys/publisher.key
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0
 ```
 
-The application's version `1.0.0` in this example is independent of CyInstaller's `0.1.0`. On Linux, use a Linux engine and application folder. Follow the [complete quickstart](Documentation/Documentation.html#/en/quickstart) for key creation, target selection and publication.
+The application's version `1.0.0` in this example is independent of CyInstaller's `0.1.0`. On Linux, use a Linux engine and application folder. Follow the [complete quickstart](Documentation/Documentation.html#/en/quickstart) for target selection, optional signing and publication. To sign with Ed25519, create a key outside the repository, configure its public key in the manifest and add `--key` to the release command. Creating a release key in Studio selects Ed25519. Imported manifests without `signing.mode` retain Ed25519 behavior.
 
 ### Linux .run and .deb installers
 
 Choose **.run**, **.deb** or both in Studio's **Package → Linux installer formats**. The engine reads `linux_packages.run` (default `true`) and `linux_packages.deb.enabled` (default `false`) from the manifest. Debian output also requires a package maintainer and `dpkg-deb` on the Linux build machine; configure the package name and native `Depends` field for your application.
 
-Both formats use signed **GitHub Releases** for CyInstaller updates. An installed `.deb` downloads the signed Debian asset and installs the verified local file through APT, keeping dpkg's file ownership and package database consistent. No publisher APT repository is required. The `.run` keeps CyInstaller's normal installation/update path; portable archives remain a separate choice.
+Both formats use **GitHub Releases** for CyInstaller updates, with the selected verification mode. An installed `.deb` downloads the Debian asset, verifies its hash and any required signature, then installs the local file through APT, keeping dpkg's file ownership and package database consistent. No publisher APT repository is required. The `.run` keeps CyInstaller's normal installation/update path; portable archives remain a separate choice.
 
 An **optional APT repository** setting accepts an HTTPS URL, suite, components and OpenPGP public key, adding a `Signed-By` source to the `.deb`. It also requires `gpg` for generation. Repository hosting/signing stays under your control; enabling the option does not publish a repository. See [Linux formats and optional APT configuration](Documentation/Documentation.html#/en/publishing/linux-packages).
 
@@ -136,7 +136,7 @@ An **optional APT repository** setting accepts an HTTPS URL, suite, components a
 
 For a portable-ready application, enable **Windows portable release** and/or **Linux portable release** on Studio's Package page, or set `"portable": { "windows": true, "linux": true }` in a manifest declaring both targets. A separate portable application folder can be selected in Studio or passed as `release --portable-app-dir`. Publish all generated release assets together, including `*-portable.zip` and `*-portable-payload.zip`, to the application's anonymously readable GitHub release repository.
 
-Users extract `*-portable.zip` and launch `CyInstallerUpdate.exe` on Windows or `CyInstallerUpdate` on Linux to check and apply signed updates **from that copy**, without Studio or a setup. Applications can call their local `_cyinstall/cyinstall-ui update ui --wait-pid <PID> --relaunch` (add `.exe` on Windows), and use local CLI `check`, `startup` and `confirm` calls. No portable directory argument is needed when calling the bundled engine.
+Users extract `*-portable.zip` and launch `CyInstallerUpdate.exe` on Windows or `CyInstallerUpdate` on Linux to check and apply verified updates **from that copy**, without Studio or a setup. Applications can call their local `_cyinstall/cyinstall-ui update ui --wait-pid <PID> --relaunch` (add `.exe` on Windows), and use local CLI `check`, `startup` and `confirm` calls. No portable directory argument is needed when calling the bundled engine.
 
 The app must store portable data locally: defaults are `UserData/config`, `UserData/data`, `UserData/cache` and `UserData/logs`. Configure these directories and `portable.preserve` for additional data folders. CyInstaller preserves them during update/rollback and keeps its receipt, settings and rollback point under `_cyinstall/`. Keep that folder with the app when moving it; the portable directory must be writable. See [portable publishing](Documentation/Documentation.html#/en/publishing/portable) and [portable updates](Documentation/Documentation.html#/en/updates/portable).
 

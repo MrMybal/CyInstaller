@@ -1,41 +1,43 @@
 ---
 id: quickstart
 title: Distribuer votre première application
-description: Préparer un manifeste, créer les clés de signature et générer une release locale complète.
+description: Générer une première release locale sans clé, puis ajouter la signature si nécessaire.
 section: Développeurs
 order: 100
-sourceRevision: 4
+sourceRevision: 5
 previous: overview
 next: app-adoption
 ---
 
 **Objectif :** transformer une application déjà compilée en setup hors ligne, l’installer dans un dossier isolé et vérifier que CyInstaller la gère. Ce tutoriel crée des fichiers locaux ; il ne nécessite pas de publier une release GitHub. Les versions applicatives `1.0.0` et `1.1.0` ci-dessous sont des exemples, indépendants de la version `0.1.0` du moteur.
 
-**Avant de commencer :** disposez d’une paire CLI/interface correspondante, d’une application exécutable sur cette plateforme, d’une identité applicative permanente, d’un emplacement de sauvegarde de la clé et d’une destination d’installation d’essai. Utilisez des données de démonstration.
+**Avant de commencer :** disposez d’une paire CLI/interface correspondante, d’une application exécutable sur cette plateforme, d’une identité applicative permanente et d’une destination d’installation d’essai. Utilisez des données de démonstration.
 
-Le parcours ci-dessous utilise Ed25519. Vous pouvez choisir à la place [une autorité racine ou le mode GitHub sans clé](doc:security#trust-modes) avant la première distribution ; les appels d’update installés et portables restent les mêmes. Une application en mode GitHub peut [commencer à signer plus tard](doc:security#start-signing). La [signature via Actions](doc:publishing#signing-actions) est facultative et explicitement déclenchée.
+Ce parcours utilise le **mode GitHub sans clé**, choisi par défaut pour les nouveaux projets Studio. Aucune clé de signature, aucun workflow ni aucune minute Actions ne sont nécessaires. Dans le Studio, créez un projet, sélectionnez le dossier compilé et la version, puis **Valider → Générer**. Les étapes CLI ci-dessous produisent la même release. La signature Ed25519 est facultative ; une application en mode GitHub peut [commencer à signer plus tard](doc:security#start-signing) sans changer ses appels de mise à jour.
 
 ## Préparer les fichiers {#prepare}
 
 Compilez [CyInstaller](doc:build), puis gardez `cyinstall` et `cyinstall-ui` ensemble. Compilez votre application dans un dossier propre comme `dist/win-x64`. Son contenu devient la racine de l’installation ; n’ajoutez pas de dossier d’application englobant. `_cyinstall/` et `_hooks/` sont réservés au moteur.
 
-Copiez le manifeste, le workflow et le changelog du dossier `templates/` du dépôt dans celui de votre application. Adaptez tous les champs propres à l’application. Pour une première release locale, le manifeste et le changelog suffisent ; la publication GitHub vient ensuite.
+Copiez le manifeste et le changelog du dossier `templates/` du dépôt dans celui de votre application. Adaptez tous les champs propres à l’application. Un workflow est facultatif ; la publication GitHub vient ensuite.
 
 **Résultat attendu :** `.cyinstaller/cyinstaller.json`, `CHANGELOG.md` et le dossier complet `dist/win-x64/` (ou l’équivalent Linux) existent. Exécutez d’abord l’application depuis ce dossier ; le paquetage ne fournit pas les fichiers d’exécution manquants.
 
-## Fixer l’identité et la signature {#identity}
+## Fixer l’identité et choisir la vérification {#identity}
 
 Choisissez un `app.id` permanent en minuscules, comme `example.demo`. Conservez-le entre les versions et plateformes d’une même application. Renseignez `app.name`, `app.publisher`, `source.github` et l’exécutable principal de chaque plateforme. Une source telle que `example/DemoApp` est illustrative : utilisez le véritable dépôt de votre application lors de la publication.
 
-Générez une paire de clés dans un dossier privé hors du dépôt des sources :
+Pour ce tutoriel, remplacez tout l’objet `signing` du modèle par `{"mode":"github"}`. Ne retirez pas seulement `publisher_key` : un manifeste sans `signing.mode` sélectionne toujours Ed25519. Le mode GitHub fait confiance au dépôt configuré via HTTPS et contrôle les empreintes des fichiers ; il ne fournit pas de signature indépendante de l’éditeur.
+
+**Alternative Ed25519 facultative :** pour signer dès maintenant, générez une paire de clés dans un dossier privé hors du dépôt des sources :
 
 ```sh
 cyinstall keygen --out ../demo-signing-keys
 ```
 
-Recopiez la clé publique de `publisher.pub` dans `signing.publisher_key`. Gardez `publisher.key` privé et sauvegardez-le. Ne placez pas de clé fictive dans un manifeste destiné à une release. Voir la [gestion des clés](doc:security#keys).
+Pour cette alternative, réglez `signing.mode` sur `ed25519` et recopiez la clé publique de `publisher.pub` dans `signing.publisher_key`. Gardez `publisher.key` privé et sauvegardez-le. Ajoutez `--key ../demo-signing-keys/publisher.key` aux deux commandes de release ci-dessous. Voir la [gestion des clés](doc:security#keys) pour Ed25519 et l’[autorité racine](doc:security#root) pour les clés de release déléguées.
 
-**Résultat attendu :** le manifeste contient la clé publique `ed25519:`, tandis que la valeur privée `ed25519-secret:` reste hors du dépôt. Si la validation refuse la clé, copiez le contenu du fichier public, pas son nom ni la clé privée.
+**Résultat attendu :** le mode GitHub n’a aucune clé à conserver et se valide sans clé. Avec Ed25519, le manifeste contient seulement la valeur publique `ed25519:` ; la valeur privée `ed25519-secret:` reste hors du dépôt.
 
 ## Valider et construire une release {#release}
 
@@ -43,12 +45,12 @@ Préparez une section de changelog telle que `## [1.0.0] - 2026-11-25`, avec les
 
 ```sh
 cyinstall manifest validate .cyinstaller/cyinstaller.json
-cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0 --key ../demo-signing-keys/publisher.key
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0
 ```
 
 Sur Linux, utilisez le moteur Linux et le dossier de votre compilation Linux, par exemple `dist/linux-x64`, avec `--platform linux-x64` si vous sélectionnez explicitement cette cible. Un moteur Windows ne peut pas fabriquer un setup Linux en changeant son extension.
 
-La sortie contient le payload, le manifeste, `update.json` signé, l’archive du moteur, les setups hors ligne/en ligne et `SHA256SUMS.txt`. Examinez la sortie pour votre plateforme et essayez le setup hors ligne avec des données de démonstration avant de le publier.
+La sortie contient le payload, le manifeste, `update.json`, l’archive du moteur, les setups hors ligne/en ligne et `SHA256SUMS.txt`. Les modes signés produisent aussi `update.json.sig` ; le mode GitHub sans clé ne le produit pas. Examinez la sortie pour votre plateforme et essayez le setup hors ligne avec des données de démonstration avant de le publier.
 
 ## Construire uniquement un setup {#pack}
 
@@ -58,7 +60,7 @@ Si le payload existe déjà :
 cyinstall pack --manifest .cyinstaller/cyinstaller.json --payload DemoApp-1.0.0-win-x64.zip --version 1.0.0 --out DemoApp-1.0.0-win-x64-setup.exe
 ```
 
-`pack --online` produit un setup en ligne. Pour une release complète, `release` est généralement plus simple : il calcule les empreintes des fichiers et signe le manifeste de mise à jour en une opération. Poursuivez avec la [publication des releases](doc:publishing) et l’[intégration dans une application](doc:integration).
+`pack --online` produit un setup en ligne. Il vérifie la release téléchargée avec la politique embarquée lors de sa génération. Pour une release complète, `release` est généralement plus simple : il calcule les empreintes et ajoute la signature lorsqu’elle est activée. Poursuivez avec la [publication des releases](doc:publishing) et l’[intégration dans une application](doc:integration).
 
 ## Essayer la première installation hors ligne {#first-install}
 
@@ -68,10 +70,10 @@ cyinstall pack --manifest .cyinstaller/cyinstaller.json --payload DemoApp-1.0.0-
 
 ## Préparer la version suivante {#next-release}
 
-Passez l’application à `1.1.0`, recompilez son dossier complet pour la plateforme et ajoutez la section de changelog correspondante. Gardez le même identifiant applicatif et la même clé de signature :
+Passez l’application à `1.1.0`, recompilez son dossier complet pour la plateforme et ajoutez la section de changelog correspondante. Gardez le même identifiant et la même politique de vérification ; si vous signez déjà, conservez la clé autorisée ou utilisez une rotation prise en charge :
 
 ```sh
-cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.1.0 --out out/v1.1.0 --key ../demo-signing-keys/publisher.key --previous out/v1.0.0/update.json
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.1.0 --out out/v1.1.0 --previous out/v1.0.0/update.json
 ```
 
-**Résultat attendu :** une seconde release cohérente est générée à partir du manifeste de mise à jour CyInstaller précédent. Elle n’est pas encore découvrable en ligne. Poursuivez en [raccordant l’application](doc:app-adoption), en préparant des [fichiers signés accessibles](doc:app-adoption#contract), puis en essayant le [téléchargement et l’application](doc:updates#walkthrough).
+**Résultat attendu :** une seconde release cohérente est générée à partir du manifeste de mise à jour CyInstaller précédent. Elle n’est pas encore découvrable en ligne. Poursuivez en [raccordant l’application](doc:app-adoption), en préparant des [fichiers de release accessibles](doc:app-adoption#contract), puis en essayant le [téléchargement et l’application](doc:updates#walkthrough).

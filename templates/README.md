@@ -2,8 +2,7 @@
 
 Guide complet à suivre pour chaque application : [implémentation et remplacement de l’updater actuel](../Documentation/DocData/guides/CYINSTALLER-INTEGRATION.fr.md). Il couvre notamment le premier setup, les dossiers cibles vides, la conservation des données et le retrait des anciens mécanismes de mise à jour.
 
-Ces fichiers se copient à la racine du repo de l'app. Après migration, chaque tag `vX.Y.Z` produit
-automatiquement une release GitHub complète : setup, setup en ligne, paquet, `update.json` signé.
+Ces fichiers se copient à la racine du repo de l'app. Le manifeste et le changelog suffisent pour générer localement. Si vous adaptez et activez le workflow facultatif, chaque tag `vX.Y.Z` produit une release GitHub complète : setup, setup en ligne, paquet et `update.json`, signé selon le mode choisi.
 
 L’automatisation nécessite une release du moteur réellement disponible et une référence de workflow accessible. Vérifier les accès et les fichiers publiés avant d’utiliser les valeurs d’exemple `@v1` et `0.1.0` ; les contraintes des dépôts privés sont détaillées dans le guide.
 
@@ -39,12 +38,14 @@ Le parcours ci-dessous utilise Ed25519. Le moteur et le Studio proposent aussi [
 
 ## 2. Clé de signature des mises à jour (une fois par app)
 
+Cette étape concerne Ed25519, utilisé par le manifeste modèle. Pour commencer sans clé, remplacez tout son objet `signing` par `{"mode":"github"}`, passez cette étape et omettez `--key` dans la commande de release ci-dessous. Les nouveaux projets Studio démarrent déjà ainsi. Vous pourrez ensuite activer la signature par une mise à jour ; une copie qui l’a adoptée refusera les mises à jour non signées. Voir le [démarrage sans clé et la signature facultative](../Documentation/Documentation.html#/fr/quickstart).
+
 ```powershell
 cyinstall keygen --out "$HOME\cyinstaller-keys\monapp"
 ```
 
 - Recopier la clé publique affichée (`ed25519:…`) dans `signing.publisher_key`.
-- Copier le contenu de `publisher.key` dans un secret du repo nommé `CYINSTALLER_SIGNING_KEY` :
+- Si vous utilisez la signature sur Actions, copier le contenu de `publisher.key` dans un secret du repo nommé `CYINSTALLER_SIGNING_KEY` :
   *Settings → Secrets and variables → Actions → New repository secret*.
 - Garder `publisher.key` hors du repo, en lieu sûr. Si la clé est perdue, les installations existantes
   ne pourront plus accepter de rotation ordinaire depuis cette clé. La rotation est prise en charge avec

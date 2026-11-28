@@ -62,7 +62,7 @@ Parcours conseillés : [première installation hors ligne](../Documentation/Docu
 - **Une seule source de vérité par app** : le manifeste. Le code du moteur ne contient rien de spécifique à une app.
 - **Le spécifique va dans l'app**, via les *hooks* (points d'accroche) : le moteur reste générique.
 - **Par utilisateur par défaut** : pas d'UAC pour installer ou mettre à jour une app. L'élévation n'est demandée que lorsqu'elle est indispensable (prérequis, scope `machine`).
-- **Tout est vérifié** : chaque fichier téléchargé a un SHA-256, chaque `update.json` est signé.
+- **Vérification selon le mode choisi** : les fichiers téléchargés sont contrôlés par SHA-256 ; Ed25519 et le mode racine exigent aussi une signature de `update.json`. Le mode GitHub sans clé est le défaut des nouveaux projets Studio.
 - **Tout est réversible** : une installation ou une mise à jour qui échoue revient à l'état précédent.
 - **Compatibilité ascendante** : le contrat CLI et les formats JSON sont versionnés ; on ajoute, on ne casse pas.
 - **Multiplateforme dès la conception** : les concepts (dossiers, intégrations) sont abstraits ; seule leur réalisation dépend de l'OS.

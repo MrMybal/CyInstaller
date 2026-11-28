@@ -22,7 +22,7 @@
 
 <h1 align="center">CyInstaller</h1>
 
-Un moteur commun d’installation et de mise à jour pour les développeurs qui distribuent leurs applications par les releases GitHub. Décrivez votre application une fois, puis créez des setups natifs, des métadonnées de mise à jour signées et une maintenance cohérente.
+Un moteur commun d’installation et de mise à jour pour les développeurs qui distribuent leurs applications par les releases GitHub. Décrivez votre application une fois, puis créez des setups natifs, des métadonnées de mise à jour avec signature facultative et une maintenance cohérente.
 
 > **EN DÉVELOPPEMENT · 0.1.0**
 >
@@ -34,7 +34,7 @@ Un moteur commun d’installation et de mise à jour pour les développeurs qui 
 
 Le manifeste définit les fichiers, composants, réglages, prérequis et intégrations système de votre application. `cyinstall` fournit la console et l’interface JSON ; `cyinstall-ui` présente le même moteur dans un assistant configurable et des fenêtres de maintenance/mise à jour. Chaque application installée conserve son moteur dans `_cyinstall/`.
 
-Utilisez `cyinstall release` pour transformer un dossier d’application compilée en payload, `update.json` signé, archive du moteur et setups hors ligne/en ligne. Le workflow GitHub réutilisable automatise ce processus après adaptation à la compilation et au dépôt de publication de votre application.
+Utilisez `cyinstall release` pour transformer un dossier d’application compilée en payload, `update.json`, archive du moteur et setups hors ligne/en ligne. Compilez localement sans Actions ; un workflow GitHub réutilisable facultatif peut automatiser le paquetage et la publication après adaptation à votre application.
 
 [![La page d’accueil de Demo App dans le véritable assistant d’installation CyInstaller](assets/screenshots/wizard-welcome-fr.png)](assets/screenshots/wizard-welcome-fr.png)
 
@@ -111,24 +111,24 @@ tools/build_linux_portable.sh build-portable-arm64 arm64
 
 ### Distribuer une application
 
-Ouvrez CyInstallerStudio, créez un projet ou importez `cyinstaller.json`, sélectionnez le dossier de votre application compilée et configurez la release. Le Studio enregistre ses réglages dans `.cyinstaller/studio.json`, conserve les clés privées hors du projet et génère les mêmes fichiers signés que la CLI. Son utilisation ne nécessite ni Node.js ni Python. La signature facultative via GitHub Actions est une commande explicite séparée : elle envoie un brouillon et vérifie la preuve retournée avant toute publication demandée. Générez chaque plateforme sur le système et l’architecture correspondants.
+Ouvrez CyInstallerStudio, créez un projet ou importez `cyinstaller.json`, sélectionnez le dossier de votre application compilée et configurez la release. **Les nouveaux projets démarrent en mode GitHub sans clé : aucune clé de signature n’est nécessaire pour valider ou générer.** Le Studio enregistre ses réglages dans `.cyinstaller/studio.json` et génère les mêmes fichiers que la CLI. Son utilisation ne nécessite ni Node.js ni Python. Générez chaque plateforme sur le système et l’architecture correspondants.
 
 Choisissez le [mode de confiance](Documentation/Documentation.html#/fr/security/trust-modes) avant la première distribution. La vérification est intégrée au moteur : rien d’autre n’est embarqué avec votre application, et les utilisateurs ne reçoivent aucun secret. Une application en mode GitHub peut passer plus tard à un mode signé, jamais l’inverse. La [signature Actions facultative](Documentation/Documentation.html#/fr/publishing/signing-actions) peut consommer des minutes ; le mode local et le mode GitHub sans clé n’en ont pas besoin.
 
-Adaptez les fichiers de [templates/](templates/README.md), générez les clés hors du dépôt et recopiez la clé publique dans le manifeste. Avec l’application compilée dans `dist/win-x64` et une section de changelog correspondante :
+Pour une release CLI sans signature, adaptez les fichiers de [templates/](templates/README.md) et remplacez tout l’objet `signing` du manifeste par `{"mode":"github"}`. Avec l’application compilée dans `dist/win-x64` et une section de changelog correspondante :
 
 ```sh
 cyinstall manifest validate .cyinstaller/cyinstaller.json
-cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0 --key ../demo-signing-keys/publisher.key
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0
 ```
 
-La version applicative `1.0.0` de cet exemple est indépendante de la version `0.1.0` de CyInstaller. Sur Linux, utilisez un moteur et un dossier d’application Linux. Suivez le [démarrage complet](Documentation/Documentation.html#/fr/quickstart) pour créer les clés, sélectionner la cible et publier.
+La version applicative `1.0.0` de cet exemple est indépendante de la version `0.1.0` de CyInstaller. Sur Linux, utilisez un moteur et un dossier d’application Linux. Suivez le [démarrage complet](Documentation/Documentation.html#/fr/quickstart) pour sélectionner la cible, signer si souhaité et publier. Pour Ed25519, créez une clé hors du dépôt, renseignez sa clé publique dans le manifeste et ajoutez `--key` à la commande de release. Créer une clé de release dans le Studio sélectionne Ed25519. Les manifestes importés sans `signing.mode` conservent le comportement Ed25519.
 
 ### Installateurs Linux .run et .deb
 
 Choisissez **.run**, **.deb** ou les deux dans **Paquet → Formats d’installation Linux** du Studio. Le moteur lit `linux_packages.run` (`true` par défaut) et `linux_packages.deb.enabled` (`false` par défaut) dans le manifeste. La génération Debian nécessite aussi un mainteneur de paquet et `dpkg-deb` sur le Linux de compilation ; configurez le nom du paquet et son champ natif `Depends` selon votre application.
 
-Les deux formats utilisent les **GitHub Releases** signées pour les mises à jour CyInstaller. Une installation `.deb` télécharge l’asset Debian signé et fait installer le fichier local vérifié par APT, qui conserve la propriété des fichiers et une base de paquets cohérente. Aucun dépôt APT éditeur n’est nécessaire. Le `.run` conserve le parcours habituel d’installation/mise à jour CyInstaller ; les archives portables restent un choix distinct.
+Les deux formats utilisent les **GitHub Releases** pour les mises à jour CyInstaller, avec le mode de vérification choisi. Une installation `.deb` télécharge l’asset Debian, vérifie son empreinte et toute signature exigée, puis fait installer le fichier local par APT, qui conserve la propriété des fichiers et une base de paquets cohérente. Aucun dépôt APT éditeur n’est nécessaire. Le `.run` conserve le parcours habituel d’installation/mise à jour CyInstaller ; les archives portables restent un choix distinct.
 
 Un réglage de **dépôt APT facultatif** accepte une URL HTTPS, une suite, des composants et une clé publique OpenPGP, puis ajoute une source `Signed-By` dans le `.deb`. Il nécessite aussi `gpg` lors de la génération. L’hébergement et la signature du dépôt restent sous votre contrôle ; activer ce choix ne publie pas de dépôt. Voir les [formats Linux et la configuration APT facultative](Documentation/Documentation.html#/fr/publishing/linux-packages).
 
@@ -136,7 +136,7 @@ Un réglage de **dépôt APT facultatif** accepte une URL HTTPS, une suite, des 
 
 Pour une application compatible avec un fonctionnement portable, activez **Release portable Windows** et/ou **Release portable Linux** sur la page Paquet du Studio, ou ajoutez `"portable": { "windows": true, "linux": true }` dans un manifeste déclarant les deux cibles. Un dossier applicatif portable distinct peut être sélectionné dans le Studio ou fourni à `release --portable-app-dir`. Publiez ensemble tous les fichiers générés, dont `*-portable.zip` et `*-portable-payload.zip`, dans le dépôt de releases de l’application accessible anonymement.
 
-L’utilisateur extrait `*-portable.zip` et lance `CyInstallerUpdate.exe` sous Windows ou `CyInstallerUpdate` sous Linux pour rechercher et appliquer les mises à jour signées **depuis cette copie**, sans Studio ni setup. L’application peut appeler son moteur local `_cyinstall/cyinstall-ui update ui --wait-pid <PID> --relaunch` (ajoutez `.exe` sous Windows), ainsi que les commandes CLI locales `check`, `startup` et `confirm`. Aucun argument de dossier portable n’est nécessaire avec le moteur embarqué.
+L’utilisateur extrait `*-portable.zip` et lance `CyInstallerUpdate.exe` sous Windows ou `CyInstallerUpdate` sous Linux pour rechercher et appliquer les mises à jour vérifiées **depuis cette copie**, sans Studio ni setup. L’application peut appeler son moteur local `_cyinstall/cyinstall-ui update ui --wait-pid <PID> --relaunch` (ajoutez `.exe` sous Windows), ainsi que les commandes CLI locales `check`, `startup` et `confirm`. Aucun argument de dossier portable n’est nécessaire avec le moteur embarqué.
 
 L’application doit stocker ses données portables localement : les valeurs par défaut sont `UserData/config`, `UserData/data`, `UserData/cache` et `UserData/logs`. Configurez ces dossiers et `portable.preserve` pour les autres dossiers à conserver. CyInstaller les préserve pendant les mises à jour et retours arrière, et garde son reçu, ses réglages et sa version précédente dans `_cyinstall/`. Gardez ce dossier avec l’application en cas de déplacement ; le dossier portable doit être accessible en écriture. Voir la [publication portable](Documentation/Documentation.html#/fr/publishing/portable) et les [mises à jour portables](Documentation/Documentation.html#/fr/updates/portable).
 

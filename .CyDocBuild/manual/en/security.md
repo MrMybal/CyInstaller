@@ -5,14 +5,14 @@ description: Manage publisher keys, validate updates and understand the boundari
 section: Developers
 parent: quickstart
 order: 150
-revision: 6
+revision: 7
 previous: publishing
 next:
 ---
 
 ## Publisher keys {#keys}
 
-This section describes the original Ed25519 mode. Start with [choose a verification mode](#trust-modes) for a separate root authority or GitHub-only updates. The selected policy applies equally to installed and autonomous portable copies, including Linux `.deb` updates through CyInstaller.
+This section describes the optional Ed25519 mode. New Studio projects use GitHub-only mode and need no key; start with [choose a verification mode](#trust-modes) to compare all three choices. The selected policy applies equally to installed and autonomous portable copies, including Linux `.deb` updates through CyInstaller.
 
 `cyinstall keygen` creates an Ed25519 public key and a private 32-byte seed. The public format is `ed25519:` followed by base64; the private file uses the `ed25519-secret:` prefix. Distribute only the public key in `signing.publisher_key`. Keep the private key in a protected external location and in the release workflow's signing secret.
 
@@ -93,3 +93,5 @@ Use `"signing": {"mode": "github"}`. No private key and no `.sig` are required. 
 A GitHub-only application can move to `ed25519` or `root` without reinstalling. Create the key pair, keep the private key outside the repository, put the public policy in the manifest and publish a signed release as usual. An installed GitHub-only copy that meets a release announcing a signed policy verifies that release with the announced key (and, in root mode, with the published authorization), adopts the policy when the update is applied, and requires the signature for every later update. Copies that skip versions adopt it at whichever signed release they update to.
 
 This goes one way only: an update can never bring a signed installation back to GitHub-only mode, and unsigned releases are refused from then on. Until a copy has updated, it still trusts the repository alone, so the change protects nothing against someone who already controls the repository. Back up the private key before publishing the first signed release: with `ed25519`, losing it means installed copies can no longer be updated; `root` mode lets a separately kept root key authorize a replacement release key. A local rollback to a version from before the change restores that version's GitHub-only policy until the next update.
+
+Checking or downloading alone does not adopt the new policy: adoption happens when applying succeeds. Include the signed manifest and proof in the same complete release; keep them unchanged after preparing an offline update. For root mode, provide a current authorization when generating the release or setup and keep the published control document current for clients.

@@ -5,7 +5,7 @@ description: Basculer les installations et les commandes de mise à jour vers un
 section: Développeurs
 parent: app-adoption
 order: 106
-sourceRevision: 1
+sourceRevision: 2
 previous: app-adoption
 next: integration
 ---
@@ -31,11 +31,16 @@ Partez de l’updater et de l’installeur réellement présents. Retrouvez leur
 | Installation actuelle | Action suivante |
 | --- | --- |
 | Installation CyInstaller valide avec le même `app.id` | Mettre à jour par son moteur installé ; ne pas lancer une seconde installation initiale. |
-| Application installée par un autre système ou copie portable | Réaliser une première installation par setup CyInstaller en préservant les données utiles. |
+| Copie portable CyInstaller valide avec le même `app.id` | Mettre à jour par le moteur local de cette copie, en conservant son état et ses données portables. |
+| Application installée par un autre système | Réaliser une première installation par setup CyInstaller en préservant les données utiles. |
+| Ancienne application portable avec un autre updater ou sans updater | Distribuer la première archive portable CyInstaller de confiance, l’extraire dans un dossier distinct et transférer explicitement les données portables utiles. Conserver une distribution portable. |
 | Installation censée être gérée mais sans moteur/enregistrement | Proposer réparation ou setup connu ; ne pas fabriquer de reçu ni reprendre l’ancien updater. |
+| Copie portable censée être gérée mais sans moteur/état | Restaurer une archive portable connue en préservant ses données utilisateur locales ; ne pas utiliser la réparation d’une installation classique ni fabriquer d’état portable. |
 | Compilation explicitement destinée au développement | Désactiver la mise à jour automatique ou utiliser une installation d’essai isolée. |
 
 Copier `cyinstall` dans un dossier ne crée pas une installation gérée. L’installeur établit le reçu, la clé de confiance, `_cyinstall/app-install.json` et les enregistrements système. `repair --dir` peut récupérer une installation déjà gérée dont le reçu manque ; il n’importe pas une installation ancienne quelconque. Laissez le moteur gérer ses métadonnées.
+
+Pour les distributions portables, `cyinstall release` crée le premier `*-portable.zip` avec moteur, marqueur, clé de confiance et reçu relatif déjà présents, sans enregistrement système. Utilisez cette archive générée pour le premier relais d’une ancienne application portable. Conservez l’identifiant applicatif et la confiance de signature existants lorsqu’ils s’appliquent, faites correspondre explicitement ses anciens dossiers de données, puis raccordez l’application à son moteur local selon l’[intégration portable](doc:app-adoption#portable). Les mises à jour suivantes utilisent le payload portable signé. Les procédures ci-dessous de setup/destination/nettoyage ancien concernent les applications installées ; les mises à jour portables n’exécutent pas ces intégrations système.
 
 L’ancienne application installée ne peut pas lire le nouveau protocole avant d’avoir été mise à niveau. Deux relais sont possibles :
 

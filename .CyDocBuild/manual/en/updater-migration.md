@@ -5,7 +5,7 @@ description: Move existing installations and update entry points to one engine w
 section: Developers
 parent: app-adoption
 order: 106
-revision: 1
+revision: 2
 previous: app-adoption
 next: integration
 ---
@@ -31,11 +31,16 @@ Start with the real existing updater and installer. Find their startup hooks, ti
 | Current installation | Next action |
 | --- | --- |
 | Valid CyInstaller installation with the same `app.id` | Use its installed engine to update; do not run a second fresh installation. |
-| Existing application installed by another system, or a portable copy | Perform a first CyInstaller setup installation and preserve the relevant data. |
+| Valid CyInstaller portable copy with the same `app.id` | Update through that copy's local engine, preserving its portable state and data. |
+| Existing application installed by another system | Perform a first CyInstaller setup installation and preserve the relevant data. |
+| Existing portable application using another updater or no updater | Distribute the first trusted CyInstaller portable archive, extract into a separate folder and transfer the relevant portable data explicitly. Keep the distribution portable. |
 | Expected CyInstaller installation with missing engine/registration | Offer repair or the known setup; do not synthesize a receipt or resume an old updater. |
+| Expected CyInstaller portable copy with missing engine/state | Restore a known portable archive while preserving its local user data; do not use installed-mode repair or fabricate portable state. |
 | Explicit developer build | Disable automatic updating or use an isolated test installation. |
 
 Copying `cyinstall` into a folder does not create a managed installation. The installer establishes the receipt, trusted key, `_cyinstall/app-install.json` and system registrations. `repair --dir` can recover an already managed installation with missing receipt data; it is not an importer for arbitrary legacy installations. Let the engine manage its metadata.
+
+For portable distributions, `cyinstall release` creates the initial `*-portable.zip` with its engine, marker, trusted key and relative receipt already present, without system registration. Use that generated archive as the first handoff for an old portable application. Preserve the existing application ID/signing trust where applicable, map its old data directories explicitly, then connect the application to the local engine as described in [portable integration](doc:app-adoption#portable). Subsequent updates use the signed portable payload. The setup/destination/legacy-cleanup procedures below concern installed applications; portable updates do not run those system-integration actions.
 
 The old installed application cannot read the new update protocol before it has been upgraded. There are two practical handoffs:
 

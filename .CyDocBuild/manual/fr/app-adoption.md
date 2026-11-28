@@ -5,7 +5,7 @@ description: Définir un fournisseur unique de mises à jour, préparer l’appl
 section: Développeurs
 parent: quickstart
 order: 105
-sourceRevision: 3
+sourceRevision: 4
 previous: quickstart
 next: updater-migration
 ---
@@ -144,9 +144,33 @@ Le processus retourné signifie que la fenêtre a été lancée, pas qu’une mi
 
 Pour une distribution portable, gardez le même adaptateur de processus pointant vers le moteur du dossier `_cyinstall/` de **cette copie**. Les appels locaux `check`, `startup`, `confirm` et `cyinstall-ui update ui --wait-pid <PID> --relaunch` détectent automatiquement le reçu portable. Ne recherchez pas une installation globale par identifiant et ne lancez pas le Studio pour effectuer une mise à jour. L’utilisateur peut aussi lancer directement `CyInstallerUpdate` embarqué (`.exe` sous Windows).
 
+Si l’application lit les métadonnées du moteur, distinguez les deux organisations : une copie portable gérée possède `_cyinstall/portable.json` avec `portable_format: 1` et le bon `app_id`, ainsi que `_cyinstall/app-install.json` avec `portable: true` et `install_dir: "."`. Résolvez ce dossier relatif et ses `paths` depuis la véritable racine portable, jamais depuis le dossier courant. Les copies installées classiques conservent leur chemin absolu. Ne rejetez pas une copie portable gérée valide simplement parce que le framework la détecte comme portable ; vérifiez le marqueur, l’identité applicative, le moteur local et les limites des chemins. Ces fichiers sont produits par CyInstaller ; ne fabriquez pas de reçu dans l’application.
+
 Adaptez le stockage de votre application aux dossiers déclarés dans `portable` (défauts : `UserData/config`, `data`, `cache`, `logs`), relatifs à sa véritable racine applicative. Déclarez les autres dossiers utilisateur dans `portable.preserve`. CyInstaller protège ces dossiers pendant les mises à jour et retours arrière ; il ne redirige pas les écritures arbitraires de l’application depuis AppData ou le dossier personnel. Les chemins config/data doivent rester stables. Fournissez les runtimes requis comme fichiers portables, car les opérations portables n’installent pas de prérequis et n’exécutent pas de hooks/intégrations système.
 
+Réutilisez les dossiers de données portables déjà employés par l’application. Pour Electron, configurez `userData`, `sessionData` et `logs` vers les dossiers locaux déclarés de configuration/cache/journaux **avant** la création des sessions ou fenêtres. Lisez l’organisation portable avant de construire l’adaptateur de mise à jour. Les autres frameworks doivent également configurer leur stockage avant initialisation. Refusez les chemins sortant de la racine portable, y compris par lien symbolique. Si un ancien format portable doit changer, prévoyez une migration explicite des données ; ne les déplacez ou effacez pas silencieusement.
+
+Fusionnez ce fragment dans le manifeste de l’application, en activant seulement les plateformes déclarées et prises en charge et en adaptant les dossiers à son véritable mode portable :
+
+```json
+{
+  "portable": {
+    "windows": true,
+    "linux": true,
+    "config": "UserData/config",
+    "data": "UserData/data",
+    "cache": "UserData/cache",
+    "logs": "UserData/logs",
+    "preserve": ["profiles"]
+  }
+}
+```
+
 Activez chaque cible portable dans le Studio ou le manifeste, fournissez éventuellement une compilation portable distincte, puis publiez tous les fichiers signés décrits dans la [publication portable](doc:publishing#portable). Testez deux copies extraites à côté d’une version installée, déplacez une copie, mettez-la à jour avec son propre moteur, vérifiez ses données puis exercez le retour arrière après un second déplacement. Aucune de ces opérations ne doit modifier la version installée ni l’autre copie portable.
+
+Utilisez `release --portable-app-dir` si la compilation portable diffère de la compilation installée. Publiez ensemble `*-portable.zip`, `*-portable-payload.zip`, l’archive du moteur, le manifeste applicatif, `update.json` signé et les autres fichiers générés. Les copies portables sélectionnent `portable_payload` ; les installations classiques continuent de sélectionner `payload`. Conservez l’identifiant applicatif et la chaîne de confiance de signature existants dans les deux modes.
+
+Pour la validation, appelez le véritable menu/bouton de mise à jour de l’application, choisissez **Plus tard**, puis rouvrez-le et acceptez une mise à jour entre deux versions de test signées. Vérifiez la fermeture normale, un nouveau processus/version de l’application, `--cy-updated-from`, la confirmation du bon démarrage si elle est activée, puis le même document et les mêmes réglages après relance. Un test de l’updater autonome seul ne démontre pas que l’application l’appelle correctement. Le pilote Linux facultatif `tests/e2e_linux/cymd_portable.py` exerce ce parcours avec une vraie compilation CyMD compatible portable ; ses prérequis figurent dans `tests/e2e_linux/REAL_APP.md`.
 
 ## Préparer la CI et la distribution {#ci}
 

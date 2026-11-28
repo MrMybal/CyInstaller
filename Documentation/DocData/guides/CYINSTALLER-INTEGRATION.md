@@ -164,9 +164,33 @@ The returned process handle means the window was started, not that an update was
 
 For a portable distribution, keep the same process adapter pointing to the engine in **that copy's** `_cyinstall/` folder. Local `check`, `startup`, `confirm` and `cyinstall-ui update ui --wait-pid <PID> --relaunch` calls autodetect the portable receipt. Do not resolve a global installation by application ID or start Studio to perform an update. A user can also launch the bundled `CyInstallerUpdate` directly (`.exe` on Windows).
 
+If the application reads engine metadata, distinguish the two layouts: a managed portable copy has `_cyinstall/portable.json` with `portable_format: 1` and the matching `app_id`, plus `_cyinstall/app-install.json` with `portable: true` and `install_dir: "."`. Resolve that relative directory and its `paths` against the actual portable root, never the working directory. Ordinary installed copies retain their absolute installation path. Do not reject a valid managed portable copy merely because a framework identifies it as portable; validate the marker, application identity, local engine and path boundaries. These files are produced by CyInstaller; do not manufacture a receipt in the application.
+
 Adapt your application's own storage to the directories declared under `portable` (defaults: `UserData/config`, `data`, `cache`, `logs`), relative to its actual application root. Store additional user directories in `portable.preserve`. CyInstaller protects these directories during update/rollback; it cannot redirect arbitrary application writes from AppData or the home directory. Config/data paths must stay stable. Ship any required runtime as portable files because portable operations do not install prerequisites or run hooks/system integrations.
 
+Reuse the application's existing portable data directories when present. For Electron, set `userData`, `sessionData` and `logs` to the declared local configuration/cache/log directories **before** creating sessions or windows. Read the portable layout before constructing the update adapter. Other frameworks must likewise configure their storage before initialization. Reject paths escaping the portable root, including through symbolic links. Keep an explicit data-migration procedure if an old portable layout must change; do not silently move or erase existing user data.
+
+Merge this fragment into the application manifest, enabling only its declared, supported platforms and replacing the directories with the application's actual portable layout:
+
+```json
+{
+  "portable": {
+    "windows": true,
+    "linux": true,
+    "config": "UserData/config",
+    "data": "UserData/data",
+    "cache": "UserData/cache",
+    "logs": "UserData/logs",
+    "preserve": ["profiles"]
+  }
+}
+```
+
 Enable each portable target in Studio or the manifest, optionally provide a separate portable-ready build, then publish the full signed release set described in [portable publishing](../../Documentation.html#/en/publishing/portable). Test two extracted copies alongside an installed version, move a copy, update it from its own engine, verify user data, and exercise rollback after a second move. None of these operations should modify the installed version or the other portable copy.
+
+Use `release --portable-app-dir` when the portable-ready build differs from the installed build. Publish `*-portable.zip`, `*-portable-payload.zip`, the engine archive, application manifest, signed `update.json` and the other generated release assets together. Portable copies select `portable_payload`; normal installations keep selecting `payload`. Preserve the existing application ID and signing trust chain for both modes.
+
+For acceptance, invoke the application's actual update menu/button, choose **Later**, then reopen it and accept an update between two signed test versions. Verify normal closure, a new application process/version, `--cy-updated-from`, healthy-startup confirmation when enabled, and the same document and settings after relaunch. A standalone updater test alone does not establish that the application invokes it correctly. The optional Linux driver `tests/e2e_linux/cymd_portable.py` exercises this route with a real portable-ready CyMD build; its requirements are documented in `tests/e2e_linux/REAL_APP.md`.
 
 <a id="app-adoption--ci"></a>
 
@@ -215,11 +239,16 @@ Start with the real existing updater and installer. Find their startup hooks, ti
 | Current installation | Next action |
 | --- | --- |
 | Valid CyInstaller installation with the same `app.id` | Use its installed engine to update; do not run a second fresh installation. |
-| Existing application installed by another system, or a portable copy | Perform a first CyInstaller setup installation and preserve the relevant data. |
+| Valid CyInstaller portable copy with the same `app.id` | Update through that copy's local engine, preserving its portable state and data. |
+| Existing application installed by another system | Perform a first CyInstaller setup installation and preserve the relevant data. |
+| Existing portable application using another updater or no updater | Distribute the first trusted CyInstaller portable archive, extract into a separate folder and transfer the relevant portable data explicitly. Keep the distribution portable. |
 | Expected CyInstaller installation with missing engine/registration | Offer repair or the known setup; do not synthesize a receipt or resume an old updater. |
+| Expected CyInstaller portable copy with missing engine/state | Restore a known portable archive while preserving its local user data; do not use installed-mode repair or fabricate portable state. |
 | Explicit developer build | Disable automatic updating or use an isolated test installation. |
 
 Copying `cyinstall` into a folder does not create a managed installation. The installer establishes the receipt, trusted key, `_cyinstall/app-install.json` and system registrations. `repair --dir` can recover an already managed installation with missing receipt data; it is not an importer for arbitrary legacy installations. Let the engine manage its metadata.
+
+For portable distributions, `cyinstall release` creates the initial `*-portable.zip` with its engine, marker, trusted key and relative receipt already present, without system registration. Use that generated archive as the first handoff for an old portable application. Preserve the existing application ID/signing trust where applicable, map its old data directories explicitly, then connect the application to the local engine as described in [portable integration](#app-adoption--portable). Subsequent updates use the signed portable payload. The setup/destination/legacy-cleanup procedures below concern installed applications; portable updates do not run those system-integration actions.
 
 The old installed application cannot read the new update protocol before it has been upgraded. There are two practical handoffs:
 

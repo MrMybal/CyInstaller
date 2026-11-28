@@ -5,7 +5,7 @@ description: Establish one update provider, package the application and connect 
 section: Developers
 parent: quickstart
 order: 105
-revision: 3
+revision: 4
 previous: quickstart
 next: updater-migration
 ---
@@ -144,9 +144,33 @@ The returned process handle means the window was started, not that an update was
 
 For a portable distribution, keep the same process adapter pointing to the engine in **that copy's** `_cyinstall/` folder. Local `check`, `startup`, `confirm` and `cyinstall-ui update ui --wait-pid <PID> --relaunch` calls autodetect the portable receipt. Do not resolve a global installation by application ID or start Studio to perform an update. A user can also launch the bundled `CyInstallerUpdate` directly (`.exe` on Windows).
 
+If the application reads engine metadata, distinguish the two layouts: a managed portable copy has `_cyinstall/portable.json` with `portable_format: 1` and the matching `app_id`, plus `_cyinstall/app-install.json` with `portable: true` and `install_dir: "."`. Resolve that relative directory and its `paths` against the actual portable root, never the working directory. Ordinary installed copies retain their absolute installation path. Do not reject a valid managed portable copy merely because a framework identifies it as portable; validate the marker, application identity, local engine and path boundaries. These files are produced by CyInstaller; do not manufacture a receipt in the application.
+
 Adapt your application's own storage to the directories declared under `portable` (defaults: `UserData/config`, `data`, `cache`, `logs`), relative to its actual application root. Store additional user directories in `portable.preserve`. CyInstaller protects these directories during update/rollback; it cannot redirect arbitrary application writes from AppData or the home directory. Config/data paths must stay stable. Ship any required runtime as portable files because portable operations do not install prerequisites or run hooks/system integrations.
 
+Reuse the application's existing portable data directories when present. For Electron, set `userData`, `sessionData` and `logs` to the declared local configuration/cache/log directories **before** creating sessions or windows. Read the portable layout before constructing the update adapter. Other frameworks must likewise configure their storage before initialization. Reject paths escaping the portable root, including through symbolic links. Keep an explicit data-migration procedure if an old portable layout must change; do not silently move or erase existing user data.
+
+Merge this fragment into the application manifest, enabling only its declared, supported platforms and replacing the directories with the application's actual portable layout:
+
+```json
+{
+  "portable": {
+    "windows": true,
+    "linux": true,
+    "config": "UserData/config",
+    "data": "UserData/data",
+    "cache": "UserData/cache",
+    "logs": "UserData/logs",
+    "preserve": ["profiles"]
+  }
+}
+```
+
 Enable each portable target in Studio or the manifest, optionally provide a separate portable-ready build, then publish the full signed release set described in [portable publishing](doc:publishing#portable). Test two extracted copies alongside an installed version, move a copy, update it from its own engine, verify user data, and exercise rollback after a second move. None of these operations should modify the installed version or the other portable copy.
+
+Use `release --portable-app-dir` when the portable-ready build differs from the installed build. Publish `*-portable.zip`, `*-portable-payload.zip`, the engine archive, application manifest, signed `update.json` and the other generated release assets together. Portable copies select `portable_payload`; normal installations keep selecting `payload`. Preserve the existing application ID and signing trust chain for both modes.
+
+For acceptance, invoke the application's actual update menu/button, choose **Later**, then reopen it and accept an update between two signed test versions. Verify normal closure, a new application process/version, `--cy-updated-from`, healthy-startup confirmation when enabled, and the same document and settings after relaunch. A standalone updater test alone does not establish that the application invokes it correctly. The optional Linux driver `tests/e2e_linux/cymd_portable.py` exercises this route with a real portable-ready CyMD build; its requirements are documented in `tests/e2e_linux/REAL_APP.md`.
 
 ## Prepare CI and distribution {#ci}
 

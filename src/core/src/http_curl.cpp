@@ -14,6 +14,7 @@
 #include "sys.hpp"
 
 #include <dlfcn.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -107,6 +108,7 @@ struct Transfer {
     const std::function<bool(uint64_t, uint64_t)>* progress = nullptr;
     bool                                       cancelled = false;
     bool                                       too_large = false;
+    bool                                       write_failed = false;   // the local file, not the network
 };
 
 bool is_redirect(long s) { return s == 301 || s == 302 || s == 303 || s == 307 || s == 308; }
@@ -144,7 +146,10 @@ size_t on_body(char* data, size_t size, size_t n, void* user)
         if (t.text && t.status != 200 && !is_redirect(t.status) && t.text->size() < (1u << 20)) t.text->append(data, bytes);
         return bytes;   // the body of a redirect or an error is not kept (except small error bodies for get_text)
     }
-    if (t.file && std::fwrite(data, 1, bytes, t.file) != bytes) return 0;
+    if (t.file && std::fwrite(data, 1, bytes, t.file) != bytes) {
+        t.write_failed = true;
+        return 0;
+    }
     if (t.text) {
         t.text->append(data, bytes);
         if (t.text->size() > (64u << 20)) {
@@ -167,8 +172,8 @@ public:
     void download(const std::string& url, const fs::path& destination, const DownloadOptions& options) override
     {
         fs::create_directories(destination.parent_path());
-        fs::path part = destination;
-        part += ".part";
+        fs::path part = destination;   // one partial file per process: two downloads never write into each other
+        part += "." + std::to_string(::getpid()) + ".part";
         std::FILE* f = sys::open_file(part, "wb");
         if (!f) throw Error(ExitCode::Error, "cannot write " + path_to_utf8(part));
         Transfer t;
@@ -182,8 +187,12 @@ public:
             fs::remove(part, ec);
             throw;
         }
-        std::fclose(f);
+        const bool      flushed = std::fclose(f) == 0;
         std::error_code ec;
+        if (!flushed) {
+            fs::remove(part, ec);
+            throw Error(ExitCode::Error, "cannot write the downloaded file (is the disk full?)");
+        }
         if (t.status != 200) {
             fs::remove(part, ec);
             throw Error(ExitCode::NetworkError, "HTTP " + std::to_string(t.status) + " for " + url);
@@ -193,8 +202,13 @@ public:
             throw Error(ExitCode::NetworkError,
                         "incomplete download (" + std::to_string(t.received) + " of " + std::to_string(t.content_length) + " bytes)");
         }
-        if (!sys::rename_path(part, destination, true))
-            throw Error(ExitCode::Error, "cannot move downloaded file to " + path_to_utf8(destination));
+        try {
+            if (!sys::rename_path(part, destination, true))
+                throw Error(ExitCode::Error, "cannot move downloaded file to " + path_to_utf8(destination));
+        } catch (...) {
+            fs::remove(part, ec);
+            throw;
+        }
     }
 
     HttpTextResponse get_text(const std::string& url, const std::vector<std::pair<std::string, std::string>>& headers,
@@ -252,6 +266,8 @@ private:
             c.easy_cleanup(easy);
 
             if (t.cancelled) throw Error(ExitCode::Cancelled, "download cancelled");
+            // A full disk is not "offline": callers fall back to their cache on a network error only.
+            if (t.write_failed) throw Error(ExitCode::Error, "cannot write the downloaded file (is the disk full?)");
             if (rc != CURLE_OK && !t.too_large)
                 throw Error(ExitCode::NetworkError, "request failed for " + url + ": " + c.easy_strerror(rc));
             if (is_redirect(t.status)) {

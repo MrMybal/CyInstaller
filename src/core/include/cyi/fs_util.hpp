@@ -10,7 +10,7 @@ namespace cyi {
 
 namespace fs = std::filesystem;
 
-// Writes to "<file>.tmp" then atomically replaces `file`.
+// Writes to a temporary file beside `file`, has its data written to the disk, then atomically replaces `file`.
 void write_text_atomic(const fs::path& file, const std::string& content);
 void write_json_atomic(const fs::path& file, const nlohmann::json& value);
 

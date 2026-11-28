@@ -54,6 +54,13 @@ if(NOT WIN32)
     endif()
     add_test(NAME portable COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_portable.py")
     add_test(NAME messages COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_messages.py")
+    # Defects found by the audit of 2026-11-28 (registry values, removed components, offline apply,
+    # damaged or lost receipt, simultaneous checks, journal cost, cache verification).
+    add_test(NAME e2e_regressions
+        COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/e2e_regressions.py"
+                --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"
+                --work-dir "${CMAKE_CURRENT_BINARY_DIR}/e2e_regressions")
+    set_tests_properties(e2e_regressions PROPERTIES TIMEOUT 900)
     # The binaries only need glibc (no libstdc++, libgcc or libcurl); CYI_MAX_GLIBC also bounds its
     # version (tools/build_linux_portable.sh sets 2.28).
     set(CYI_MAX_GLIBC "" CACHE STRING "Linux: newest glibc version the binaries may need (empty: not checked)")
@@ -118,6 +125,14 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME messages COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_messages.py")
     # The portable sources call no operating system API directly (tools/check_portable.py).
     add_test(NAME portable COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/check_portable.py")
+    # Defects found by the audit of 2026-11-28 (registry values, removed components, offline apply,
+    # damaged or lost receipt, simultaneous checks, journal cost, cache verification).
+    add_test(NAME e2e_regressions
+        COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/e2e_regressions.py"
+                --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"
+                --work-dir "${CMAKE_CURRENT_BINARY_DIR}/e2e_regressions")
+    set_tests_properties(e2e_regressions PROPERTIES TIMEOUT 900)
+    list(APPEND _cyi_serial_tests e2e_regressions)
 endif()
 if(CYI_BUILD_UI)
     # Publication: `cyinstall release` (needs cyinstall-ui.exe for the setups), then the client header.

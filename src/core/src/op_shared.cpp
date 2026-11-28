@@ -363,8 +363,22 @@ json current_options(const Manifest& m, const Receipt& r)
     return merge_option_values(m, defaults, known, ignored);
 }
 
-Opened open_installation(const std::string& app_id, std::optional<Scope> scope, bool require_admin)
+void recover_interrupted(const std::string& app_id, std::optional<Scope> scope, EventSink& events)
 {
+    for (const Scope s : {Scope::User, Scope::Machine}) {
+        if (scope && *scope != s) continue;
+        if (portable_root() && (s != Scope::User || app_id != portable_app_id())) continue;
+        if (s == Scope::Machine && !has_admin_rights_for_machine()) continue;   // nothing may be written there
+        std::error_code ec;
+        if (!fs::exists(transaction_file(s, app_id), ec)) continue;
+        OperationLock lock(s, app_id, "recover");   // a journal that belongs to a running operation is not touched
+        Transaction::recover(s, app_id, events);
+    }
+}
+
+Opened open_installation(const std::string& app_id, std::optional<Scope> scope, EventSink& events, bool require_admin)
+{
+    recover_interrupted(app_id, scope, events);
     auto r = find_installed(app_id, scope);
     if (!r) throw Error(ExitCode::NotInstalled, app_id + " is not installed");
     if (require_admin && r->scope == Scope::Machine && !has_admin_rights_for_machine())
@@ -391,10 +405,16 @@ void schedule_leftover_backups(const Receipt& r)
 void remove_obsolete_integrations(const Receipt& r, const std::vector<json>& old_records,
                                   const std::vector<json>& new_records, Transaction& tx, EventSink& ev)
 {
-    std::set<std::string> keep;
-    for (const auto& rec : new_records) keep.insert(integration_key(rec));
+    const auto registry_key_of = [](const json& rec) { return rec.value("hive", "") + "|" + to_lower_ascii(rec.value("key", "")); };
+    std::set<std::string> keep, owned_keys;
+    for (const auto& rec : new_records) {
+        keep.insert(integration_key(rec));
+        if (rec.value("type", "") == "registry_key") owned_keys.insert(registry_key_of(rec));
+    }
     for (auto it = old_records.rbegin(); it != old_records.rend(); ++it) {
         if (keep.count(integration_key(*it))) continue;
+        // A value of a key the new records hold as a whole was just written again: it is not obsolete.
+        if (it->value("type", "") == "registry_value" && owned_keys.count(registry_key_of(*it))) continue;
         remove_integration_undoable(*it, tx, app_state_dir(r.scope, r.app_id) / L"integrations.cy-backup", ev);
         ev.log(LogLevel::Info, "removed " + describe_integration(*it));
     }

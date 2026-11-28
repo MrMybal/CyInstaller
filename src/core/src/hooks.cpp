@@ -37,8 +37,18 @@ std::vector<std::pair<std::wstring, std::wstring>> hook_environment(const HookCo
 std::pair<fs::path, std::wstring> hook_command(const fs::path& file, const std::vector<std::string>& args,
                                                const Variables& vars)
 {
-    std::wstring extra;
-    for (const auto& a : args) extra += (extra.empty() ? L"" : L" ") + quote_argument(widen(vars.resolve(a)));
+    // A .cmd/.bat script is run by cmd.exe, which cuts an unquoted argument at & | < > ^ ( ):
+    // such an argument ("C:\R&D\Data") is always put between quotes.
+    const std::string ext    = to_lower_ascii(path_to_utf8(file.extension()));
+    const bool        by_cmd = ext == ".cmd" || ext == ".bat";
+    std::wstring      extra;
+    for (const auto& a : args) {
+        const std::wstring value  = widen(vars.resolve(a));
+        std::wstring       quoted = quote_argument(value);
+        if (by_cmd && quoted == value && value.find_first_of(L"&|<>^()") != std::wstring::npos)
+            quoted = L"\"" + value + (value.back() == L'\\' ? L"\\" : L"") + L"\"";
+        extra += (extra.empty() ? L"" : L" ") + quoted;
+    }
     return script_command(file, extra);
 }
 
@@ -55,7 +65,14 @@ void run_hook_def(std::string_view label, const HookDef& hook, const Variables& 
 
     const fs::path file = vars.resolve_path(hook.run);
     std::error_code ec;
-    if (!fs::exists(file, ec)) return fail("file not found: " + path_to_utf8(file));
+    if (!fs::exists(file, ec)) {
+        // An uninstallation is never blocked by a hook whose file is gone (damaged installation).
+        if (hc.operation == "uninstall") {
+            events.log(LogLevel::Warn, "hook " + std::string(label) + " skipped: file not found: " + path_to_utf8(file));
+            return;
+        }
+        return fail("file not found: " + path_to_utf8(file));
+    }
 
     events.step("hooks", StepStatus::Start, "Running " + std::string(label));
 

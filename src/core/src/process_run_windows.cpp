@@ -213,11 +213,11 @@ RunResult run_elevated(const fs::path& exe, const std::wstring& args, const fs::
     const auto ms = static_cast<DWORD>(std::min<long long>(timeout.count() * 1000LL, 0x7FFFFFFFLL));
     if (WaitForSingleObject(process.get(), ms) == WAIT_TIMEOUT) {
         result.timed_out = true;
-        TerminateProcess(process.get(), 1);
+        if (TerminateProcess(process.get(), 1)) WaitForSingleObject(process.get(), 5000);
     }
     DWORD code = 1;
     GetExitCodeProcess(process.get(), &code);
-    result.exit_code = static_cast<int>(code);
+    result.exit_code = code == STILL_ACTIVE ? -1 : static_cast<int>(code);   // could not be stopped: no exit code yet
     return result;
 }
 
@@ -292,7 +292,8 @@ std::pair<fs::path, std::wstring> script_command(const fs::path& file, const std
                 L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + quote_argument(file.wstring()) + extra};
     }
     if (ext == ".cmd" || ext == ".bat") {
-        return {system_directory() / L"cmd.exe", L"/d /s /c \"" + quote_argument(file.wstring()) + extra + L"\""};
+        // Always between quotes: a path with & ( ) or ^ and no space would be cut by cmd.exe.
+        return {system_directory() / L"cmd.exe", L"/d /s /c \"\"" + file.wstring() + L"\"" + extra + L"\""};
     }
     return {file, args};
 }
@@ -314,10 +315,16 @@ std::pair<fs::path, std::wstring> environment_wrapper(const fs::path& dir, const
         for (char c : value) escaped += (c == '%') ? std::string("%%") : std::string(1, c);
         script += "set \"" + narrow(k) + "=" + escaped + "\"\r\n";
     }
-    if (!working_dir.empty()) script += "cd /d \"" + narrow(working_dir.wstring()) + "\"\r\n";
-    script += narrow(quote_argument(exe.wstring())) + " " + narrow(args) + "\r\nexit /b %errorlevel%\r\n";
+    const auto percent = [](const std::string& text) {   // % is special in a .cmd file
+        std::string out;
+        for (char c : text) out += (c == '%') ? std::string("%%") : std::string(1, c);
+        return out;
+    };
+    if (!working_dir.empty()) script += "cd /d \"" + percent(narrow(working_dir.wstring())) + "\"\r\n";
+    script += "\"" + percent(narrow(exe.wstring())) + "\" " + percent(narrow(args)) + "\r\nexit /b %errorlevel%\r\n";
     write_text_atomic(file, script);
-    return {system_directory() / L"cmd.exe", L"/d /c " + quote_argument(file.wstring())};
+    // /s and outer quotes: the path is taken as it is, even with & ( ) or ^ in it.
+    return {system_directory() / L"cmd.exe", L"/d /s /c \"\"" + file.wstring() + L"\"\""};
 }
 
 } // namespace cyi

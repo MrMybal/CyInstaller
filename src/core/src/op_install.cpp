@@ -63,6 +63,69 @@ uint64_t check_archive(const fs::path& payload, const Manifest& m, const std::ve
     return total;
 }
 
+// The folder already holds this application, but its receipt is gone (lost or damaged state folder):
+// the setup takes the installation over instead of refusing a folder that is not empty. The receipt
+// is rebuilt from the folder, then the package of the setup repairs it (same version) or updates it
+// (newer package). Nothing when the folder is not an installation of this application.
+std::optional<json> take_over_existing(const Manifest& m, const Receipt& wanted, const SemVer& version, const InstallRequest& req,
+                                       OperationContext& ctx)
+{
+    std::error_code ec;
+    const fs::path  marker = wanted.install_dir / kEngineFolder / L"app-install.json";
+    if (!fs::exists(marker, ec)) return std::nullopt;
+    std::optional<SemVer> left;
+    try {
+        const json info = read_json_file(marker);
+        if (!info.is_object() || info.value("app_id", json()) != json(m.app.id)) return std::nullopt;
+        if (info.contains("version") && info["version"].is_string()) left = SemVer::parse(info["version"].get<std::string>());
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+    const bool local_package = !req.payload.empty() && req.payload.rfind("http", 0) != 0;
+    if (!left || !local_package) return std::nullopt;
+
+    ctx.events.log(LogLevel::Warn, m.app.name + " is already in " + path_to_utf8(wanted.install_dir) +
+                                       " without its installation record: taking this installation over");
+    RepairRequest repair;
+    repair.app_id                   = m.app.id;
+    repair.scope                    = wanted.scope;
+    repair.payload                  = req.payload;
+    repair.payload_sha256           = req.payload_sha256;
+    repair.install_dir              = wanted.install_dir;
+    repair.full                     = true;
+    repair.engine_dir               = req.engine_dir;
+    repair.install_prereqs          = req.install_prereqs;
+    repair.install_optional_prereqs = req.install_optional_prereqs;
+    repair.prereqs_decided          = req.prereqs_decided;
+
+    json result;
+    if (*left == version) {
+        result = run_repair(repair, ctx);   // rebuilds the receipt, then restores every file of the package
+    } else if (*left < version) {
+        const Receipt rebuilt = detail::rebuild_lost_receipt(repair, ctx.events);
+        PackageUpdateRequest update;
+        update.app_id                   = m.app.id;
+        update.scope                    = rebuilt.scope;
+        update.manifest_file            = req.manifest_file;
+        update.payload_file             = fs::absolute(path_from_utf8(req.payload));
+        update.version                  = version.to_string();
+        update.engine_dir               = req.engine_dir;
+        update.install_prereqs          = req.install_prereqs;
+        update.install_optional_prereqs = req.install_optional_prereqs;
+        update.prereqs_decided          = req.prereqs_decided;
+        result = run_update_from_package(update, ctx);
+    } else {
+        const Receipt rebuilt = detail::rebuild_lost_receipt(repair, ctx.events);
+        throw Error(ExitCode::AlreadyInstalled, m.app.name + " " + rebuilt.version + " is already installed in " +
+                                                    narrow(rebuilt.install_dir.wstring()));
+    }
+    result["taken_over"]      = true;
+    result["scope"]           = to_string(wanted.scope);
+    result["install_dir"]     = path_to_utf8(wanted.install_dir);
+    result["main_executable"] = path_to_utf8(wanted.install_dir / path_from_utf8(m.target().main_executable));
+    return result;
+}
+
 } // namespace
 
 json run_install_from_release(const InstallRequest& req, OperationContext& ctx);   // op_update.cpp
@@ -81,6 +144,10 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
 
     const auto version = SemVer::parse(req.version);
     if (!version) throw Error(ExitCode::InvalidArgs, "invalid version \"" + req.version + "\" (expected x.y.z)");
+
+    // An installation that died half-way (power loss, process killed) is undone first: its files
+    // without a receipt would otherwise make this one fail with "the folder is not empty".
+    detail::recover_interrupted(m.app.id, std::nullopt, ctx.events);
 
     if (auto existing = find_installed(m.app.id))
         throw Error(ExitCode::AlreadyInstalled, m.app.name + " " + existing->version + " is already installed in " +
@@ -134,6 +201,7 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
     vars.set_path("paths.cache", r.paths.cache);
     vars.set_path("paths.logs", r.paths.logs);
     for (const auto& e : m.paths.extra) r.paths.extra.emplace_back(vars.resolve_path(e.path), e.category);
+    if (auto taken_over = take_over_existing(m, r, *version, req, ctx)) return *taken_over;
     check_install_dir(m, r.scope, r.install_dir);
 
     // --- Operation ----------------------------------------------------------------------------
@@ -216,7 +284,13 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
         for (const auto& f : files) r.files.push_back({f.path, f.sha256, f.size, detail::component_of(m, f.path)});
         ctx.cancel.throw_if_cancelled();
 
-        detail::run_hook("pre_install", m, vars, hc, staging, ev);
+        // The files are still in the extraction folder: {install_dir} designates it for this hook, so
+        // that a script of the package ("{install_dir}/_hooks/...") is found.
+        {
+            Variables staged = vars;
+            staged.set_path("install_dir", staging);
+            detail::run_hook("pre_install", m, staged, hc, staging, ev);
+        }
 
         ev.step("apply", StepStatus::Start, "Installing files");
         fs::create_directories(r.install_dir.parent_path());

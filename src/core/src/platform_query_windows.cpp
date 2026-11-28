@@ -132,10 +132,36 @@ std::optional<std::string> authenticode_signer(const fs::path& file)
 
 fs::path find_in_path(const std::string& program)
 {
-    wchar_t      buf[MAX_PATH * 4];
-    const DWORD  n = SearchPathW(nullptr, widen(program).c_str(), L".exe", static_cast<DWORD>(std::size(buf)), buf, nullptr);
-    if (n == 0 || n >= std::size(buf)) return {};
-    return fs::path(std::wstring(buf, n));
+    // An explicit list of folders: the folder of this executable (a setup run from Downloads) and the
+    // current folder are never searched, and what an installer just added to PATH in the registry is
+    // seen without starting this process again.
+    std::wstring list;
+    const auto   add = [&](const std::wstring& value) {
+        if (value.empty()) return;
+        if (!list.empty()) list += L';';
+        list += value;
+    };
+    if (const DWORD size = GetEnvironmentVariableW(L"PATH", nullptr, 0)) {
+        std::wstring value(size, L'\0');
+        value.resize(GetEnvironmentVariableW(L"PATH", value.data(), size));
+        add(value);
+    }
+    const std::pair<HKEY, const wchar_t*> sources[] = {
+        {HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"},
+        {HKEY_CURRENT_USER, L"Environment"}};
+    for (const auto& [hive, key] : sources) {
+        std::vector<wchar_t> raw(32768);
+        DWORD                bytes = static_cast<DWORD>(raw.size() * sizeof(wchar_t));
+        if (RegGetValueW(hive, key, L"Path", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, nullptr, raw.data(), &bytes) != ERROR_SUCCESS)
+            continue;
+        std::vector<wchar_t> expanded(32768);
+        const DWORD          n = ExpandEnvironmentStringsW(raw.data(), expanded.data(), static_cast<DWORD>(expanded.size()));
+        add(n > 0 && n <= expanded.size() ? std::wstring(expanded.data()) : std::wstring(raw.data()));
+    }
+    std::vector<wchar_t> buf(32768);
+    const DWORD n = SearchPathW(list.c_str(), widen(program).c_str(), L".exe", static_cast<DWORD>(buf.size()), buf.data(), nullptr);
+    if (n == 0 || n >= buf.size()) return {};
+    return fs::path(std::wstring(buf.data(), n));
 }
 
 } // namespace cyi

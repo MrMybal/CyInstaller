@@ -121,6 +121,12 @@ std::FILE* open_file(const fs::path& file, const char* mode)
     return std::fopen(file.c_str(), m.c_str());
 }
 
+bool sync_file(std::FILE* file)
+{
+    if (!file || std::fflush(file) != 0) return false;
+    return ::fsync(::fileno(file)) == 0;
+}
+
 void set_executable(const fs::path& file, bool executable) { ::chmod(file.c_str(), executable ? 0755 : 0644); }
 
 void random_bytes(uint8_t* out, size_t size)

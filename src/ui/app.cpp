@@ -25,7 +25,8 @@ App::App(LaunchConfig cfg, Host& host) : cfg_(std::move(cfg)), host_(host), mode
         case Mode::Startup:     init_startup(); break;
         }
     } catch (const std::exception& e) {
-        fatal_ = localize_message(e.what(), cfg_.lang);
+        fatal_  = localize_message(e.what(), cfg_.lang);
+        result_ = {{"code", 1}, {"status", "error"}, {"message", fatal_}};   // what the last page and the exit code read
     }
     if (flow_.empty()) flow_ = {Page::Finish};
 }
@@ -97,7 +98,7 @@ void App::next()
         else start(Action::Rollback);
         return;
     case Page::Finish: {
-        const int code = result_.value("code", 1);
+        const int code = result_.is_object() ? result_.value("code", 1) : 1;
         if (launch_after_ && action_ == Action::Install && (code == 0 || code == 101) && cfg_.capture_dir.empty() &&
             result_.contains("main_executable")) {
             try {
@@ -255,7 +256,9 @@ void App::draw_buttons()
         cyui::ScopedDisabled d(!can_cancel);
         const std::string cancel = std::string(offer ? T("Later") : keep ? T("Keep it") : T("Cancel")) + "###cancel";
         if (cyui::button(cancel.c_str(), cyui::Variant::secondary, ImVec2(w, 0))) {
-            if (runner_.running()) runner_.cancel().cancel();
+            // Looking for an update changes nothing: Cancel simply closes the window.
+            if (runner_.running() && page() == Page::UpdateCheck) finish(static_cast<int>(ExitCode::Cancelled));
+            else if (runner_.running()) runner_.cancel().cancel();
             else if (keep) keep_current_version();
             else finish(static_cast<int>(ExitCode::Cancelled));
         }
@@ -391,7 +394,9 @@ void App::frame()
     // Window closed with the title bar button.
     if (host_.close_requested()) {
         host_.clear_close_request();
-        if (!runner_.running()) finish(page() == Page::Finish ? result_.value("code", 0) : static_cast<int>(ExitCode::Cancelled));
+        // Not while an operation changes the system; the check for an update may be left at any time.
+        if (!runner_.running() || page() == Page::UpdateCheck)
+            finish(page() == Page::Finish ? (result_.is_object() ? result_.value("code", 0) : 1) : static_cast<int>(ExitCode::Cancelled));
     }
     // An operation that finished moves to the last page.
     if (runner_.finished() && page() == Page::Progress) {
@@ -446,7 +451,7 @@ void App::autopilot()
         break;
     case Page::Finish:
         launch_after_ = false;
-        finish(result_.value("code", 0));
+        finish(result_.is_object() ? result_.value("code", 0) : 1);
         return;
     default: break;
     }

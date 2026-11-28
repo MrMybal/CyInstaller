@@ -579,7 +579,7 @@ void run_once_at_next_login(Scope scope, const std::string& name, const fs::path
         std::wstring escaped;   // % is special in a .cmd file
         for (wchar_t c : command) escaped += c == L'%' ? std::wstring(L"%%") : std::wstring(1, c);
         write_text_atomic(script, "@echo off\r\nchcp 65001 >nul\r\nstart \"\" " + narrow(escaped) + "\r\n(goto) 2>nul & del \"%~f0\"\r\n");
-        command = quote_argument((system_directory() / L"cmd.exe").wstring()) + L" /d /c " + quote_argument(script.wstring());
+        command = quote_argument((system_directory() / L"cmd.exe").wstring()) + L" /d /s /c \"\"" + script.wstring() + L"\"\"";
         if (command.size() > 259)
             throw Error(ExitCode::InvalidArgs, "the command to run after the restart is longer than 259 characters");
     }

@@ -243,6 +243,17 @@ json App::run_uninstall_task(OperationContext& ctx)
 
 json App::run_upgrade_task(OperationContext& ctx)
 {
+    // An online setup holds no package: the version it announces comes from the releases, like any update.
+    if (cfg_.payload.empty()) {
+        UpdateRequest u;
+        u.app_id          = receipt_->app_id;
+        u.scope           = receipt_->scope;
+        u.version         = cfg_.version;
+        u.engine_dir      = cfg_.engine_dir;
+        u.install_prereqs = true;
+        u.prereqs_decided = true;
+        return run_update(u, ctx);
+    }
     PackageUpdateRequest r;
     r.app_id          = receipt_->app_id;
     r.scope           = receipt_->scope;

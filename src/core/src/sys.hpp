@@ -46,6 +46,10 @@ uint64_t free_space(const fs::path& path);
 // Opens a file with a C stdio mode ("rb", "wb", "ab"): nullptr on failure.
 std::FILE* open_file(const fs::path& file, const char* mode);
 
+// Flushes a stdio file and asks the system to write its data to the disk (survives a power loss).
+// False if the data could not be written.
+bool sync_file(std::FILE* file);
+
 // Linux: makes a file executable (0755) or not (0644), as stored in a package. Nothing on Windows.
 void set_executable(const fs::path& file, bool executable);
 
@@ -58,6 +62,9 @@ void* lock_file(const fs::path& file, const std::string& content);
 void  unlock_file(void* handle) noexcept;
 
 // Gives a machine-wide folder to the system and administrators only (users read), inherited below.
+// A folder that somebody else created beforehand (another owner, a link) cannot be trusted: its
+// owner is replaced and its content, which that person may have prepared, is deleted. Throws Error
+// when the folder cannot be secured.
 void restrict_to_administrators(const fs::path& dir);
 
 } // namespace cyi::sys

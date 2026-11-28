@@ -25,7 +25,7 @@
       "homepage": "https://dotnet.microsoft.com/download/dotnet",
       "platforms": ["win-x64", "win-arm64", "win-x86"],
       "detect": [
-        { "type": "registry_names", "key": "HKLM/SOFTWARE/dotnet/Setup/InstalledVersions/{arch}/sharedfx/Microsoft.NETCore.App", "view": "64", "same_major": true }
+        { "type": "registry_names", "key": "HKLM/SOFTWARE/dotnet/Setup/InstalledVersions/{arch}/sharedfx/Microsoft.NETCore.App", "view": "both", "same_major": true }
       ],
       "source": { "type": "dotnet_release_metadata", "product": "runtime", "channel": "{channel}" },
       "verify": { "sha512_from_source": true, "authenticode_publisher": [".NET", "Microsoft Corporation"] },
@@ -38,7 +38,7 @@
       "homepage": "https://dotnet.microsoft.com/download/dotnet",
       "platforms": ["win-x64", "win-arm64", "win-x86"],
       "detect": [
-        { "type": "registry_names", "key": "HKLM/SOFTWARE/dotnet/Setup/InstalledVersions/{arch}/sharedfx/Microsoft.WindowsDesktop.App", "view": "64", "same_major": true }
+        { "type": "registry_names", "key": "HKLM/SOFTWARE/dotnet/Setup/InstalledVersions/{arch}/sharedfx/Microsoft.WindowsDesktop.App", "view": "both", "same_major": true }
       ],
       "source": { "type": "dotnet_release_metadata", "product": "windowsdesktop", "channel": "{channel}" },
       "verify": { "sha512_from_source": true, "authenticode_publisher": [".NET", "Microsoft Corporation"] },
@@ -51,7 +51,7 @@
       "homepage": "https://dotnet.microsoft.com/download/dotnet",
       "platforms": ["win-x64", "win-arm64", "win-x86"],
       "detect": [
-        { "type": "registry_names", "key": "HKLM/SOFTWARE/dotnet/Setup/InstalledVersions/{arch}/sharedfx/Microsoft.AspNetCore.App", "view": "64", "same_major": true }
+        { "type": "registry_names", "key": "HKLM/SOFTWARE/dotnet/Setup/InstalledVersions/{arch}/sharedfx/Microsoft.AspNetCore.App", "view": "both", "same_major": true }
       ],
       "source": { "type": "dotnet_release_metadata", "product": "aspnetcore-runtime", "channel": "{channel}" },
       "verify": { "sha512_from_source": true, "authenticode_publisher": [".NET", "Microsoft Corporation"] },

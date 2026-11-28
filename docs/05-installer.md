@@ -151,7 +151,29 @@ Un verrou dont le processus n'existe plus est repris automatiquement.
 Chaque étape qui modifie le système inscrit son **inverse** dans un journal de transaction en mémoire
 (et sur disque, `{cyi_state}\apps\<id>\transaction.json`, pour reprendre après un plantage).
 Si une étape échoue ou si l'utilisateur annule, les inverses sont exécutés dans l'ordre inverse.
-Au lancement suivant, un `transaction.json` orphelin déclenche ce retour arrière avant toute autre opération.
+Au lancement suivant, un `transaction.json` orphelin déclenche ce retour arrière **avant toute lecture de l'état**
+(reçu, manifeste, dossier d'installation) : une installation tuée en cours ne bloque pas la suivante.
+
+- Le journal est un fichier **une ligne JSON par enregistrement**, ajouté et écrit sur le disque à chaque inverse : son
+  coût ne dépend pas du nombre de fichiers. Une dernière ligne coupée par une coupure de courant est ignorée.
+- La validation est la ligne `{"committed":true}` : les sauvegardes ne sont supprimées qu'**après** elle. Un arrêt pendant
+  ce nettoyage laisse des sauvegardes à effacer, jamais une opération réussie à défaire.
+- Chaque transaction range ses sauvegardes dans un sous-dossier à son nom (`<…>.cy-backup/<id>/`) : ce qu'une opération
+  précédente a pu laisser ne gêne jamais la suivante.
+- Un retour arrière incomplet garde les sauvegardes et met le journal de côté (`transaction.failed.json`) ; il n'est jamais
+  rejoué automatiquement.
+
+### Reçu perdu ou endommagé
+
+Les fichiers d'état sont écrits sur le disque avant d'être renommés (pas de fichier vide après une coupure de courant).
+Si `receipt.json` est malgré tout illisible, il est mis de côté (`receipt.damaged.json`) et traité comme un reçu **perdu** :
+
+- `repair` (avec `--dir`, ou l'entrée Applications et fonctionnalités) reconstruit le reçu depuis
+  `_cyinstall/app-install.json`, puis restaure tous les fichiers du paquet ;
+- un **setup relancé** sur le même dossier reprend l'installation au lieu de refuser un dossier non vide : même version →
+  réparation complète ; version plus récente → mise à jour ; version plus ancienne → `ALREADY_INSTALLED` ;
+- un reçu reconstruit porte `"rebuilt": true` tant qu'une réparation ou une mise à jour n'a pas listé ses fichiers :
+  `verify` signale alors un problème, et une réparation interrompue reste une réparation complète la fois suivante.
 
 ### Dossier d'installation
 

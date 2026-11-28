@@ -24,6 +24,8 @@
 #include <CLI11.hpp>
 #include "cyui_include.hpp"
 
+#include <cstdio>
+
 #ifdef _WIN32
 #include <objbase.h>
 #include <shellapi.h>
@@ -83,10 +85,15 @@ bool relocate_if_inside(const fs::path& install_dir, const std::wstring& extra_a
 #endif
 }
 
-int message(const std::wstring& text, MessageIcon icon)
+// --silent: nothing is ever shown. An unattended deployment has nobody to click on a message box
+// (which would block it forever): the text goes to the error output, the exit code tells the rest.
+bool g_no_dialog = false;
+
+int message(const std::wstring& text, MessageIcon icon, int code = 2)
 {
-    show_message(text, icon);
-    return 2;
+    if (g_no_dialog) std::fprintf(stderr, "%s\n", narrow(text).c_str());
+    else show_message(text, icon);
+    return code;
 }
 
 // A machine-wide installation is maintained with administrator rights: this program starts again
@@ -117,6 +124,7 @@ int main(int argc, char** cargv)
     std::vector<std::string> args(cargv, cargv + argc);
 #endif
     prepare_process();
+    g_no_dialog = std::find(args.begin(), args.end(), "--silent") != args.end();
     // Linux, as root for someone (pkexec, sudo): their CyInstaller folders stay theirs.
     struct GiveBack {
         ~GiveBack() { give_back_user_folders(); }
@@ -210,7 +218,12 @@ int main(int argc, char** cargv)
     if (!scope.empty()) cfg.scope = scope_from_string(scope);
     if (cfg.lang.empty()) cfg.lang = ui_language();
     cfg.capture_dir    = capture_dir.empty() ? fs::path() : fs::absolute(path_from_utf8(capture_dir));
-    cfg.relocation_dir = relocated.empty() ? fs::path() : path_from_utf8(relocated);
+    // The temporary copy to delete at the end is the folder this program runs from, never another one.
+    if (!relocated.empty()) {
+        std::error_code ec;
+        if (fs::equivalent(path_from_utf8(relocated), current_executable().parent_path(), ec) && !ec)
+            cfg.relocation_dir = path_from_utf8(relocated);
+    }
     cfg.payload_sha256 = sha;
     cfg.engine_dir     = portable_root()?*portable_root()/kEngineFolder:current_executable().parent_path();
     cfg.resume_install  = resume_install.empty() ? fs::path() : path_from_utf8(resume_install);
@@ -219,6 +232,14 @@ int main(int argc, char** cargv)
     cfg.launch_args     = launch_arguments();
 
     fs::path setup_dir;   // extracted setup files, deleted at the end
+    struct SetupFiles {   // whatever the way out (an error, a refusal, the end of the window)
+        fs::path& dir;
+        ~SetupFiles()
+        {
+            std::vector<std::string> errors;
+            if (!dir.empty()) remove_tree(dir, errors);
+        }
+    } setup_files_guard{setup_dir};
     int      code = 0;
     try {
         if (*elevated) {
@@ -335,10 +356,18 @@ int main(int argc, char** cargv)
                     try {
                         code = run_install(r, ctx).value("code", 0);
                     } catch (const ElevationRequired&) {   // --scope machine: the same setup, elevated
-                        code = start_elevated(current_executable(), current_arguments(), current_executable().parent_path(), true, true);
+                        try {
+                            code = start_elevated(current_executable(), current_arguments(), current_executable().parent_path(), true, true);
+                        } catch (const Error& denied) {   // rights refused: its code (9), no message box
+                            tee.log(LogLevel::Error, denied.what());
+                            code = static_cast<int>(denied.code());
+                        }
                     } catch (const Error& e) {
                         tee.log(LogLevel::Error, e.what());
                         code = static_cast<int>(e.code());
+                    } catch (const std::exception& e) {
+                        tee.log(LogLevel::Error, e.what());
+                        code = static_cast<int>(ExitCode::Error);
                     }
                 }
                 std::vector<std::string> errors;
@@ -350,8 +379,10 @@ int main(int argc, char** cargv)
                                L"\n\nThis is the installation interface. Run a setup, or use cyinstall.exe on the command line.",
                            MessageIcon::info);
         }
+    } catch (const Error& e) {   // the documented exit code (docs/07-cli.md §4), not a generic one
+        return message(widen(localize_message(e.what(), cfg.lang)), MessageIcon::error, static_cast<int>(e.code()));
     } catch (const std::exception& e) {
-        return message(widen(e.what()), MessageIcon::error);
+        return message(widen(e.what()), MessageIcon::error, static_cast<int>(ExitCode::Error));
     }
 
     register_translations();

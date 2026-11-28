@@ -31,6 +31,10 @@ struct IntegrationContext {
     const nlohmann::json& options;
     Scope                 scope;
     std::string           lang;
+    // The records of the installation before this operation (update, repair, modify): a registry key
+    // it created stays its own when it is written again, instead of being recorded value by value
+    // because it exists by now.
+    const std::vector<nlohmann::json>* previous = nullptr;
 };
 
 // Creates the integrations whose conditions are true. Records go to `records`; their removal is

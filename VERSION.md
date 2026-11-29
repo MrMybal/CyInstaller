@@ -23,7 +23,8 @@
 ## Recent changes in 0.1.0
 
 - Studio is distributed as a Windows x64 setup, Linux x64 `.run`/`.deb` and managed portable archives for both systems. Its sidebar opens its own updater and preserves the project's normal save/close flow. Linux binaries target glibc 2.28+.
-- Studio's own releases use GitHub-only verification from `MrMybal/CyInstaller`. While the repository is private, manual downloads require access and automatic runtime updates are unavailable; they become available when it is public. Linux arm64 remains a separate source build target.
+- Studio's own releases use GitHub-only verification from `MrMybal/CyInstaller`. The repository is public and online checks/downloads use anonymous requests. Linux arm64 remains a separate source build target.
+- Windows and `.run` setups retain directory choice. Bundled integration guides preserve the application’s real name and explain migration into its normal directory. Packaging-only repairs reuse the validated application binaries.
 - `{app.main_executable}` resolves the current platform's executable for shared installer manifests and shortcuts.
 
 - Prepared updates cache the application manifest and supplied release engine alongside the payload. The verified set can be applied offline; external prerequisites or network-dependent hooks can still require a connection.

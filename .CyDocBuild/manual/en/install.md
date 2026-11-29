@@ -5,14 +5,14 @@ description: Follow the setup wizard and choose the installation scope, files an
 section: Manual
 parent: overview
 order: 10
-revision: 4
+revision: 5
 previous: overview
 next: maintenance
 ---
 
 ## Start the setup {#start}
 
-Use the setup supplied by the application's publisher for your operating system and architecture. An offline setup contains its payload. An online setup downloads the signed release and needs a network connection.
+Use the setup supplied by the application's publisher for your operating system and architecture. An offline setup contains its payload. An online setup downloads and verifies the release using the configured trust mode and needs a network connection.
 
 On Windows, open the `-setup.exe` or `-websetup.exe` file. On Linux, give the `.run` file execute permission and start it:
 

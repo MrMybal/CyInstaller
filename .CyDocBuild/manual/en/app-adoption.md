@@ -5,7 +5,7 @@ description: Establish one update provider, package the application and connect 
 section: Developers
 parent: quickstart
 order: 105
-revision: 10
+revision: 11
 previous: quickstart
 next: updater-migration
 ---
@@ -35,6 +35,8 @@ Keep one adapter/service in the application and route every update entry point t
 Record the application's permanent ID, publisher, current SemVer, target platforms, executable path, installed layout, configuration/data paths, prerequisites and existing installer. Preserve a previously established CyInstaller `app.id` and trusted signing key. A new application gets its own permanent ID; an engine version is independent of the application's version.
 
 **Keep the application's real name.** Adopting CyInstaller does not add `-CyInstaller`, `-Installer` or `-Setup` to `app.name`, the default installation folder, shortcuts or Windows uninstall display name. MonApp installs into `MonApp`. Normal defaults are `{programs}/{app.name}` and `{programfiles}/{app.name}`; omit `install.default_dir` unless the product actually needs another location. Preserve existing application IDs and user-data paths. The engine remains under `_cyinstall/` and keeps its technical executable names. See [directory migration](doc:updater-migration#directory) when the normal target is occupied or an earlier package used an incorrect suffix.
+
+These locations are proposed defaults. Set `install.allow_custom_dir: true` to preserve directory choice in Windows and Linux `.run` installers, including another writable parent directory allowed by the selected scope. The native `.deb` retains its [package-controlled location](doc:install#debian).
 
 Choose the repository named by `source.github` as the **application release repository**. It holds `update.json`, its signature when signing is enabled, payloads and platform engine assets. It can differ from the source-code repository when release files are published separately.
 

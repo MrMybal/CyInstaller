@@ -6,3 +6,4 @@
 - Installed and portable Studio distributions include their own CyInstaller updater.
 - Open Studio's update window from its sidebar; unsaved project changes use the normal save/close flow.
 - Include the complete English/French offline manual and integration guides.
+- Keep directory choice in Windows and .run installers; migration examples use the application’s real name and normal directory.

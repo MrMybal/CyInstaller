@@ -117,21 +117,22 @@ manual before distributing the first installer.
 Studio's own updates / Mises a jour du Studio
 -------------------------------------------
 FR : Installer le setup Windows, le .run/.deb Linux, ou extraire l'archive
-*-portable.zip. Dans le Studio, choisir "Mettre a jour le Studio" dans la barre
+*-portable.zip. Windows et .run permettent de choisir le dossier : Program Files
+n'est pas obligatoire. Le .deb garde son emplacement fixe controle par le paquet. Dans le Studio, choisir "Mettre a jour le Studio" dans la barre
 laterale. Les projets non enregistres utilisent la fermeture normale et sa
 demande d'enregistrement. La version portable peut aussi lancer son
 CyInstallerUpdate local. Conserver les projets portables dans Projects/ ou
 hors du dossier du programme ; Projects/ est preserve pendant les mises a jour.
-Les distributions Studio utilisent le mode GitHub sans cle sur
-MrMybal/CyInstaller. Tant que le depot est prive, le telechargement initial
-demande votre connexion GitHub et les recherches/mises a jour automatiques
-ne sont pas accessibles. Elles fonctionneront lorsque le depot sera public.
+Les distributions Studio utilisent le mode GitHub sans cle de signature.
+Le depot MrMybal/CyInstaller est public. Les recherches et telechargements en
+ligne utilisent GitHub sans identifiant embarque et sans cle de signature.
 
 EN: Install the Windows setup or Linux .run/.deb, or extract *-portable.zip.
+Windows and .run let you choose the directory; Program Files is not required.
+The .deb keeps its fixed package-owned location.
 Choose "Update Studio" in its sidebar. Unsaved projects use the normal close
 and save prompt. Portable Studio can also launch its local CyInstallerUpdate.
 Keep portable projects in Projects/ or outside the program folder; Projects/
 is preserved during updates. Studio distributions use GitHub-only verification
-from MrMybal/CyInstaller. While the repository is private, the initial download
-requires your GitHub login and automatic checks/updates are unavailable.
-They will work once the repository is public.
+from the public MrMybal/CyInstaller repository. Online checks and downloads
+use GitHub without an embedded credential or signing key.

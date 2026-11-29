@@ -8,6 +8,7 @@ Read the [application integration and migration guide](Documentation/DocData/gui
 - Never append `-CyInstaller`, `-Installer`, `-Setup`, or an installer migration label to the application's display name or default installation folder. MonApp installs into `MonApp`, not `MonApp-CyInstaller`.
 - Keep `app.name` equal to the real product name. Preserve existing `app.id`, publisher, signing authority and user-data locations. This rule does not remove CyInstaller from the real name of a product such as CyInstallerStudio.
 - Omit `install.default_dir` when the engine defaults suffice: `{programs}/{app.name}` for user installs and `{programfiles}/{app.name}` for machine installs. Preserve product-specific locations with real deployment requirements; do not invent a suffix to bypass validation.
+- Preserve directory choice with `install.allow_custom_dir: true` for Windows and Linux `.run` installers. Program Files is a proposed default, not a required parent; validate the chosen directory against permissions and scope. Native `.deb` packages keep their package-controlled location.
 - Shortcuts, Windows uninstall `DisplayName` and user-facing labels use the real application name. Keep internal registration IDs stable. Release filenames may contain the version, architecture and package format.
 - `_cyinstall/`, `cyinstall`, `cyinstall-ui` and `CyInstallerUpdate` are engine interfaces. Preserve their technical names and update references.
 

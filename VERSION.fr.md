@@ -23,7 +23,8 @@
 ## Changements récents de la version 0.1.0
 
 - Le Studio est distribué en setup Windows x64, `.run`/`.deb` Linux x64 et archives portables gérées pour les deux systèmes. Sa barre latérale ouvre son propre updater et préserve le parcours normal d’enregistrement/fermeture du projet. Les binaires Linux ciblent glibc 2.28+.
-- Les releases du Studio utilisent la vérification GitHub sans clé depuis `MrMybal/CyInstaller`. Tant que le dépôt est privé, le téléchargement manuel exige un accès et les mises à jour automatiques sont indisponibles ; elles deviennent accessibles lorsqu’il est public. Linux arm64 reste une cible de compilation distincte depuis les sources.
+- Les releases du Studio utilisent la vérification GitHub sans clé depuis `MrMybal/CyInstaller`. Le dépôt est public et les recherches/téléchargements en ligne utilisent des requêtes anonymes. Linux arm64 reste une cible de compilation distincte depuis les sources.
+- Les setups Windows et `.run` conservent le choix du dossier. Les guides embarqués préservent le vrai nom de l’application et expliquent la migration vers son dossier normal. Une correction du paquetage réutilise les binaires applicatifs validés.
 - `{app.main_executable}` résout l’exécutable de la plateforme courante pour les manifestes d’installation et raccourcis partagés.
 
 - Les mises à jour préparées mettent en cache le manifeste applicatif et le moteur fourni par la release avec le payload. Cet ensemble vérifié peut être appliqué hors ligne ; les prérequis externes ou hooks utilisant le réseau peuvent encore nécessiter une connexion.

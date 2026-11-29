@@ -5,7 +5,7 @@ description: Generate release assets with optional signing and connect an applic
 section: Developers
 parent: quickstart
 order: 130
-revision: 8
+revision: 9
 previous: integration
 next: security
 ---
@@ -144,6 +144,8 @@ Alternatively, finalize locally with `cyinstall release-sign --dir out/v1.0.0 --
 
 Get the [Studio release](https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.0) for Windows x64 or Linux x64. Windows uses an `.exe` setup; Linux offers `.run` and `.deb`. Both systems also have a managed `*-portable.zip`: extract the entire archive and start `CyInstallerStudio` (`.exe` on Windows). Linux builds require glibc 2.28+ and compatible desktop libraries.
 
+The Windows and `.run` installers let you choose the installation directory; Program Files is not required. The proposed directory uses the real name `CyInstallerStudio`. The native `.deb` has a fixed package-owned installation under `/opt/cyberalien.cyinstallerstudio`.
+
 Choose **Update Studio…** in the sidebar. This opens the updater in **Studio's own** `_cyinstall/` folder, independently of the open application project. Save changes when Studio asks to close; cancelling the save/close flow keeps the project open and prevents replacement while it is running. The portable `CyInstallerUpdate` provides the same independent update path. Keep portable projects in `Projects/`, which is preserved during updates, or outside the program folder.
 
-Studio's release manifest uses `signing.mode: github` and repository `MrMybal/CyInstaller`; no signing key or Actions job is required. While that repository is private, the initial manual download requires GitHub access and automatic runtime checks/updates are unavailable. They become available when the repository is made public. Keep the complete generated release assets together so installed and portable copies find their own platform payload and engine.
+Studio's release manifest uses `signing.mode: github` and repository `MrMybal/CyInstaller`; no signing key or Actions job is required. The repository is public: online checks and downloads use anonymous GitHub requests without an embedded credential. Keep the complete generated release assets together so installed and portable copies find their own platform payload and engine.

@@ -5,7 +5,9 @@ Studio's own manifest uses GitHub-only verification and a permanent application 
 Its bundled `_cyinstall/` engine manages Studio; the sibling `cyinstall` and
 `cyinstall-ui` executables are the tools used to package other applications.
 
-Build fresh executables on each target OS. From the repository root, using Python 3.11+:
+For a packaging-only repair, reuse the validated executables from the same release after comparing their hashes with the published payload. `package_studio.py build` packages those inputs without compiling them. Preserve the application version and regenerate all affected assets and checksums.
+
+When application code changes, build fresh executables on each target OS. From the repository root, using Python 3.11+:
 
 ```powershell
 cmake --build build --config Release --parallel
@@ -21,7 +23,8 @@ The Linux packaging machine also needs `dpkg-deb` for Debian output. Match the
 compiler build's architecture. The packaging command refuses nonempty output,
 copies explicit inputs and includes the complete offline manual and notices.
 It creates offline installers and portable/update assets without a signing key,
-remote job or publication operation. Portable projects belong in the preserved
+remote job or publication operation. Windows and `.run` installers allow a custom directory; native `.deb` packages keep
+their fixed package-owned location. Portable projects belong in the preserved
 `Projects/` directory or outside the application folder.
 
 Copy the two native output directories to one machine, then assemble their metadata:
@@ -36,8 +39,7 @@ header and writes SHA-256 checksums. Publish **all** files in the resulting fold
 together under `v<version>`. Studio is in development; that status is independent
 of the release's GitHub prerelease flag.
 
-The default destination is `MrMybal/CyInstaller`. While it is private, users with
-access can download installers and portable archives manually. Runtime checks and
-updates use anonymous requests and become available when the repository is public.
+The default destination is the public `MrMybal/CyInstaller` repository. Runtime
+checks and downloads use anonymous requests without an embedded credential.
 Publishing to a different repository with `--repo` is an initial distribution choice;
 it is not a way to redirect an already installed copy.

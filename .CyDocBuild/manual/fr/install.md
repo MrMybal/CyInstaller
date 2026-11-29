@@ -5,14 +5,14 @@ description: Parcourir le setup et choisir le périmètre, les fichiers et les r
 section: Manuel
 parent: overview
 order: 10
-sourceRevision: 4
+sourceRevision: 5
 previous: overview
 next: maintenance
 ---
 
 ## Lancer le setup {#start}
 
-Utilisez le setup fourni par l’éditeur de l’application pour votre système et votre architecture. Un setup hors ligne contient son payload. Un setup en ligne télécharge la release signée et nécessite une connexion réseau.
+Utilisez le setup fourni par l’éditeur de l’application pour votre système et votre architecture. Un setup hors ligne contient son payload. Un setup en ligne télécharge et vérifie la release selon le mode de confiance configuré et nécessite une connexion réseau.
 
 Sur Windows, ouvrez le fichier `-setup.exe` ou `-websetup.exe`. Sur Linux, donnez au fichier `.run` le droit d’exécution, puis lancez-le :
 

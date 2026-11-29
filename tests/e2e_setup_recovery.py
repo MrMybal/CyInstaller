@@ -94,7 +94,12 @@ def preserved(record, old):
 
 def remove_owned(target):
     assert target.resolve().is_relative_to(work) and not target.is_symlink()
-    shutil.rmtree(target)  # simulate an incomplete uninstall; never touch a real installation
+    for attempt in range(5):   # simulate an incomplete uninstall; never touch a real installation
+        try:
+            shutil.rmtree(target); break
+        except OSError:        # Windows: a file just written may still be held by a scanner
+            if attempt == 4: raise
+            time.sleep(0.5)
 
 def uninstall(record, old):
     engine('uninstall', '--app', app_id, '--yes')
@@ -232,12 +237,12 @@ def signed_trust():
     assert json.loads(record.read_bytes()) == old, 'reinstall weakened the signing authority'
     uninstall(record, old)
 
-def default_install(case, installer=None):
+def default_install(case, installer=None, *options):
     """The setup itself, with its default folder: what a person gets by running it."""
     global environment
     folder = work / case
     environment = dict(os.environ, CYI_SANDBOX=str(folder / 'sandbox'), CYI_TEST_NO_ELEVATION='1')
-    run(installer or setup, '--silent')
+    run(installer or setup, '--silent', *options)
     records = list((folder / 'sandbox').rglob('receipt.json'))
     assert len(records) == 1, records
     receipt = json.loads(records[0].read_bytes())
@@ -330,12 +335,98 @@ def newer_setup():
     engine('verify', '--app', app_id)
     remove_application(record)
 
+def wait_removed(target, record):
+    # Windows hands over to a detached engine copy; wait for that real process's effects.
+    deadline = time.monotonic() + 120
+    while (target.exists() or record.exists()) and time.monotonic() < deadline: time.sleep(0.1)
+    assert not target.exists() and not record.exists() and not registered()
+
+def silent_again():
+    """Run again without a window, the setup repairs what is damaged and updates an older version."""
+    program = 'RecoveryDemo' + suffix
+    folder, target, record, old = default_install('silent-again')
+    run(setup, '--silent', expected=18)                 # nothing is wrong: already installed
+    (target / program).unlink()
+    run(setup, '--silent')                              # a file is missing: put back
+    assert (target / program).is_file()
+    engine('verify', '--app', app_id)
+    (target / '_cyinstall/cyinstaller.json').unlink()
+    run(setup, '--silent')                              # the manifest copy is lost: restored
+    assert hashlib.sha256((target / '_cyinstall/cyinstaller.json').read_bytes()).hexdigest() == old['manifest_sha256']
+    engine('verify', '--app', app_id)
+    run(setup, '--silent', expected=18)
+    remove_application(record)
+    # Another version: unchanged contract. Windows leaves the update to the window, Linux updates.
+    folder, target, record, old = default_install('silent-again-other-version', older_setup)
+    run(setup, '--silent', expected=18 if win else 0)
+    assert json.loads(record.read_bytes())['version'] == ('0.9.0' if win else '1.0.0')
+    engine('verify', '--app', app_id)
+    remove_application(record)
+
+def lost_receipt_uninstall():
+    """The receipt is lost: the application is still removed, from the system settings or the command line."""
+    installed_engine = lambda target, name: target / '_cyinstall' / (name + suffix)
+    folder, target, record, old = default_install('lost-receipt-uninstall')
+    record.unlink()
+    run(installed_engine(target, 'cyinstall-ui'), 'uninstall', '--app', app_id, '--capture-dir', folder / 'shots', '--lang', 'fr')
+    wait_removed(target, record)
+    run(setup, '--silent')                              # nor the manifest copy: command line
+    record.unlink(); (target / '_cyinstall/cyinstaller.json').unlink()
+    (target / 'written by the application.log').write_text('gone with the folder', encoding='utf-8')
+    run(installed_engine(target, 'cyinstall'), '--json', '--non-interactive', 'uninstall', '--app', app_id, '--yes')
+    wait_removed(target, record)
+    if win:                                              # only the Apps & features entry is left
+        run(setup, '--silent')
+        remove_owned(target); remove_owned(record.parent)
+        assert registered()
+        engine('uninstall', '--app', app_id, '--yes')
+        assert not registered()
+        engine('uninstall', '--app', app_id, '--yes', expected=11)
+    run(setup, '--silent')
+    engine('verify', '--app', app_id)
+    remove_application(record)
+
+def machine_scope():
+    """For all users (the sandbox stands for the elevation): the same ways out."""
+    folder, target, record, old = default_install('machine-scope', None, '--scope', 'machine')
+    assert old['scope'] == 'machine'
+    note = target / 'written by the application.log'; note.write_text('kept', encoding='utf-8')
+    engine('uninstall', '--app', app_id, '--yes')
+    assert not record.exists() and note.read_text() == 'kept'
+    run(setup, '--silent', '--scope', 'machine')        # the folder its uninstallation left
+    assert json.loads(record.read_bytes())['scope'] == 'machine' and note.read_text() == 'kept'
+    engine('verify', '--app', app_id)
+    (target / ('RecoveryDemo' + suffix)).unlink()
+    run(setup, '--silent', '--scope', 'machine')        # damaged: repaired
+    engine('verify', '--app', app_id)
+    record.unlink()
+    run(target / '_cyinstall' / ('cyinstall' + suffix), '--json', '--non-interactive', 'uninstall', '--app', app_id, '--yes')
+    deadline = time.monotonic() + 120
+    while (target.exists() or record.exists()) and time.monotonic() < deadline: time.sleep(0.1)
+    assert not target.exists() and not record.exists()
+
+def running_application():
+    """The application is open and does not close: nothing is half removed, and it works once closed."""
+    folder, target, record, old = default_install('running-application')
+    app = subprocess.Popen([str(target / ('RecoveryDemo' + suffix)), '--wait'], env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(1.0)
+        engine('uninstall', '--app', app_id, '--yes', expected=7)
+        assert json.loads(record.read_bytes()) == old and registered()
+        engine('verify', '--app', app_id)
+    finally:
+        app.kill(); app.wait()
+    remove_application(record)
+    assert not target.exists()
+
 cases = {'missing-folder': missing_folder, 'custom-folder': custom_folder, 'missing-manifest': missing_manifest,
          'invalid-manifest': lambda: missing_manifest(True), 'damaged-uninstall': damaged_uninstall,
          'trust': trust, 'locked-receipt': locked_receipt, 'failed-reinstall': failed_reinstall,
          'healthy-repair': healthy_repair, 'signed-trust': signed_trust,
          'leftover-folder': leftover_folder, 'window-takes-over': window_takes_over, 'lost-records': lost_records,
-         'older-setup': older_setup_only, 'newer-setup': newer_setup}
+         'older-setup': older_setup_only, 'newer-setup': newer_setup, 'silent-again': silent_again,
+         'lost-receipt-uninstall': lost_receipt_uninstall, 'machine-scope': machine_scope,
+         'running-application': running_application}
 assert a.case == 'all' or a.case in cases
 xserver = None
 try:
@@ -347,14 +438,22 @@ try:
         os.close(write_fd)
         assert select.select([read_fd], [], [], 30)[0], 'private Xvfb display did not start'
         number = os.read(read_fd, 128).decode().strip(); os.close(read_fd)
-        assert number.isdigit(), 'Xvfb failed to allocate a display'
-        runtime = work / 'runtime'; runtime.mkdir(mode=0o700)
-        os.environ.update(DISPLAY=':' + number, XDG_RUNTIME_DIR=str(runtime), SDL_VIDEODRIVER='x11')
-        os.environ.pop('XAUTHORITY', None); os.environ.pop('WAYLAND_DISPLAY', None)
+        if number.isdigit():
+            runtime = work / 'runtime'; runtime.mkdir(mode=0o700)
+            os.environ.update(DISPLAY=':' + number, XDG_RUNTIME_DIR=str(runtime), SDL_VIDEODRIVER='x11')
+            os.environ.pop('XAUTHORITY', None); os.environ.pop('WAYLAND_DISPLAY', None)
+        else:
+            # No private display: where the session owns the X socket folder (WSLg mounts its own,
+            # which takes no other socket), its display is used. Captured windows stay hidden.
+            xserver.kill(); xserver.wait(); xserver = None
+            assert os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'), 'Xvfb failed to allocate a display, and the session has none'
+            print('Private Xvfb unavailable: using the display of the session.', flush=True)
     for name, test in cases.items():
         if a.case not in ['all', name]: continue
         if name == 'locked-receipt' and not win:
             print('Skipped locked-receipt: Windows sharing-lock behavior.', flush=True); continue
+        if name == 'running-application' and not win:
+            print('Skipped running-application: an open application does not block on Linux.', flush=True); continue
         print('Testing', name, flush=True); test(); print('Passed', name, flush=True)
     print('Setup recovery and uninstall checks passed.', flush=True)
 finally:

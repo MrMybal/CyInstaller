@@ -282,7 +282,14 @@ int main(int argc, char** cargv)
                 cfg.app_id = *id;
                 inferred   = true;
             }
-            const auto r = find_installed(cfg.app_id, cfg.scope);
+            auto r = find_installed(cfg.app_id, cfg.scope);
+            if (!r && !*update) {   // a lost receipt does not make the application impossible to remove
+                try {
+                    r = recover_lost_receipt(cfg.app_id, cfg.scope);
+                } catch (const ElevationRequired&) {
+                    if (const auto c = elevate_for(Receipt{.app_id = cfg.app_id, .scope = Scope::Machine}, false)) return *c;
+                }
+            }
             if (!*update)
                 if (const auto c = elevate_for(r, false)) return *c;
             if (r && relocated.empty() && relocate_if_inside(r->install_dir, inferred ? L" --app " + quote_argument(widen(cfg.app_id)) : L""))
@@ -327,7 +334,10 @@ int main(int argc, char** cargv)
             }
 
             if (silent) {   // no window at all
-                if (cfg.mode != Mode::Install) {
+                // Installed already: the setup of this version, when it carries its package, repairs a
+                // damaged installation; otherwise ALREADY_INSTALLED, as before.
+                const bool again = cfg.mode != Mode::Install && installed && !cfg.payload.empty();
+                if (cfg.mode != Mode::Install && !again) {
                     code = static_cast<int>(ExitCode::AlreadyInstalled);
                 } else {
                     InstallRequest r;
@@ -362,7 +372,21 @@ int main(int argc, char** cargv)
                     CancellationToken    cancel;
                     OperationContext     ctx{tee, prompt, cancel, true, cfg.lang};
                     try {
-                        code = run_install(r, ctx).value("code", 0);
+                        if (again) {
+                            SetupAgainRequest s;
+                            s.app_id                   = cfg.app_id;
+                            s.scope                    = installed->scope;
+                            s.manifest_file            = cfg.manifest_file;
+                            s.payload                  = cfg.payload;
+                            s.payload_sha256           = cfg.payload_sha256;
+                            s.version                  = cfg.version;
+                            s.engine_dir               = cfg.engine_dir;
+                            s.install_prereqs          = install_prereqs;
+                            s.install_optional_prereqs = install_optional;
+                            code = run_setup_again(s, ctx).value("code", 0);
+                        } else {
+                            code = run_install(r, ctx).value("code", 0);
+                        }
                     } catch (const ElevationRequired&) {   // --scope machine: the same setup, elevated
                         try {
                             code = start_elevated(current_executable(), current_arguments(), current_executable().parent_path(), true, true);

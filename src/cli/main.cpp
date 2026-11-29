@@ -16,6 +16,7 @@
 #include <cyi/prompt_relay.hpp>
 #include <cyi/release.hpp>
 #include <cyi/setup_package.hpp>
+#include <cyi/sha256.hpp>
 #include <cyi/signing.hpp>
 #include <cyi/state.hpp>
 #include <cyi/portable.hpp>
@@ -490,6 +491,13 @@ struct SetupRun {
         if (installed && !folder_gone && !online && iv && sv && *iv != *sv) {
             out.insert(out.end(), {"update", "--app", id, "--from-package", path_to_utf8(s.payload), "--package-manifest",
                                    path_to_utf8(s.manifest), "--package-version", version});
+        } else if (installed && !folder_gone && !online && iv && sv && *iv == *sv && installed->package_name.empty() &&
+                   !installed->portable && installation_damaged(*installed)) {
+            // The setup of the installed version puts back what is damaged instead of answering "already installed".
+            out.insert(out.end(), {"repair", "--app", id, "--payload", path_to_utf8(s.payload)});
+            if (const std::string sha = info.value("payload_sha256", ""); !sha.empty()) out.insert(out.end(), {"--sha256", sha});
+            if (!installed->manifest_sha256.empty() && iequals(sha256_file(s.manifest), installed->manifest_sha256))
+                out.insert(out.end(), {"--manifest", path_to_utf8(s.manifest)});
         } else if (online) {
             out.insert(out.end(), {"install", "--repo", info.value("repo", ""), "--channel", info.value("channel", "stable"),
                                    "--trusted-manifest", path_to_utf8(s.manifest)});
@@ -1006,6 +1014,7 @@ int main(int argc, char** cargv)
             repair_req.scope = parse_scope(g.scope);
             repair_req.ask   = repair_interactive;
             if (!repair_dir.empty()) repair_req.install_dir = path_from_utf8(repair_dir);
+            if (!g_setup_engine_dir.empty()) repair_req.engine_dir = g_setup_engine_dir;   // a setup repairing: its engine, not the setup itself
             if (auto code = relocate_if_needed(g, repair_req.app_id, repair_req.scope)) return *code;
             return finish(session, run_repair(repair_req, session.ctx()));
         }

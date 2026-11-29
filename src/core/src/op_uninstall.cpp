@@ -115,7 +115,7 @@ size_t remove_installed_files(const Receipt& r, const UninstallRequest& req, con
             if (path_is_within(it->path(), engine)) continue;
             if (!it->is_directory(ec)) ++leftovers;
         }
-        if (leftovers > 0 && req.clean) {
+        if (leftovers > 0 && (req.clean || r.rebuilt)) {   // a rebuilt record lists no file: the folder is the application
             const DeleteDecision d = check_deletable(r.install_dir, pf, r.identity());
             if (d.allowed) {
                 errors.clear();
@@ -162,8 +162,30 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
     // What an operation that died left is undone first, then the state is read.
     detail::recover_interrupted(req.app_id, req.scope, ctx.events);
     std::optional<Receipt> found = find_installed(req.app_id, req.scope);
-    if (!found) throw Error(ExitCode::NotInstalled, req.app_id + " is not installed");
-    const Receipt& r = *found;
+    // The receipt is lost but the application is there (its folder, its Apps & features entry): it is
+    // still uninstalled, from a record rebuilt for that purpose.
+    if (!found) found = recover_lost_receipt(req.app_id, req.scope);
+    if (!found) {
+        // Nothing of the application is left but its Apps & features entry, pointing to a folder that
+        // is gone: the entry is all there is to remove.
+        bool cleared = false;
+        for (Scope s : {Scope::User, Scope::Machine}) {
+            if (req.scope && *req.scope != s) continue;
+            const auto entry = registry_location(s, "Software/Microsoft/Windows/CurrentVersion/Uninstall/" + req.app_id);
+            if (!registry_key_exists(entry)) continue;
+            const auto      where = registry_get_string(entry, "InstallLocation");
+            std::error_code gone;
+            if (where && !where->empty() && fs::symlink_status(path_from_utf8(*where), gone).type() != fs::file_type::not_found) continue;
+            if (s == Scope::Machine && !has_admin_rights_for_machine())
+                throw ElevationRequired("removing a machine-wide installation needs administrator rights: run from an elevated prompt");
+            delete_registry_key(entry);
+            cleared = true;
+        }
+        if (!cleared) throw Error(ExitCode::NotInstalled, req.app_id + " is not installed");
+        return {{"code", 0}, {"status", "ok"}, {"app_id", req.app_id}, {"leftover_registration", true},
+                {"message", "the leftover registration of " + req.app_id + " has been removed"}};
+    }
+    Receipt& r = *found;
 
     if (r.scope == Scope::Machine && !has_admin_rights_for_machine())
         throw ElevationRequired("removing a machine-wide installation needs administrator rights: run from an elevated prompt");
@@ -191,9 +213,9 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
     Transaction::recover(r.scope, r.app_id, ev);
     ev.log(LogLevel::Info, r.name + " " + r.version + " (" + std::string(to_string(r.scope)) + ") in " +
                                narrow(r.install_dir.wstring()) + (req.clean ? " - clean" : ""));
-    if (r.rebuilt && !req.clean)
-        ev.log(LogLevel::Warn, "the installation record was rebuilt and lists no file: the files of the application stay in " +
-                                   path_to_utf8(r.install_dir) + " (run repair first, or uninstall with --clean)");
+    if (r.rebuilt)
+        ev.log(LogLevel::Warn, "the installation record was rebuilt and lists no file: the whole folder " +
+                                   path_to_utf8(r.install_dir) + " is removed");
 
     // The manifest copy gives the hooks, the process rules and the legacy leftovers.
     const std::optional<Manifest> m = detail::load_installed_manifest(r);
@@ -202,6 +224,18 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
     if (m) vars = detail::receipt_variables(*m, r);
     detail::HookContext hc = detail::hook_context(r, "uninstall", ctx);
     hc.clean               = req.clean;
+
+    // A rebuilt record does not know the shortcuts and registrations either: they are those the
+    // manifest creates (the missing ones are created just to be listed, then all are removed).
+    if (r.rebuilt && m && r.integrations.empty()) {
+        try {
+            Transaction listing(r.scope, r.app_id, "uninstall");
+            apply_integrations({*m, *vars, r.options, r.scope, ctx.lang}, r.integrations, listing, ev);
+            listing.commit();
+        } catch (const std::exception& e) {
+            ev.log(LogLevel::Warn, std::string("the shortcuts and registrations of the lost record could not be listed: ") + e.what());
+        }
+    }
 
     if (m) detail::run_hook("pre_uninstall", *m, *vars, hc, r.install_dir, ev);
     detail::close_running_app(r, m ? m->processes : ProcessesConfig{}, ctx, ev);
@@ -286,6 +320,11 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
     // Removing program files is not a successful uninstall while its registration survives.
     // Keep the operation lock until the authoritative receipt has actually been removed.
     const auto registration = registry_location(r.scope, "Software/Microsoft/Windows/CurrentVersion/Uninstall/" + r.app_id);
+    try {
+        delete_registry_key(registration);   // its own entry, whether or not the record still listed it
+    } catch (const std::exception& e) {
+        ev.log(LogLevel::Warn, e.what());
+    }
     if (registry_key_exists(registration))
         throw Error(ExitCode::Error, "application files were removed, but the uninstall registration could not be cleared");
     std::error_code receipt_error;

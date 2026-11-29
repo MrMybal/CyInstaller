@@ -123,10 +123,13 @@ TEST_CASE("The root document packaged with an engine must be current at build ti
     const auto root = generate_key_pair(), release = generate_key_pair();
     SigningConfig p; p.mode = "root"; p.root_key = root.public_key; p.publisher_key = release.public_key;
     const auto file = w.dir / "cyinstaller-trust.json";
-    write_json_atomic(file, create_root_policy("example.security", root.secret_key, {release.public_key}, 1,
-                                               static_cast<int64_t>(std::time(nullptr)) + 4));   // wide enough for a loaded machine
+    const auto expires = static_cast<int64_t>(std::time(nullptr)) + 4;   // wide enough for a loaded machine
+    write_json_atomic(file, create_root_policy("example.security", root.secret_key, {release.public_key}, 1, expires));
     CHECK_NOTHROW(validate_security_resources(p, w.dir));
-    std::this_thread::sleep_for(std::chrono::milliseconds(5200));
+    // The clock the engine reads, not a fixed pause: a virtual machine may set its clock back meanwhile.
+    for (int i = 0; i < 600 && static_cast<int64_t>(std::time(nullptr)) <= expires; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    REQUIRE(static_cast<int64_t>(std::time(nullptr)) > expires);
     // What a setup or a release carries dates from its build: expired, it still installs...
     CHECK_THROWS(validate_security_resources(p, w.dir));
     CHECK_NOTHROW(validate_security_resources(p, w.dir, false));

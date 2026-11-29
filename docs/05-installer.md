@@ -178,6 +178,12 @@ Si `receipt.json` est malgré tout illisible, il est mis de côté (`receipt.dam
 - une **désinstallation qui laisse le dossier** (fichiers qu'elle n'a pas installés, fichier impossible à supprimer)
   l'enregistre dans `{cyi_state}/apps/<id>/former-install.json` : le setup suivant s'y réinstalle de la même façon
   au lieu de refuser un dossier non vide. Tout autre dossier occupé reste refusé ;
+- `uninstall` fonctionne aussi **sans reçu** : il le reconstruit depuis le dossier (ou l'entrée Applications et
+  fonctionnalités), sans réseau, même si la copie du manifeste est perdue. Un reçu reconstruit ne listant aucun
+  fichier, c'est tout le dossier de l'application qui est supprimé. S'il ne reste que l'entrée Applications et
+  fonctionnalités, pointant vers un dossier disparu, elle est retirée ;
+- un **setup relancé en silencieux** (`--silent`) sur la même version répare l'installation si elle est abîmée
+  (fichier manquant ou modifié, copie du manifeste perdue, reçu reconstruit) ; sinon `ALREADY_INSTALLED` ;
 - un reçu reconstruit porte `"rebuilt": true` tant qu'une réparation ou une mise à jour n'a pas listé ses fichiers :
   `verify` signale alors un problème, et une réparation interrompue reste une réparation complète la fois suivante.
 

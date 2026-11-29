@@ -5,7 +5,7 @@ description: Maintenir une application installée et choisir les données à con
 section: Manuel
 parent: overview
 order: 20
-sourceRevision: 5
+sourceRevision: 6
 previous: install
 next: updates
 ---
@@ -41,7 +41,7 @@ Lors de l’opération suivante concernée, CyInstaller tente de récupérer une
 
 Un `receipt.json` illisible est mis de côté sous `receipt.damaged.json`. Pour une application installée déjà gérée, `repair --dir` peut reconstruire le reçu depuis `_cyinstall/app-install.json` et le manifeste conservé, puis restaurer et inventorier le payload. Tant que cela n’est pas terminé, `verify` signale un état incomplet (`13`, avec `receipt_rebuilt` en JSON), et la modification nécessite d’abord une réparation.
 
-Relancer un setup hors ligne connu sur ce dossier géré permet également la récupération : même version pour réparer, version supérieure pour mettre à jour, version inférieure refusée. Ce mécanisme n’importe pas un ancien dossier non vide quelconque. Le dossier de l’application elle-même ne bloque jamais son setup : une désinstallation conserve les fichiers qu’elle n’a pas installés (et ceux qu’elle n’a pas pu supprimer) et mémorise ce dossier, si bien que le setup suivant s’y réinstalle en conservant ces fichiers ; une installation dont le reçu et la copie du manifeste sont tous deux perdus est réinstallée de la même façon. Si tout le dossier a disparu et que seul un setup plus ancien est disponible, sa fenêtre s’ouvre sur la maintenance pour désinstaller d’abord l’enregistrement resté en place. Le réseau peut rester nécessaire pour obtenir les fichiers de réparation si aucun paquet local n’est fourni.
+Relancer un setup hors ligne connu sur ce dossier géré permet également la récupération : même version pour réparer, version supérieure pour mettre à jour, version inférieure refusée. Ce mécanisme n’importe pas un ancien dossier non vide quelconque. Le dossier de l’application elle-même ne bloque jamais son setup : une désinstallation conserve les fichiers qu’elle n’a pas installés (et ceux qu’elle n’a pas pu supprimer) et mémorise ce dossier, si bien que le setup suivant s’y réinstalle en conservant ces fichiers ; une installation dont le reçu et la copie du manifeste sont tous deux perdus est réinstallée de la même façon. Si tout le dossier a disparu et que seul un setup plus ancien est disponible, sa fenêtre s’ouvre sur la maintenance pour désinstaller d’abord l’enregistrement resté en place. Une application dont le reçu est perdu reste désinstallable, depuis les paramètres du système ou avec `cyinstall uninstall` : un enregistrement est reconstruit pour cela et, comme il ne liste aucun fichier, tout le dossier de l’application est supprimé (les dossiers de données suivent les règles habituelles) ; une entrée restée seule dans les paramètres du système, pointant vers un dossier disparu, est simplement retirée. Relancé sans fenêtre, le setup de la version installée répare une installation abîmée et ne répond `ALREADY_INSTALLED` que si rien n’est à corriger. Le réseau peut rester nécessaire pour obtenir les fichiers de réparation si aucun paquet local n’est fourni.
 
 Les copies portables suivent un autre parcours : réextrayez une archive portable connue en préservant les dossiers locaux de données utilisateur déclarés. Les commandes de réparation, modification et désinstallation d’une installation classique ne constituent pas l’interface de maintenance portable ; voir les [mises à jour portables](doc:updates#portable).
 

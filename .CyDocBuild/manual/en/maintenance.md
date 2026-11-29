@@ -5,7 +5,7 @@ description: Maintain an installed application and control which data is retaine
 section: Manual
 parent: overview
 order: 20
-revision: 5
+revision: 6
 previous: install
 next: updates
 ---
@@ -41,7 +41,7 @@ On the next relevant operation, CyInstaller attempts recovery of an interrupted 
 
 An unreadable `receipt.json` is set aside as `receipt.damaged.json`. For an already managed installed application, `repair --dir` can rebuild the receipt from `_cyinstall/app-install.json` and the saved manifest, then restore and inventory the payload. Until this finishes, `verify` reports incomplete state (`13`, with `receipt_rebuilt` in JSON), and modification requires repair first.
 
-Reopening a known offline setup against that managed directory can also recover it: the same version repairs, a newer version updates, and an older version is refused. This does not import an arbitrary nonempty legacy folder. The folder of the application itself never blocks its setup: an uninstallation keeps the files it did not install (and any it could not delete) and remembers that folder, so the next setup installs there again and keeps those files; an installation whose receipt and manifest copy are both lost is installed over in the same way. When the whole folder is gone and only an older setup is at hand, its window opens on maintenance so that the stale registration can be uninstalled first. Network access may still be needed to obtain repair files when no local package is supplied.
+Reopening a known offline setup against that managed directory can also recover it: the same version repairs, a newer version updates, and an older version is refused. This does not import an arbitrary nonempty legacy folder. The folder of the application itself never blocks its setup: an uninstallation keeps the files it did not install (and any it could not delete) and remembers that folder, so the next setup installs there again and keeps those files; an installation whose receipt and manifest copy are both lost is installed over in the same way. When the whole folder is gone and only an older setup is at hand, its window opens on maintenance so that the stale registration can be uninstalled first. An application whose receipt is lost can still be uninstalled, from the system settings or with `cyinstall uninstall`: a record is rebuilt for that purpose and, because it lists no file, the whole application folder is removed (data folders follow the usual rules); an entry left alone in the system settings, pointing to a folder that is gone, is simply cleared. Run again without a window, the setup of the installed version repairs a damaged installation and answers `ALREADY_INSTALLED` only when nothing is wrong. Network access may still be needed to obtain repair files when no local package is supplied.
 
 Portable copies use a different recovery procedure: re-extract a known portable archive while preserving the declared local user-data folders. Installed-mode `repair`, `modify` and uninstall are not the portable maintenance interface; see [portable updates](doc:updates#portable).
 

@@ -58,6 +58,15 @@ struct VerifyReport {
 
 bool is_mutable(const Manifest* m, std::string_view path) { return m && glob_match_any(m->mutable_files, path); }
 
+// For what is looked at before any operation starts: nothing is reported.
+struct QuietSink final : EventSink {
+    void start(std::string_view, std::string_view) override {}
+    void step(std::string_view, StepStatus, std::string_view) override {}
+    void progress(std::string_view, uint64_t, uint64_t) override {}
+    void log(LogLevel, std::string_view) override {}
+    void result(const json&) override {}
+};
+
 VerifyReport verify_installation(const Receipt& r, const Manifest* m, EventSink& ev)
 {
     VerifyReport          report;
@@ -244,7 +253,33 @@ void release_payload_of(Receipt& r)
 // A lost receipt (state folder deleted, profile reset...) is rebuilt from what the installation folder
 // still holds: _cyinstall/app-install.json (version, scope, options, folders) and the manifest copy.
 // Its file list stays empty: the repair then restores every file of the package of that version.
-Receipt rebuild_receipt(const RepairRequest& req, EventSink& ev)
+// What is left to describe an installation that has neither its receipt nor a usable manifest copy:
+// enough to remove it (its folder, its scope, the name Windows shows), nothing to repair it with.
+Receipt removal_receipt(const std::string& app_id, const fs::path& dir, const json& info)
+{
+    Receipt r;
+    r.app_id  = app_id;
+    r.scope   = scope_from_string(info.value("scope", "user")).value_or(Scope::User);
+    r.version = SemVer::parse(info.value("version", "")) ? info.value("version", "") : "0.0.0";
+    const auto shown = registry_get_string(registry_location(r.scope, "Software/Microsoft/Windows/CurrentVersion/Uninstall/" + app_id),
+                                           "DisplayName");
+    r.name         = shown && !shown->empty() ? *shown : path_to_utf8(dir.filename());
+    r.channel      = info.value("channel", "stable");
+    r.arch         = system_arch();
+    r.install_dir  = dir;
+    r.installed_at = r.updated_at = utc_now_iso8601();
+    r.signing.mode = "github";   // no key is known anymore; this record is only used to remove
+    if (const json p = info.value("paths", json::object()); p.is_object())
+        for (const auto& [key, target] : {std::pair{"config", &r.paths.config}, std::pair{"data", &r.paths.data},
+                                          std::pair{"cache", &r.paths.cache}, std::pair{"logs", &r.paths.logs}})
+            if (p.contains(key) && p[key].is_string()) *target = path_from_utf8(p[key].get<std::string>());
+    r.rebuilt = true;
+    return r;
+}
+
+// `for_removal`: the receipt is only needed to uninstall or to show the installation. Nothing is asked
+// from the network, and an installation without a usable manifest copy still gets a record.
+Receipt rebuild_receipt(const RepairRequest& req, EventSink& ev, bool for_removal = false)
 {
     const auto found = find_orphan_installation(req);
     if (!found)
@@ -255,6 +290,14 @@ Receipt rebuild_receipt(const RepairRequest& req, EventSink& ev)
     if (info.contains("package"))
         throw Error(ExitCode::InvalidArgs, "the Debian registration template is missing; reinstall the trusted .deb with APT before using maintenance");
     auto loaded = load_manifest_file(dir / kEngineFolder / L"cyinstaller.json");
+    if ((!loaded.ok() || loaded.manifest->app.id != req.app_id) && for_removal) {
+        Receipt r = removal_receipt(req.app_id, dir, info);
+        if (r.scope == Scope::Machine && !has_admin_rights_for_machine())
+            throw ElevationRequired("this machine-wide installation needs administrator rights: run from an elevated prompt");
+        ev.log(LogLevel::Warn, "the receipt and the manifest copy of " + r.name + " are lost: it can only be uninstalled");
+        save_receipt(r);
+        return r;
+    }
     if (!loaded.ok() || loaded.manifest->app.id != req.app_id)
         throw Error(ExitCode::InvalidManifest, "the manifest copy in " + path_to_utf8(dir / kEngineFolder) + " is missing or invalid");
     const Manifest& m       = *loaded.manifest;
@@ -302,7 +345,7 @@ Receipt rebuild_receipt(const RepairRequest& req, EventSink& ev)
         throw ElevationRequired("this machine-wide installation needs administrator rights: run from an elevated prompt");
 
     // Without a local package, the checksum of the release package comes from its signed update.json.
-    if (req.payload.empty()) release_payload_of(r);
+    if (req.payload.empty() && !for_removal) release_payload_of(r);
     ev.log(LogLevel::Warn, "the receipt of " + r.name + " was lost: rebuilt from " + path_to_utf8(dir / kEngineFolder));
     // Marked until a repair (or an update) has put the files back and listed them: a repair that
     // fails after this point is still a full one the next time.
@@ -314,6 +357,67 @@ Receipt rebuild_receipt(const RepairRequest& req, EventSink& ev)
 } // namespace
 
 Receipt detail::rebuild_lost_receipt(const RepairRequest& req, EventSink& ev) { return rebuild_receipt(req, ev); }
+
+std::optional<Receipt> recover_lost_receipt(const std::string& app_id, std::optional<Scope> scope)
+{
+    if (portable_root()) return find_installed(app_id, scope);
+    if (auto found = find_installed(app_id, scope)) return found;
+    RepairRequest lost;
+    lost.app_id = app_id;
+    lost.scope  = scope;
+    // This engine may be the one of the installation (the Apps & features entry starts it there).
+    const fs::path exe = current_executable();
+    if (exe.parent_path().filename() == kEngineFolder) lost.install_dir = exe.parent_path().parent_path();
+    QuietSink quiet;
+    try {
+        return rebuild_receipt(lost, quiet, true);
+    } catch (const ElevationRequired&) {
+        throw;
+    } catch (const std::exception&) {
+        return std::nullopt;   // nothing of this application is found
+    }
+}
+
+bool installation_damaged(const Receipt& r)
+{
+    if (r.rebuilt) return true;
+    const auto m = detail::load_installed_manifest(r);
+    if (!m) return true;
+    QuietSink quiet;
+    return !verify_installation(r, r.package_name.empty() ? &*m : nullptr, quiet).ok();
+}
+
+json run_setup_again(const SetupAgainRequest& req, OperationContext& ctx)
+{
+    detail::recover_interrupted(req.app_id, req.scope, ctx.events);
+    const auto found = find_installed(req.app_id, req.scope);
+    if (!found) throw Error(ExitCode::NotInstalled, req.app_id + " is not installed");
+    const Receipt& r        = *found;
+    const auto     offered  = SemVer::parse(req.version);
+    const auto     recorded = SemVer::parse(r.version);
+    if (!offered) throw Error(ExitCode::InvalidArgs, "invalid version \"" + req.version + "\"");
+    const auto already = [&] {
+        return Error(ExitCode::AlreadyInstalled, r.name + " " + r.version + " is already installed in " + narrow(r.install_dir.wstring()));
+    };
+    // Another version: the window decides (update, or an explicit older version). Without one, a
+    // setup changes the version of an installation only where that is its documented behaviour (Linux).
+    if (!r.package_name.empty() || r.portable || !recorded || *offered != *recorded) throw already();
+    if (!installation_damaged(r)) throw already();
+    RepairRequest repair;
+    repair.app_id                   = r.app_id;
+    repair.scope                    = r.scope;
+    repair.payload                  = req.payload;
+    repair.payload_sha256           = req.payload_sha256;
+    repair.engine_dir               = req.engine_dir;
+    repair.install_prereqs          = req.install_prereqs;
+    repair.install_optional_prereqs = req.install_optional_prereqs;
+    repair.prereqs_decided          = true;
+    // The manifest of the setup restores a lost copy only when it is the one the installation recorded.
+    std::error_code ec;
+    if (!r.manifest_sha256.empty() && fs::is_regular_file(req.manifest_file, ec) && iequals(sha256_file(req.manifest_file), r.manifest_sha256))
+        repair.manifest_file = req.manifest_file;
+    return run_repair(repair, ctx);
+}
 
 json run_repair(const RepairRequest& req, OperationContext& ctx)
 {

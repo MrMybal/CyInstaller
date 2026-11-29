@@ -17,7 +17,7 @@ namespace cyi::ui {
 
 void App::init_maintenance()
 {
-    receipt_ = find_installed(cfg_.app_id, cfg_.scope);
+    receipt_ = recover_lost_receipt(cfg_.app_id, cfg_.scope);   // the receipt, rebuilt when it is lost
     if (!receipt_) throw Error(ExitCode::NotInstalled, cfg_.app_id + " is not installed");
     manifest_ = detail::load_installed_manifest(*receipt_);
     manifest_missing_ = !manifest_;

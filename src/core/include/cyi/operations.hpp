@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 namespace cyi {
+struct Receipt;
 
 namespace fs = std::filesystem;
 
@@ -129,6 +130,29 @@ struct RollbackRequest {
 // code 13 (VERIFY_FAILED) in the returned object instead of throwing.
 nlohmann::json run_install(const InstallRequest& request, OperationContext& ctx);
 nlohmann::json run_uninstall(const UninstallRequest& request, OperationContext& ctx);
+
+// The receipt of an installation, rebuilt when it is lost from what the installation still says
+// about itself (its folder, the Apps & features entry), without the network: enough to open the
+// maintenance window or to uninstall. nullopt when nothing of the application is found.
+std::optional<Receipt> recover_lost_receipt(const std::string& app_id, std::optional<Scope> scope);
+// True when the setup of this version has something to put back: files, registrations or records.
+bool installation_damaged(const Receipt& receipt);
+
+// The offline setup of an application that is installed, run again without a window: the setup of
+// the installed version repairs what is damaged. It answers ALREADY_INSTALLED (18) when nothing is,
+// and for another version (the window offers the update; a Linux setup updates by itself).
+struct SetupAgainRequest {
+    std::string          app_id;
+    std::optional<Scope> scope;
+    fs::path             manifest_file;
+    std::string          payload;
+    std::string          payload_sha256;
+    std::string          version;
+    fs::path             engine_dir;
+    bool                 install_prereqs          = false;
+    bool                 install_optional_prereqs = false;
+};
+nlohmann::json run_setup_again(const SetupAgainRequest& request, OperationContext& ctx);
 nlohmann::json run_verify(const VerifyRequest& request, OperationContext& ctx);
 nlohmann::json run_repair(const RepairRequest& request, OperationContext& ctx);
 nlohmann::json run_modify(const ModifyRequest& request, OperationContext& ctx);

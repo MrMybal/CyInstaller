@@ -89,13 +89,9 @@ write(project_file, settings)
 run(args.studio, '--project', project_file, '--build', '--key', key)
 release2 = project / 'out' / ('v1.1.0-' + settings['platform'])
 setup2 = next(release2.glob('*-setup.exe' if win else '*-setup.run'))
-if win:
-    run(setup2, '--silent', '--dir', install, expected=18)
-else:
-    # Linux setups update an existing version; --dir is an installation-only option.
-    # Repeating the original version tests the already-installed refusal without
-    # consuming the signed update scenario exercised below.
-    run(setups[0], '--silent', expected=18)
+# A setup of another version updates the installation, on every system: repeating the original
+# version tests the already-installed answer without consuming the signed update scenario below.
+run(setups[0], '--silent', expected=18)
 shutil.copytree(release2, work / 'releases' / 'example' / 'StudioDemo' / 'v1.1.0')
 run(installed_engine, 'check', '--app', 'example.studioacceptance', expected=100)
 run(installed_engine, 'update', '--app', 'example.studioacceptance', '--download-only', expected=102)

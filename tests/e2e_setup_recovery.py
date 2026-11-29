@@ -356,10 +356,18 @@ def silent_again():
     engine('verify', '--app', app_id)
     run(setup, '--silent', expected=18)
     remove_application(record)
-    # Another version: unchanged contract. Windows leaves the update to the window, Linux updates.
+    # Another version, the same on every system: a newer setup updates, an older one changes nothing
+    # unless a downgrade is asked for.
     folder, target, record, old = default_install('silent-again-other-version', older_setup)
-    run(setup, '--silent', expected=18 if win else 0)
-    assert json.loads(record.read_bytes())['version'] == ('0.9.0' if win else '1.0.0')
+    (target / 'written by the application.log').write_text('kept', encoding='utf-8')
+    run(setup, '--silent')
+    assert json.loads(record.read_bytes())['version'] == '1.0.0'
+    engine('verify', '--app', app_id)
+    run(older_setup, '--silent')
+    assert json.loads(record.read_bytes())['version'] == '1.0.0'
+    run(older_setup, '--silent', '--allow-downgrade')
+    assert json.loads(record.read_bytes())['version'] == '0.9.0'
+    assert (target / 'written by the application.log').read_text() == 'kept'
     engine('verify', '--app', app_id)
     remove_application(record)
 

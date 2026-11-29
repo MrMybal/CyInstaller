@@ -183,7 +183,9 @@ Si `receipt.json` est malgré tout illisible, il est mis de côté (`receipt.dam
   fichier, c'est tout le dossier de l'application qui est supprimé. S'il ne reste que l'entrée Applications et
   fonctionnalités, pointant vers un dossier disparu, elle est retirée ;
 - un **setup relancé en silencieux** (`--silent`) sur la même version répare l'installation si elle est abîmée
-  (fichier manquant ou modifié, copie du manifeste perdue, reçu reconstruit) ; sinon `ALREADY_INSTALLED` ;
+  (fichier manquant ou modifié, copie du manifeste perdue, reçu reconstruit) ; sinon `ALREADY_INSTALLED`.
+  D'une autre version, il se comporte de la même façon sous Windows et sous Linux : plus récent, il met à jour ;
+  plus ancien, il ne change rien (`up_to_date`, code 0) sauf avec `--allow-downgrade` ;
 - un reçu reconstruit porte `"rebuilt": true` tant qu'une réparation ou une mise à jour n'a pas listé ses fichiers :
   `verify` signale alors un problème, et une réparation interrompue reste une réparation complète la fois suivante.
 

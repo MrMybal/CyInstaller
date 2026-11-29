@@ -5,7 +5,7 @@ description: Parcourir le setup et choisir le périmètre, les fichiers et les r
 section: Manuel
 parent: overview
 order: 10
-sourceRevision: 5
+sourceRevision: 6
 previous: overview
 next: maintenance
 ---
@@ -56,6 +56,8 @@ Pour un déploiement administré, utilisez le setup de l’éditeur avec des ré
 ```
 
 Préparez `answers.json` avec les champs décrits dans [options et composants](doc:options#answers). Le mode silencieux ne rend pas valides un dossier interdit, une réponse incorrecte ou une élévation refusée. Pour diagnostiquer un problème, conservez le code de sortie et utilisez `--log`.
+
+Relancé sur un poste où l’application est installée, un setup silencieux se comporte de la même façon sous Windows et sous Linux. Un setup plus récent met à jour l’installation en conservant son dossier, son périmètre et ses options enregistrés ; les options d’une première installation (`--dir`, `--options`, `--set`) ne s’appliquent pas. Le setup de la version installée répare une installation abîmée, et répond `18` si rien n’est à corriger. Un setup plus ancien ne change rien et sort avec `0`, sauf si `--allow-downgrade` lui demande de remplacer la version plus récente.
 
 Après l’installation, consultez la [maintenance](doc:maintenance) et les [mises à jour](doc:updates).
 

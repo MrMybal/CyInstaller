@@ -138,9 +138,10 @@ std::optional<Receipt> recover_lost_receipt(const std::string& app_id, std::opti
 // True when the setup of this version has something to put back: files, registrations or records.
 bool installation_damaged(const Receipt& receipt);
 
-// The offline setup of an application that is installed, run again without a window: the setup of
-// the installed version repairs what is damaged. It answers ALREADY_INSTALLED (18) when nothing is,
-// and for another version (the window offers the update; a Linux setup updates by itself).
+// The offline setup of an application that is installed, run again without a window, on every
+// system: a newer setup updates; the setup of the installed version repairs what is damaged and
+// answers ALREADY_INSTALLED (18) when nothing is; an older setup changes nothing ("up_to_date")
+// unless a downgrade is asked for.
 struct SetupAgainRequest {
     std::string          app_id;
     std::optional<Scope> scope;
@@ -151,6 +152,7 @@ struct SetupAgainRequest {
     fs::path             engine_dir;
     bool                 install_prereqs          = false;
     bool                 install_optional_prereqs = false;
+    bool                 allow_downgrade          = false;   // an older setup replaces a newer version
 };
 nlohmann::json run_setup_again(const SetupAgainRequest& request, OperationContext& ctx);
 nlohmann::json run_verify(const VerifyRequest& request, OperationContext& ctx);

@@ -5,7 +5,7 @@ description: Follow the setup wizard and choose the installation scope, files an
 section: Manual
 parent: overview
 order: 10
-revision: 5
+revision: 6
 previous: overview
 next: maintenance
 ---
@@ -54,6 +54,8 @@ For managed deployment, use the publisher's setup with explicit answers:
 ```
 
 Prepare `answers.json` with the fields described in [options and components](doc:options#answers). Silent mode does not make an unsupported folder, invalid answer or denied elevation valid. For diagnosis, retain the exit code and use `--log`.
+
+Run again on a computer where the application is installed, a silent setup behaves the same on Windows and Linux. A newer setup updates the installation and keeps its recorded folder, scope and options; the options of a first installation (`--dir`, `--options`, `--set`) do not apply. The setup of the installed version repairs a damaged installation, and answers `18` when nothing is wrong. An older setup changes nothing and exits `0`, unless `--allow-downgrade` asks it to replace the newer version.
 
 After installation, see [maintenance](doc:maintenance) and [updates](doc:updates).
 

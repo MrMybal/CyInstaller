@@ -158,6 +158,8 @@ int main(int argc, char** cargv)
     app.add_option("--setup-dir", setup_files);   // Linux: the files of a .run setup, extracted by it
     app.add_option("--choice", cfg.choice);
     app.add_flag("--silent", silent);
+    bool allow_downgrade = false;
+    app.add_flag("--allow-downgrade", allow_downgrade);   // --silent, older setup: replace the newer version installed
     app.add_option("--log", log_file);
     app.add_option("--dir", dir);
     app.add_option("--options", options_file);
@@ -334,8 +336,9 @@ int main(int argc, char** cargv)
             }
 
             if (silent) {   // no window at all
-                // Installed already: the setup of this version, when it carries its package, repairs a
-                // damaged installation; otherwise ALREADY_INSTALLED, as before.
+                // Installed already: a setup that carries its package updates an older version, repairs
+                // a damaged installation of its own version, and otherwise changes nothing. The options
+                // of a first installation (--dir, --options, --set) do not apply.
                 const bool again = cfg.mode != Mode::Install && installed && !cfg.payload.empty();
                 if (cfg.mode != Mode::Install && !again) {
                     code = static_cast<int>(ExitCode::AlreadyInstalled);
@@ -383,6 +386,7 @@ int main(int argc, char** cargv)
                             s.engine_dir               = cfg.engine_dir;
                             s.install_prereqs          = install_prereqs;
                             s.install_optional_prereqs = install_optional;
+                            s.allow_downgrade          = allow_downgrade;
                             code = run_setup_again(s, ctx).value("code", 0);
                         } else {
                             code = run_install(r, ctx).value("code", 0);

@@ -399,9 +399,22 @@ json run_setup_again(const SetupAgainRequest& req, OperationContext& ctx)
     const auto already = [&] {
         return Error(ExitCode::AlreadyInstalled, r.name + " " + r.version + " is already installed in " + narrow(r.install_dir.wstring()));
     };
-    // Another version: the window decides (update, or an explicit older version). Without one, a
-    // setup changes the version of an installation only where that is its documented behaviour (Linux).
-    if (!r.package_name.empty() || r.portable || !recorded || *offered != *recorded) throw already();
+    if (!r.package_name.empty() || r.portable || !recorded) throw already();
+    if (*offered != *recorded) {
+        // Another version: updated by a newer setup; an older one changes nothing unless asked to.
+        PackageUpdateRequest update;
+        update.app_id                   = r.app_id;
+        update.scope                    = r.scope;
+        update.manifest_file            = req.manifest_file;
+        update.payload_file             = fs::absolute(path_from_utf8(req.payload));
+        update.version                  = offered->to_string();
+        update.engine_dir               = req.engine_dir;
+        update.install_prereqs          = req.install_prereqs;
+        update.install_optional_prereqs = req.install_optional_prereqs;
+        update.prereqs_decided          = true;
+        update.allow_downgrade          = req.allow_downgrade;
+        return run_update_from_package(update, ctx);
+    }
     if (!installation_damaged(r)) throw already();
     RepairRequest repair;
     repair.app_id                   = r.app_id;

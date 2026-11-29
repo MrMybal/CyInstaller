@@ -295,6 +295,10 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
         throw Error(ExitCode::Error, "application files were removed, but the installation record could not be cleared");
     const bool      keep_settings = !req.clean || !req.keep.empty();
     std::error_code ec;
+    // The folder is still there (files the setup did not install, or one it could not delete): it is
+    // remembered as the former folder of this application, so that its setup installs there again
+    // instead of refusing a folder that is not empty.
+    const bool folder_left = fs::exists(r.install_dir, ec) && !is_directory_empty(r.install_dir);
     // The per-user part (machine-wide installations) is that of the user who uninstalls.
     std::vector<fs::path> states = {app_state_dir(r.scope, r.app_id)};
     if (app_user_state_dir(r.scope, r.app_id) != states.front()) states.push_back(app_user_state_dir(r.scope, r.app_id));
@@ -304,9 +308,16 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
         for (const auto& entry : fs::directory_iterator(state, ec)) {
             const auto name = entry.path().filename().wstring();
             if (iequals(name, L"lock") || (keep_settings && iequals(name, L"settings.json"))) continue;
+            if (iequals(name, detail::kFormerInstallFile)) continue;   // rewritten or removed just below
             remove_tree(entry.path(), errors);
         }
         for (const auto& e : errors) ev.log(LogLevel::Warn, e);
+    }
+    try {
+        if (folder_left) detail::remember_former_folder(r);
+        else detail::forget_former_folder(r.scope, r.app_id);
+    } catch (const std::exception& e) {
+        ev.log(LogLevel::Warn, std::string("the folder left behind was not recorded: ") + e.what());
     }
     lock.reset();
     for (const auto& state : states) sys::remove_empty_directory(state);   // never remove a new install's files

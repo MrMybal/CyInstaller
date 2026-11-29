@@ -480,8 +480,14 @@ struct SetupRun {
         const auto        installed = find_installed(id);
         const auto        iv = installed ? SemVer::parse(installed->version) : std::nullopt, sv = SemVer::parse(version);
 
+        // The folder is gone (deleted by hand, incomplete uninstallation): nothing is there to update,
+        // the installation is done again (it keeps the recorded scope, options and data folders).
+        std::error_code folder_error;
+        const bool folder_gone = installed && !installed->portable && installed->package_name.empty() &&
+                                 fs::symlink_status(installed->install_dir, folder_error).type() == fs::file_type::not_found;
+
         std::vector<std::string> out = {args[0]};
-        if (installed && !online && iv && sv && *iv != *sv) {
+        if (installed && !folder_gone && !online && iv && sv && *iv != *sv) {
             out.insert(out.end(), {"update", "--app", id, "--from-package", path_to_utf8(s.payload), "--package-manifest",
                                    path_to_utf8(s.manifest), "--package-version", version});
         } else if (online) {

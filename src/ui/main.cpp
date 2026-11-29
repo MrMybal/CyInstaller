@@ -311,7 +311,11 @@ int main(int argc, char** cargv)
             cfg.app_id = info->value("app_id", "");
             cfg.setup  = std::move(setup);
             const auto installed = find_installed(cfg.app_id, cfg.scope);
-            const bool missing = installed && installed->package_name.empty() && detail::installation_folder_missing(*installed);
+            bool missing = installed && installed->package_name.empty() && detail::installation_folder_missing(*installed);
+            if (missing) {
+                const auto recorded = SemVer::parse(installed->version), offered = SemVer::parse(cfg.version);
+                if (!silent && recorded && offered && *offered < *recorded) missing = false;
+            }
             cfg.mode             = installed && !missing ? Mode::Maintenance : Mode::Install;
             if (missing) cfg.scope = installed->scope;
             cfg.wait_for_elevated = !setup_files.empty();

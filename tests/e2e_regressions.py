@@ -360,6 +360,45 @@ def main():
     check(code == 0 and (where / 'origin.txt').read_text() == 'publisher' and (where / 'version.txt').read_text() == '1.2.0',
           'the release signed by the publisher is installed (code %d)' % code)
 
+    # --- a folder of the application itself never blocks its installation -----------------------------
+    print('the folder an uninstallation leaves behind is installed again')
+    env = environment('occupied')
+    folder = work / 'occupied'
+    app_id = 'example.regress5'
+    man = manifest(folder, app_id)
+    pkg = package(folder, '1.0.0')
+    where, state = install_dir(env, 'Demo regress5'), state_dir(env, app_id)
+    fresh_install = lambda *extra: run(env, 'install', '--manifest', man, '--payload', pkg, '--version', '1.0.0', '--defaults', *extra)
+    check(fresh_install()[0] == 0, 'install')
+    (where / 'written by the application.log').write_text('kept', encoding='utf-8')
+    (where / 'version.txt').write_text('changed since', encoding='utf-8')     # a file of the package, modified
+    check(run(env, 'uninstall', '--app', app_id, '--yes')[0] == 0 and not (state / 'receipt.json').exists(), 'uninstall')
+    left = sorted(p.name for p in where.iterdir()) if where.exists() else []
+    check(left == ['written by the application.log'], 'only the file the setup did not install is left (%s)' % left)
+    stranger = folder / 'elsewhere' / 'Demo regress5'
+    stranger.mkdir(parents=True)
+    (stranger / 'document.txt').write_text('not ours', encoding='utf-8')
+    code, _ = fresh_install('--dir', stranger)
+    check(code == 2 and [p.name for p in stranger.iterdir()] == ['document.txt'] and not (state / 'receipt.json').exists(),
+          'another occupied folder is still refused, untouched (code %d)' % code)
+    code, result = fresh_install()
+    check(code == 0 and (where / 'written by the application.log').read_text() == 'kept' and (where / 'version.txt').read_text() == '1.0.0',
+          'the former folder is installed again and keeps its other files (code %d %s)' % (code, result.get('message', '')))
+    check(run(env, 'verify', '--app', app_id)[0] == 0, 'verify OK')
+    check(run(env, 'uninstall', '--app', app_id, '--yes')[0] == 0 and fresh_install()[0] == 0, 'and again after another uninstallation')
+
+    print('an installation whose records are all lost is installed over')
+    os.remove(state / 'receipt.json')
+    os.remove(where / '_cyinstall' / 'cyinstaller.json')
+    (where / 'obsolete.dat').write_text('from an older version', encoding='utf-8')
+    code, result = fresh_install()
+    check(code == 0 and run(env, 'verify', '--app', app_id)[0] == 0 and (where / 'obsolete.dat').exists(),
+          'installed over it, verify OK (code %d %s)' % (code, result.get('message', '')))
+    check(run(env, 'uninstall', '--app', app_id, '--yes', '--clean')[0] == 0 and not where.exists(),
+          'a complete uninstallation removes the folder')
+    check(fresh_install()[0] == 0 and run(env, 'uninstall', '--app', app_id, '--yes')[0] == 0 and not where.exists(),
+          'and a standard one leaves nothing when nothing was added')
+
     print()
     print('%d check(s) failed' % failures if failures else 'all regression checks passed')
     return 1 if failures else 0

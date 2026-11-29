@@ -91,6 +91,8 @@ void register_translations()
         {"This folder cannot be used: choose a folder named after the application, for example inside Programs.",
          "Ce dossier ne peut pas être utilisé : choisissez un dossier au nom de l'application, par exemple dans Programmes."},
         {"This folder is not empty.", "Ce dossier n'est pas vide."},
+        {"This folder already holds files of this application. It is installed there again; files that are not part of it are kept.",
+         "Ce dossier contient déjà des fichiers de cette application. Elle y est réinstallée ; les fichiers qui n'en font pas partie sont conservés."},
         {"Choose the parts of the application to install.", "Choisissez les parties de l'application à installer."},
         {"You can change them later from Apps & features (Modify).",
          "Vous pourrez les changer plus tard depuis Applications et fonctionnalités (Modifier)."},

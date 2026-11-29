@@ -285,7 +285,7 @@ If a previous uninstall left a receipt but the whole registered application fold
 
 An already managed installation whose receipt was lost/damaged has a recovery path: a known same-version setup repairs it, and a newer one updates it using its `_cyinstall/` metadata. This exception does not make an arbitrary occupied legacy directory a valid first-install destination. See [receipt recovery](../../Documentation.html#/en/maintenance/recovery).
 
-In CyInstaller 0.1.1, fresh installation rejects a **nonempty** target directory. This check happens before `legacy.actions`, so putting an old uninstaller in `legacy` does not make installation into its occupied folder possible.
+In CyInstaller 0.1.1, fresh installation rejects a **nonempty** target directory. This check happens before `legacy.actions`, so putting an old uninstaller in `legacy` does not make installation into its occupied folder possible. The only occupied folders a setup accepts are the application’s own CyInstaller folders: an installation of the same application whose records were lost, or the folder its CyInstaller uninstallation left behind. Files there that are not part of the package are kept.
 
 **Keep the normal application name and installation directory.** Never append `-CyInstaller`, `-Installer` or `-Setup` to bypass the nonempty-directory check. MonApp's default folder is `MonApp`. Leave the engine defaults in place, or declare the same application-based paths explicitly:
 

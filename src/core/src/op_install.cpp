@@ -33,7 +33,8 @@ std::string pick_arch(const Manifest& m)
     throw Error(ExitCode::InvalidArgs, m.app.name + " is not available for this architecture (" + native + ")");
 }
 
-void check_install_dir(const Manifest& m, Scope scope, const fs::path& dir)
+// `own`: the folder is not empty but is this application's own (detail::is_own_install_dir).
+void check_install_dir(const Manifest& m, Scope scope, const fs::path& dir, bool own = false)
 {
     const AppIdentity    id{m.app.id, m.app.name, m.app.file_name};
     const DeleteDecision d = check_deletable(dir, protected_folders(scope), id);
@@ -42,7 +43,7 @@ void check_install_dir(const Manifest& m, Scope scope, const fs::path& dir)
     std::error_code ec;
     if (fs::exists(dir, ec)) {
         if (!fs::is_directory(dir, ec)) throw Error(ExitCode::InvalidArgs, path_to_utf8(dir) + " exists and is not a folder");
-        if (!is_directory_empty(dir)) throw Error(ExitCode::InvalidArgs, "the folder " + path_to_utf8(dir) + " is not empty");
+        if (!own && !is_directory_empty(dir)) throw Error(ExitCode::InvalidArgs, "the folder " + path_to_utf8(dir) + " is not empty");
     }
 }
 
@@ -84,6 +85,10 @@ std::optional<json> take_over_existing(const Manifest& m, const Receipt& wanted,
     }
     const bool local_package = !req.payload.empty() && req.payload.rfind("http", 0) != 0;
     if (!left || !local_package) return std::nullopt;
+    // Taking over reads what the folder says about itself. Without a usable manifest copy there is
+    // nothing to rebuild a receipt from: the setup installs over this folder with its own manifest.
+    const auto copy = load_manifest_file(wanted.install_dir / kEngineFolder / L"cyinstaller.json");
+    if (!copy.ok() || copy.manifest->app.id != m.app.id) return std::nullopt;
 
     ctx.events.log(LogLevel::Warn, m.app.name + " is already in " + path_to_utf8(wanted.install_dir) +
                                        " without its installation record: taking this installation over");
@@ -218,7 +223,13 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
         for (const auto& e : m.paths.extra) r.paths.extra.emplace_back(vars.resolve_path(e.path), e.category);
     if (!existing)
         if (auto taken_over = take_over_existing(m, r, *version, req, ctx)) return *taken_over;
-    check_install_dir(m, r.scope, r.install_dir);
+    // An occupied folder is refused, unless it is this application's own: what its uninstallation
+    // left behind, or an installation whose records are all lost. The package is then installed over
+    // it file by file; what it does not replace stays where it is.
+    std::error_code   occupied_error;
+    const bool        reuse = !existing && fs::is_directory(r.install_dir, occupied_error) && !is_directory_empty(r.install_dir) &&
+                              detail::is_own_install_dir(m, r.scope, r.install_dir);
+    check_install_dir(m, r.scope, r.install_dir, reuse);
 
     // --- Operation ----------------------------------------------------------------------------
     OperationLock        lock(r.scope, m.app.id, "install");
@@ -316,9 +327,29 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
         ev.step("apply", StepStatus::Start, "Installing files");
         fs::create_directories(r.install_dir.parent_path());
         std::error_code ec;
-        if (fs::exists(r.install_dir, ec)) fs::remove(r.install_dir);   // empty (checked above)
-        move_path(staging, r.install_dir);
-        tx.undo_remove_tree(r.install_dir);
+        if (reuse) {
+            // The folder holds files that are not the setup's to delete: each file of the package takes
+            // its place (one with the same name is put back if the installation fails), the rest
+            // is not touched, and a rollback removes only what was added.
+            ev.log(LogLevel::Warn, path_to_utf8(r.install_dir) + " already holds files of " + m.app.name + ": installing over them");
+            const fs::path backup = detail::sibling(r.install_dir, L".cy-backup");
+            for (const auto& f : files) {
+                const fs::path target = r.install_dir / path_from_utf8(f.path);
+                tx.backup_and_remove(target, backup);
+                for (fs::path d = target.parent_path(); path_is_within(d, r.install_dir) && !path_equals(d, r.install_dir) && !fs::exists(d, ec);
+                     d = d.parent_path())
+                    tx.undo_remove_dir_if_empty(d);
+                fs::create_directories(target.parent_path());
+                move_path(staging / path_from_utf8(f.path), target);
+                tx.undo_delete_file(target);
+            }
+            std::vector<std::string> leftovers;
+            remove_tree(staging, leftovers);
+        } else {
+            if (fs::exists(r.install_dir, ec)) fs::remove(r.install_dir);   // empty (checked above)
+            move_path(staging, r.install_dir);
+            tx.undo_remove_tree(r.install_dir);
+        }
 
         detail::copy_engine(req.engine_dir.empty() ? current_executable().parent_path() : req.engine_dir,
                             req.manifest_file, r.install_dir / kEngineFolder, tx);
@@ -352,6 +383,7 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
             tx.undo_delete_file(receipt_path(r.scope, r.app_id));
         }
         tx.commit();
+        detail::forget_former_folder(r.scope, r.app_id);
         ev.step("finalize", StepStatus::Done);
 
         const std::string message = m.app.name + " " + r.version + " installed in " + narrow(r.install_dir.wstring()) +

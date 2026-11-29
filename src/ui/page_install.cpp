@@ -79,8 +79,29 @@ std::string App::folder_error() const
     if (!check_deletable(p, protected_folders(scope_), id).allowed)
         return T("This folder cannot be used: choose a folder named after the application, for example inside Programs.");
     std::error_code ec;
-    if (fs::exists(p, ec) && (!fs::is_directory(p, ec) || !is_directory_empty(p))) return T("This folder is not empty.");
+    if (fs::exists(p, ec) && (!fs::is_directory(p, ec) || !is_directory_empty(p)) && !reuses_own_folder())
+        return T("This folder is not empty.");
     return {};
+}
+
+// The folder is occupied but is this application's own (what its uninstallation left behind, or an
+// installation whose records are lost): the setup installs over it. Asked for every frame, answered
+// once per folder and scope.
+bool App::reuses_own_folder() const
+{
+    if (dir_ != own_folder_dir_ || scope_ != own_folder_scope_) {
+        own_folder_dir_   = dir_;
+        own_folder_scope_ = scope_;
+        own_folder_       = false;
+        try {
+            const fs::path  p = path_from_utf8(dir_);
+            std::error_code ec;
+            own_folder_ = !receipt_ && fs::is_directory(p, ec) && !is_directory_empty(p) && detail::is_own_install_dir(*manifest_, scope_, p);
+        } catch (const std::exception&) {
+            own_folder_ = false;
+        }
+    }
+    return own_folder_;
 }
 
 bool App::needs_elevation() const { return scope_ == Scope::Machine && !has_admin_rights_for_machine(); }
@@ -297,6 +318,9 @@ void App::page_folder()
     if (!err.empty()) {
         cyui::space(6);
         cyui::callout(cyui::Tone::warning, err.c_str());
+    } else if (reuses_own_folder()) {
+        cyui::space(6);
+        cyui::callout(cyui::Tone::info, T("This folder already holds files of this application. It is installed there again; files that are not part of it are kept."));
     } else if (needs_elevation()) {
         cyui::space(6);
         cyui::callout(cyui::Tone::info, T(CYI_OS_TEXT("Installing for all users needs administrator rights: Windows will ask for them when the installation starts.",

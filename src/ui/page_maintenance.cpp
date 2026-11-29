@@ -85,7 +85,8 @@ void App::page_maintenance()
     const bool newer_setup = cfg_.setup && SemVer::parse(cfg_.version) && *SemVer::parse(cfg_.version) > *SemVer::parse(r.version);
     const bool older_setup = cfg_.setup && !cfg_.payload.empty() && SemVer::parse(cfg_.version) &&
                              *SemVer::parse(cfg_.version) < *SemVer::parse(r.version);
-    if (!manifest_missing_ && newer_setup && r.package_name.empty()) choices.push_back({Action::Upgrade, T("Update"), T("Install the version contained in this setup.")});
+    // Without the manifest copy, a setup that carries its package still updates (its manifest stands in).
+    if (newer_setup && r.package_name.empty() && (!manifest_missing_ || !cfg_.payload.empty())) choices.push_back({Action::Upgrade, T("Update"), T("Install the version contained in this setup.")});
     if (!manifest_missing_ && r.package_name.empty()) choices.push_back({Action::Modify, T("Modify"), T("Change the settings or the installed components.")});
     if (!manifest_missing_ || manifest_recovery_) choices.push_back({Action::Repair, T("Repair"), T("Restore missing or damaged files, shortcuts and registrations.")});
     choices.push_back({Action::Uninstall, T("Uninstall"), T("Remove the application from this computer.")});

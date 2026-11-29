@@ -14,7 +14,7 @@ Read the [application integration and migration guide](Documentation/DocData/gui
 
 ## Migrate occupied or incorrectly named directories explicitly
 
-A fresh installation refuses a nonempty target **before** `legacy.actions`. Do not work around this by creating `<App>-CyInstaller` or overwriting the occupied folder.
+A fresh installation refuses a nonempty target **before** `legacy.actions`. The only occupied folders it accepts are the application's own CyInstaller folders: an installation of the same application whose records were lost, or the folder its CyInstaller uninstallation left behind (unrelated files there are kept). Do not work around this by creating `<App>-CyInstaller` or overwriting the occupied folder.
 
 If the canonical destination contains a legacy installation, back up and preserve its data outside the program folder, close its processes, run the verified legacy uninstall/migration procedure, and confirm the canonical target is available before starting setup. Legacy actions inside setup cannot clear its own occupied target before validation.
 

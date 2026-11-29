@@ -128,6 +128,15 @@ nlohmann::json register_uninstall_entry(const Manifest& m, const Receipt& r, Tra
 std::optional<Manifest> load_installed_manifest(const Receipt& r);
 // Only an absent directory qualifies; inaccessible folders and dangling links do not.
 bool installation_folder_missing(const Receipt& r);
+// A folder that is not empty but is this application's own: it still holds the engine record of this
+// application (_cyinstall/app-install.json), or the uninstallation of this application left it
+// behind (files it did not own, or could not delete). Its setup installs there again; any other
+// occupied folder is refused.
+bool is_own_install_dir(const Manifest& m, Scope scope, const fs::path& dir);
+// The folder an uninstallation could not remove, remembered in the state of the application.
+void remember_former_folder(const Receipt& r);
+void forget_former_folder(Scope scope, std::string_view app_id);
+inline constexpr wchar_t kFormerInstallFile[] = L"former-install.json";
 // A setup may restore exactly the manifest recorded by the installation, never a new policy.
 std::optional<Manifest> load_repair_manifest(const Receipt& r, const fs::path& file);
 
@@ -169,8 +178,10 @@ void recover_interrupted(const std::string& app_id, std::optional<Scope> scope, 
 // The receipt and the manifest copy of an installation, after recover_interrupted. Throws
 // NotInstalled / ElevationDenied / InvalidManifest.
 // `require_admin` = false: the operation only reads the installation (update --download-only).
+// `stand_in`: the manifest used when the copy of the installation is lost and nothing else can
+// replace it (the manifest of the package a setup updates with).
 Opened open_installation(const std::string& app_id, std::optional<Scope> scope, EventSink& events, bool require_admin = true,
-                         const fs::path& repair_manifest = {});
+                         const fs::path& repair_manifest = {}, const Manifest* stand_in = nullptr);
 
 // The receipt of an installation whose receipt was lost or damaged, rebuilt from its folder
 // (op_maintenance.cpp) and saved, marked `rebuilt`. Throws NotInstalled when no folder is found.

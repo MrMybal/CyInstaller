@@ -172,6 +172,12 @@ Si `receipt.json` est malgré tout illisible, il est mis de côté (`receipt.dam
   `_cyinstall/app-install.json`, puis restaure tous les fichiers du paquet ;
 - un **setup relancé** sur le même dossier reprend l'installation au lieu de refuser un dossier non vide : même version →
   réparation complète ; version plus récente → mise à jour ; version plus ancienne → `ALREADY_INSTALLED` ;
+- si la copie du manifeste (`_cyinstall/cyinstaller.json`) est elle aussi perdue, il n'y a plus rien pour reconstruire un reçu :
+  le setup **installe par-dessus** ce dossier avec son propre manifeste, fichier par fichier (un fichier du même nom est
+  remis en place si l'installation échoue, les autres ne sont pas touchés) ;
+- une **désinstallation qui laisse le dossier** (fichiers qu'elle n'a pas installés, fichier impossible à supprimer)
+  l'enregistre dans `{cyi_state}/apps/<id>/former-install.json` : le setup suivant s'y réinstalle de la même façon
+  au lieu de refuser un dossier non vide. Tout autre dossier occupé reste refusé ;
 - un reçu reconstruit porte `"rebuilt": true` tant qu'une réparation ou une mise à jour n'a pas listé ses fichiers :
   `verify` signale alors un problème, et une réparation interrompue reste une réparation complète la fois suivante.
 

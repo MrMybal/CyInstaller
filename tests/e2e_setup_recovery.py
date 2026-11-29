@@ -59,6 +59,11 @@ engine('release', '--manifest', man, '--app-dir', dist, '--changelog', changelog
 setup = release / ('RecoveryDemo-1.0.0-' + platform + ('-setup.exe' if win else '-setup.run'))
 payload = release / ('RecoveryDemo-1.0.0-' + platform + '.zip')
 published_manifest = release / 'cyinstaller.json'
+# An older setup of the same application, for the person who only has that one at hand.
+changelog.write_text('## [1.0.0]\n\n- Setup recovery fixture.\n\n## [0.9.0]\n\n- Older fixture.\n', encoding='utf-8')
+engine('release', '--manifest', man, '--app-dir', dist, '--changelog', changelog, '--version', '0.9.0',
+       '--platform', platform, '--out', work / 'release-older', '--no-websetup')
+older_setup = work / 'release-older' / ('RecoveryDemo-0.9.0-' + platform + ('-setup.exe' if win else '-setup.run'))
 
 def fresh(case, install_manifest=published_manifest):
     global environment
@@ -227,10 +232,110 @@ def signed_trust():
     assert json.loads(record.read_bytes()) == old, 'reinstall weakened the signing authority'
     uninstall(record, old)
 
+def default_install(case, installer=None):
+    """The setup itself, with its default folder: what a person gets by running it."""
+    global environment
+    folder = work / case
+    environment = dict(os.environ, CYI_SANDBOX=str(folder / 'sandbox'), CYI_TEST_NO_ELEVATION='1')
+    run(installer or setup, '--silent')
+    records = list((folder / 'sandbox').rglob('receipt.json'))
+    assert len(records) == 1, records
+    receipt = json.loads(records[0].read_bytes())
+    return folder, Path(receipt['install_dir']), records[0], receipt
+
+def registered():
+    if not win: return None
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\CyInstaller-Sandbox\HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall' + chr(92) + app_id):
+            return True
+    except FileNotFoundError:
+        return False
+
+def remove_application(record):
+    engine('uninstall', '--app', app_id, '--yes')
+    assert not record.exists() and not registered()
+
+def leftover_folder():
+    """An uninstallation keeps the files it did not install: its folder never blocks the next setup."""
+    folder, target, record, old = default_install('leftover-folder')
+    note = target / 'written by the application.log'; note.write_text('kept', encoding='utf-8')
+    remove_application(record)
+    assert note.read_text() == 'kept' and not (target / ('RecoveryDemo' + suffix)).exists()
+    occupied = folder / 'Occupied' / 'Recovery Demo'; occupied.mkdir(parents=True)
+    (occupied / 'document.txt').write_text('not ours', encoding='utf-8')
+    run(setup, '--silent', '--dir', occupied, expected=2)     # a folder that is not this application's is still refused
+    assert [p.name for p in occupied.iterdir()] == ['document.txt'] and not record.exists()
+    run(setup, '--capture-dir', folder / 'shots', '--lang', 'fr')     # the window, default folder
+    assert (target / ('RecoveryDemo' + suffix)).is_file() and note.read_text() == 'kept'
+    engine('verify', '--app', app_id)
+    remove_application(record)
+    assert note.read_text() == 'kept'
+    run(setup, '--silent')                                             # and silently, as often as wanted
+    engine('verify', '--app', app_id)
+    remove_application(record)
+
+def window_takes_over():
+    """The receipt is lost: the window installs over the installation, as the silent setup does."""
+    folder, target, record, old = default_install('window-takes-over')
+    record.unlink()
+    run(setup, '--capture-dir', folder / 'shots', '--lang', 'fr')
+    assert record.exists()
+    engine('verify', '--app', app_id)
+    remove_application(record)
+
+def lost_records():
+    """Neither the receipt nor the manifest copy is left: the setup still installs, then uninstalls."""
+    for mode in ('silent', 'window'):
+        folder, target, record, old = default_install('lost-records-' + mode)
+        record.unlink(); (target / '_cyinstall/cyinstaller.json').unlink()
+        (target / 'obsolete.dat').write_text('a file of an older version', encoding='utf-8')
+        if mode == 'silent': run(setup, '--silent')
+        else: run(setup, '--capture-dir', folder / 'shots', '--lang', 'fr')
+        assert record.exists() and (target / 'obsolete.dat').is_file()
+        engine('verify', '--app', app_id)
+        remove_application(record)
+
+def older_setup_only():
+    """The folder is gone and only an older setup is at hand: its window removes the stale registration."""
+    folder, target, record, old = default_install('older-setup')
+    remove_owned(target)
+    run(older_setup, '--silent', expected=2)       # silently it cannot ask: refused, nothing changed
+    assert json.loads(record.read_bytes()) == old
+    run(older_setup, '--capture-dir', folder / 'shots', '--choice', 'uninstall', '--lang', 'fr')
+    deadline = time.monotonic() + 120
+    while record.exists() and time.monotonic() < deadline: time.sleep(0.1)
+    assert not record.exists() and not registered()
+    run(older_setup, '--silent')
+    engine('verify', '--app', app_id)
+    assert json.loads(record.read_bytes())['version'] == '0.9.0'
+    remove_application(record)
+
+def newer_setup():
+    """A setup of a newer version never answers that the manifest copy is missing."""
+    # The folder is gone: the application is installed again, in the version of the setup.
+    folder, target, record, old = default_install('newer-setup-folder-gone', older_setup)
+    assert old['version'] == '0.9.0'
+    remove_owned(target)
+    run(setup, '--silent')
+    assert json.loads(record.read_bytes())['version'] == '1.0.0'
+    engine('verify', '--app', app_id)
+    remove_application(record)
+    # The folder is there but its manifest copy is lost: the setup updates with its own manifest.
+    folder, target, record, old = default_install('newer-setup-manifest-lost', older_setup)
+    (target / '_cyinstall/cyinstaller.json').unlink()
+    if win: run(setup, '--capture-dir', folder / 'shots', '--choice', 'upgrade', '--lang', 'fr')
+    else: run(setup, '--silent')
+    assert json.loads(record.read_bytes())['version'] == '1.0.0'
+    engine('verify', '--app', app_id)
+    remove_application(record)
+
 cases = {'missing-folder': missing_folder, 'custom-folder': custom_folder, 'missing-manifest': missing_manifest,
          'invalid-manifest': lambda: missing_manifest(True), 'damaged-uninstall': damaged_uninstall,
          'trust': trust, 'locked-receipt': locked_receipt, 'failed-reinstall': failed_reinstall,
-         'healthy-repair': healthy_repair, 'signed-trust': signed_trust}
+         'healthy-repair': healthy_repair, 'signed-trust': signed_trust,
+         'leftover-folder': leftover_folder, 'window-takes-over': window_takes_over, 'lost-records': lost_records,
+         'older-setup': older_setup_only, 'newer-setup': newer_setup}
 assert a.case == 'all' or a.case in cases
 xserver = None
 try:

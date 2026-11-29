@@ -5,7 +5,7 @@ description: Basculer les installations et les commandes de mise à jour vers un
 section: Développeurs
 parent: app-adoption
 order: 106
-sourceRevision: 6
+sourceRevision: 7
 previous: app-adoption
 next: integration
 ---
@@ -55,7 +55,7 @@ Si une désinstallation précédente a laissé un reçu alors que tout le dossie
 
 Une installation déjà gérée dont le reçu a été perdu/endommagé possède un parcours de récupération : un setup connu de même version la répare, et un plus récent la met à jour grâce aux métadonnées `_cyinstall/`. Cette exception ne transforme pas un ancien dossier occupé quelconque en destination valide pour une première installation. Voir la [récupération du reçu](doc:maintenance#recovery).
 
-Dans CyInstaller 0.1.1, une première installation refuse un dossier cible **non vide**. Ce contrôle précède `legacy.actions` : déclarer l’ancien désinstalleur dans `legacy` ne permet donc pas d’installer dans son dossier encore occupé.
+Dans CyInstaller 0.1.1, une première installation refuse un dossier cible **non vide**. Ce contrôle précède `legacy.actions` : déclarer l’ancien désinstalleur dans `legacy` ne permet donc pas d’installer dans son dossier encore occupé. Les seuls dossiers occupés qu’un setup accepte sont les dossiers CyInstaller de l’application elle-même : une installation de la même application dont les enregistrements sont perdus, ou le dossier laissé par sa désinstallation CyInstaller. Les fichiers qui ne font pas partie du paquet y sont conservés.
 
 **Conservez le nom et le dossier normaux de l’application.** N’ajoutez jamais `-CyInstaller`, `-Installer` ou `-Setup` pour contourner le contrôle du dossier non vide. Pour MonApp, le dossier par défaut est `MonApp`. Gardez les valeurs par défaut du moteur ou déclarez explicitement ces mêmes chemins fondés sur le nom de l’application :
 

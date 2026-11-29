@@ -199,6 +199,10 @@ private:
     // Maintenance.
     std::optional<Receipt>  receipt_;
     bool                    manifest_missing_ = false;
+    bool                    reuses_own_folder() const;
+    mutable std::string     own_folder_dir_;
+    mutable Scope           own_folder_scope_ = Scope::User;
+    mutable bool            own_folder_ = false;
     bool                    manifest_recovery_ = false;
     bool                    repair_full_ = false;
     bool                    repair_reset_config_ = false;

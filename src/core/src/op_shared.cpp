@@ -324,6 +324,46 @@ bool installation_folder_missing(const Receipt& r)
     return (!ec || ec == std::errc::no_such_file_or_directory) && status.type() == fs::file_type::not_found;
 }
 
+bool is_own_install_dir(const Manifest& m, Scope scope, const fs::path& dir)
+{
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec) || fs::is_symlink(dir, ec)) return false;
+    try {
+        const fs::path record = dir / kEngineFolder / L"app-install.json";
+        if (fs::is_regular_file(record, ec)) {
+            const json info = read_json_file(record);
+            if (info.is_object() && info.value("app_id", json()) == json(m.app.id)) return true;
+        }
+    } catch (const std::exception&) {
+        // unreadable: not a proof
+    }
+    try {
+        const fs::path former = app_state_dir(scope, m.app.id) / kFormerInstallFile;
+        if (fs::is_regular_file(former, ec)) {
+            const json info = read_json_file(former);
+            if (info.is_object() && info.value("app_id", json()) == json(m.app.id) && info.contains("install_dir") &&
+                info["install_dir"].is_string())
+                return path_equals(normalize_path(path_from_utf8(info["install_dir"].get<std::string>())), normalize_path(dir));
+        }
+    } catch (const std::exception&) {
+        // unreadable, or a state folder that cannot be opened: not a proof
+    }
+    return false;
+}
+
+void remember_former_folder(const Receipt& r)
+{
+    write_json_atomic(app_state_dir(r.scope, r.app_id) / kFormerInstallFile,
+                      {{"app_id", r.app_id}, {"install_dir", path_to_utf8(r.install_dir)}, {"version", r.version},
+                       {"removed_at", utc_now_iso8601()}});
+}
+
+void forget_former_folder(Scope scope, std::string_view app_id)
+{
+    std::error_code ec;
+    fs::remove(app_state_dir(scope, app_id) / kFormerInstallFile, ec);
+}
+
 std::optional<Manifest> load_repair_manifest(const Receipt& r, const fs::path& file)
 {
     std::error_code ec;
@@ -411,7 +451,7 @@ void recover_interrupted(const std::string& app_id, std::optional<Scope> scope, 
 }
 
 Opened open_installation(const std::string& app_id, std::optional<Scope> scope, EventSink& events, bool require_admin,
-                         const fs::path& repair_manifest)
+                         const fs::path& repair_manifest, const Manifest* stand_in)
 {
     recover_interrupted(app_id, scope, events);
     auto r = find_installed(app_id, scope);
@@ -425,6 +465,10 @@ Opened open_installation(const std::string& app_id, std::optional<Scope> scope, 
         auto candidate = load_repair_manifest(*r, repair_manifest);
         if (!candidate) throw Error(ExitCode::IntegrityFailed, "the repair manifest does not match the recorded installation");
         if (!m) m = std::move(candidate);
+    }
+    if (!m && stand_in && stand_in->app.id == r->app_id) {
+        events.log(LogLevel::Warn, "the manifest copy of the installation is lost: the manifest of the package is used in its place");
+        m = *stand_in;
     }
     if (!m && !r->package_name.empty()) {
         Manifest native;

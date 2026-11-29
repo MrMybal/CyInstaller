@@ -1114,9 +1114,16 @@ private:
 json run_update_from_package(const PackageUpdateRequest& req, OperationContext& ctx)
 {
     if(portable_root())throw Error(ExitCode::InvalidArgs,"use the portable updater and its signed portable release assets");
-    detail::Opened o = detail::open_installation(req.app_id, req.scope, ctx.events);
+    // The manifest of the package is read first: it stands in for the copy of the installation when
+    // that one is lost, so that a setup can still update an installation it cannot describe.
+    auto loaded = load_manifest_file(req.manifest_file);
+    if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest:\n" + loaded.error_summary());
+    if (loaded.manifest->app.id != req.app_id) throw Error(ExitCode::IntegrityFailed, "the package is for another application");
+    detail::Opened o = detail::open_installation(req.app_id, req.scope, ctx.events, true, {}, &*loaded.manifest);
     Receipt&       r = o.receipt;
     if (!r.package_name.empty()) throw Error(ExitCode::InvalidArgs, "this installation belongs to a Debian package; use its signed GitHub .deb update or APT");
+    if (detail::installation_folder_missing(r))
+        throw Error(ExitCode::InvalidArgs, "the folder of " + r.name + " is gone: run its setup to install it again");
 
     const auto version = SemVer::parse(req.version);
     if (!version) throw Error(ExitCode::InvalidArgs, "invalid version \"" + req.version + "\"");
@@ -1125,9 +1132,6 @@ json run_update_from_package(const PackageUpdateRequest& req, OperationContext& 
         return {{"code", 0}, {"status", "up_to_date"}, {"app_id", r.app_id}, {"version", r.version},
                 {"message", r.name + " " + r.version + " is already up to date"}};
 
-    auto loaded = load_manifest_file(req.manifest_file);
-    if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, "invalid manifest:\n" + loaded.error_summary());
-    if (loaded.manifest->app.id != r.app_id) throw Error(ExitCode::IntegrityFailed, "the package is for another application");
     validate_signing_transition(installed_signing_policy(r), loaded.manifest->signing);
 
     UpdateManifest um;

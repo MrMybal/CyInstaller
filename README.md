@@ -29,6 +29,8 @@ A shared installer and updater engine for developers distributing applications t
 >
 > Windows and Linux implementations are available in the source tree. Read the [version notes and current limits](VERSION.md) before deploying an application.
 
+**Source updates on `main`:** the current guides include later recovery and silent-setup fixes. The downloadable 0.1.1 files still correspond to [the published build](https://github.com/MrMybal/CyInstaller/commit/b2149473c697264626901beb02ce7b2764ddf949). Build the current sources to include these later fixes; see the [source changes](VERSION.md#source-updates-on-main).
+
 [![CyInstaller's real Windows wizard showing the settings of a demonstration application](assets/screenshots/wizard-options-en.png)](assets/screenshots/wizard-options-en.png)
 
 ## What CyInstaller does

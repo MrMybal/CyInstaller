@@ -5,7 +5,7 @@ description: Définir un fournisseur unique de mises à jour, préparer l’appl
 section: Développeurs
 parent: quickstart
 order: 105
-sourceRevision: 11
+sourceRevision: 12
 previous: quickstart
 next: updater-migration
 ---
@@ -92,6 +92,8 @@ cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG
 ```
 
 Ces numéros sont ceux de l’application. Utilisez le moteur et le dossier applicatif Linux correspondants pour produire les releases Linux. Publiez l’ensemble complet des fichiers générés, dont `.sig` lorsqu’il est activé, dans le dépôt déclaré par le manifeste. Essayez d’abord le setup hors ligne ; le setup en ligne exige une release accessible compatible avec sa politique de vérification embarquée.
+
+Un setup généré embarque le moteur utilisé pour le construire. Pour intégrer une correction du moteur, utilisez une CLI fraîchement compilée et son interface correspondante pour chaque OS cible, puis régénérez les setups concernés et les métadonnées/empreintes de mise à jour cohérentes. Réutilisez les binaires applicatifs inchangés. Mettre à jour ce dépôt ou ses guides ne remplace pas les moteurs déjà embarqués dans les installateurs publiés d’une autre application ; vérifiez la compilation du moteur distribuée, pas seulement son numéro de version.
 
 ## Raccorder le cycle de vie de l’application {#lifecycle}
 

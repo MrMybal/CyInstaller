@@ -5,7 +5,7 @@ description: Générer les fichiers de release avec signature facultative et rac
 section: Développeurs
 parent: quickstart
 order: 130
-sourceRevision: 10
+sourceRevision: 11
 previous: integration
 next: security
 ---
@@ -149,3 +149,5 @@ Les setups Windows et `.run` permettent de choisir le dossier d’installation ;
 Choisissez **Mettre à jour le Studio…** dans la barre latérale. Ce bouton ouvre l’updater du dossier `_cyinstall/` **du Studio lui-même**, indépendamment du projet applicatif ouvert. Enregistrez les changements lorsque le Studio demande à fermer ; annuler l’enregistrement/la fermeture garde le projet ouvert et empêche le remplacement pendant son exécution. Le `CyInstallerUpdate` portable offre le même parcours autonome. Gardez les projets portables dans `Projects/`, préservé pendant les mises à jour, ou hors du dossier du programme.
 
 Le manifeste de release du Studio utilise `signing.mode: github` et le dépôt `MrMybal/CyInstaller` ; aucune clé de signature ni aucun job Actions n’est nécessaire. Le dépôt est public : les recherches et téléchargements en ligne utilisent des requêtes GitHub anonymes, sans identifiant embarqué. Gardez tous les fichiers générés ensemble pour que les copies installées et portables retrouvent le payload et le moteur de leur plateforme.
+
+Les changements des sources postérieurs à la compilation 0.1.1 téléchargeable figurent dans les [notes des sources](https://github.com/MrMybal/CyInstaller/blob/main/VERSION.fr.md#évolutions-des-sources-sur-main). Compilez les sources actuelles pour inclure ces corrections ; une mise à jour de documentation seule ne régénère pas les setups ou moteurs publiés.

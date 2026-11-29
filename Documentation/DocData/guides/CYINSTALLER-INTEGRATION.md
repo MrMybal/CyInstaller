@@ -107,6 +107,8 @@ cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG
 
 These are application versions. Use the matching Linux engine and application directory to generate Linux releases. Publish the complete generated asset set, including `.sig` when enabled, to the repository declared by the manifest. First try the offline setup; an online setup requires an accessible release compatible with its embedded verification policy.
 
+A generated setup carries the engine used to build it. To include an engine fix, use a freshly built CLI and its matching UI for each target OS, then regenerate the affected setups and coherent update metadata/checksums. Reuse unchanged application binaries. Updating this repository or its guides does not replace engines already embedded in another application’s published installers; verify the published engine build, not only its version label.
+
 <a id="app-adoption--lifecycle"></a>
 
 ### Connect the application lifecycle
@@ -306,6 +308,8 @@ In CyInstaller 0.1.1, fresh installation rejects a **nonempty** target directory
 If the canonical target contains an installation managed by another system, first close its processes, back up and preserve its configuration/data outside the program folder, and run the verified legacy uninstall/migration procedure **before starting CyInstaller setup**. Confirm the target is available without deleting unclassified user files, then install into the normal application directory. If the old program already uses another location, the canonical destination can be used when empty; ensure its uninstaller cannot remove the new destination or shared data. Keep application identity, data locations and user/machine scope stable. A version number or installer technology does not belong in the default installation folder.
 
 For existing CyInstaller installations already using an incorrect suffixed folder, fix the defaults for new installations and prepare supported relocation or controlled uninstall/reinstall with data preservation. Changing `install.default_dir` does not relocate an installed application. Do not rename its folder in Explorer or fabricate receipts/registry paths. Portable copies retain their separate supported folder-move behavior.
+
+For scripted rollouts over an existing application, a newer offline setup may be rerun with `--silent`: it updates in the recorded folder and retains scope/options. The first-installation `--dir`, `--options` and `--set` switches do not relocate or reconfigure that installation. See the [silent setup matrix](../../Documentation.html#/en/install/silent). If choosing removal with a lost receipt, back up files kept inside the program folder: reconstructed-inventory uninstall can remove that whole folder.
 
 <a id="updater-migration--data"></a>
 

@@ -3,6 +3,8 @@
 > Manuel actuel : [Documentation.html en français](../Documentation/Documentation.html#/fr/overview) · [English](../Documentation/Documentation.html#/en/overview).
 > Version des sources : **0.1.1, en développement**. Implémentations Windows x64 et Linux x64/arm64 ; macOS non implémenté.
 
+Les [notes des sources](../VERSION.fr.md#évolutions-des-sources-sur-main) distinguent les derniers correctifs de `main` et les binaires 0.1.1 actuellement publiés.
+
 Ces fichiers conservent les descriptions techniques et la feuille de route du projet. Le manuel HTML est le point d’entrée pour les parcours utilisateur et développeur ; la feuille de route contient aussi des notes historiques de développement.
 
 Pour intégrer le moteur dans une application ou remplacer son ancien updater : [guide complet en français](../Documentation/DocData/guides/CYINSTALLER-INTEGRATION.fr.md) · [English](../Documentation/DocData/guides/CYINSTALLER-INTEGRATION.md).

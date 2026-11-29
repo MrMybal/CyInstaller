@@ -5,7 +5,7 @@ description: Establish one update provider, package the application and connect 
 section: Developers
 parent: quickstart
 order: 105
-revision: 11
+revision: 12
 previous: quickstart
 next: updater-migration
 ---
@@ -92,6 +92,8 @@ cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG
 ```
 
 These are application versions. Use the matching Linux engine and application directory to generate Linux releases. Publish the complete generated asset set, including `.sig` when enabled, to the repository declared by the manifest. First try the offline setup; an online setup requires an accessible release compatible with its embedded verification policy.
+
+A generated setup carries the engine used to build it. To include an engine fix, use a freshly built CLI and its matching UI for each target OS, then regenerate the affected setups and coherent update metadata/checksums. Reuse unchanged application binaries. Updating this repository or its guides does not replace engines already embedded in another application’s published installers; verify the published engine build, not only its version label.
 
 ## Connect the application lifecycle {#lifecycle}
 

@@ -5,7 +5,7 @@ description: Parcourir le setup et choisir le périmètre, les fichiers et les r
 section: Manuel
 parent: overview
 order: 10
-sourceRevision: 6
+sourceRevision: 7
 previous: overview
 next: maintenance
 ---
@@ -43,9 +43,9 @@ Si un prérequis impose de redémarrer avant de poursuivre, le setup enregistre 
 
 ## Installation silencieuse {#silent}
 
-Les erreurs d’un setup silencieux sont transmises par le résultat et le code de sortie, sans boîte de message graphique. Dans les scripts de déploiement, attendez la fin et distinguez l’annulation (`6`), une version déjà installée (`18`) et une réussite nécessitant un redémarrage (`101`).
+Un setup silencieux signale les erreurs par le code de sortie du processus, sans boîte de dialogue graphique. Attendez sa fin et distinguez l’annulation (`6`), la réussite nécessitant un redémarrage (`101`) et une même version déjà installée en bon état (`18`).
 
-Pour un déploiement administré, utilisez le setup de l’éditeur avec des réponses explicites :
+Pour une première installation, fournissez le dossier autorisé et les réponses :
 
 ```powershell
 .\DemoApp-1.0.0-win-x64-setup.exe --silent --install-prereqs --options answers.json
@@ -55,11 +55,19 @@ Pour un déploiement administré, utilisez le setup de l’éditeur avec des ré
 ./DemoApp-1.0.0-linux-x64-setup.run --silent --install-prereqs --options answers.json
 ```
 
-Préparez `answers.json` avec les champs décrits dans [options et composants](doc:options#answers). Le mode silencieux ne rend pas valides un dossier interdit, une réponse incorrecte ou une élévation refusée. Pour diagnostiquer un problème, conservez le code de sortie et utilisez `--log`.
+Préparez `answers.json` selon les [options et composants](doc:options#answers). Le mode silencieux vérifie toujours la destination, les réponses et les droits requis. Utilisez `--log` pour diagnostiquer un échec.
 
-Relancé sur un poste où l’application est installée, un setup silencieux se comporte de la même façon sous Windows et sous Linux. Un setup plus récent met à jour l’installation en conservant son dossier, son périmètre et ses options enregistrés ; les options d’une première installation (`--dir`, `--options`, `--set`) ne s’appliquent pas. Le setup de la version installée répare une installation abîmée, et répond `18` si rien n’est à corriger. Un setup plus ancien ne change rien et sort avec `0`, sauf si `--allow-downgrade` lui demande de remplacer la version plus récente.
+Lorsqu’un **setup hors ligne contenant son paquet** est relancé sur une application enregistrée dont le dossier existe encore, Windows et Linux appliquent les mêmes règles :
 
-Après l’installation, consultez la [maintenance](doc:maintenance) et les [mises à jour](doc:updates).
+| Version du setup | Comportement | Code de sortie |
+| --- | --- | --- |
+| Plus récente que la version installée | Mise à jour dans le dossier enregistré, avec conservation du périmètre et des options. | `0` en cas de réussite, ou `101` si un redémarrage est nécessaire. |
+| Identique à la version installée | Réparation des fichiers manquants/modifiés, du manifeste perdu ou d’un reçu reconstruit. Une installation en bon état reste inchangée. | `0` après réparation ; `18` si aucune réparation n’est nécessaire. |
+| Plus ancienne que la version installée | Conservation de l’installation plus récente. | `0`, avec `up_to_date`. |
+
+Pour demander explicitement un retour à une version antérieure, ajoutez `--allow-downgrade` à son setup hors ligne. Les paramètres de première installation `--dir`, `--options` et `--set` ne déplacent ni ne reconfigurent une installation pendant une mise à jour silencieuse. Utilisez la [maintenance](doc:maintenance#modify) pour les réglages et une migration prise en charge pour le déplacement.
+
+Si tout le dossier applicatif a disparu, suivez la [récupération d’installation](doc:maintenance#recovery). Pour les mises à jour habituelles de l’application, consultez les [mises à jour](doc:updates).
 
 ## Installer le paquet Debian/Ubuntu {#debian}
 

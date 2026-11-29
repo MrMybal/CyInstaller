@@ -4,7 +4,7 @@ title: Référence de la ligne de commande
 description: Commandes et paramètres publics de cyinstall 0.1.1.
 section: Référence
 order: 300
-sourceRevision: 6
+sourceRevision: 7
 ---
 
 ## Utiliser cette référence {#usage}
@@ -12,6 +12,8 @@ sourceRevision: 6
 Les blocs ci-dessous reproduisent littéralement l’aide anglaise de l’exécutable. `cyinstall.exe` est le nom Windows ; Linux utilise `cyinstall`. Les paramètres globaux peuvent précéder la commande. L’exécutable graphique possède ses propres entrées (`install`, `maintenance`, `uninstall`, `update ui`, `startup`) ; il ne propose pas tous les outils de la CLI.
 
 Utilisez `--json` pour l’intégration par processus, `--lang en` ou `--lang fr` pour les messages humains et `--no-elevate` pour empêcher les demandes administrateur. Lisez le [protocole JSON](doc:protocol) avant d’interpréter les codes de sortie non nuls.
+
+Les exécutables de setup hors ligne acceptent aussi `--silent` ; un retour explicite à une version antérieure utilise `--silent --allow-downgrade`. Ces paramètres appartiennent au point d’entrée du setup et ne sont pas des options supplémentaires de `cyinstall install`. Consultez le [tableau des versions et codes de sortie](doc:install#silent) avant de scripter une relance du setup.
 
 ## Paramètres globaux {#global}
 

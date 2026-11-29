@@ -5,7 +5,7 @@ description: Generate release assets with optional signing and connect an applic
 section: Developers
 parent: quickstart
 order: 130
-revision: 10
+revision: 11
 previous: integration
 next: security
 ---
@@ -149,3 +149,5 @@ The Windows and `.run` installers let you choose the installation directory; Pro
 Choose **Update Studio…** in the sidebar. This opens the updater in **Studio's own** `_cyinstall/` folder, independently of the open application project. Save changes when Studio asks to close; cancelling the save/close flow keeps the project open and prevents replacement while it is running. The portable `CyInstallerUpdate` provides the same independent update path. Keep portable projects in `Projects/`, which is preserved during updates, or outside the program folder.
 
 Studio's release manifest uses `signing.mode: github` and repository `MrMybal/CyInstaller`; no signing key or Actions job is required. The repository is public: online checks and downloads use anonymous GitHub requests without an embedded credential. Keep the complete generated release assets together so installed and portable copies find their own platform payload and engine.
+
+Source updates after the downloadable 0.1.1 build are listed in the [source version notes](https://github.com/MrMybal/CyInstaller/blob/main/VERSION.md#source-updates-on-main). Build current sources to include those fixes; updating documentation alone does not regenerate published setup or engine files.

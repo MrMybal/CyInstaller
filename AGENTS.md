@@ -22,6 +22,12 @@ For a managed installation already using a suffixed path, correct the defaults f
 
 When the entire registered application folder is absent after an incomplete uninstall, use the engine’s supported setup reinstallation flow. It preserves the recorded scope, trust, options and data locations, while proposing the real application name under the previous parent. A surviving installation with a lost manifest can be repaired from an exact setup copy verified against its receipt hash. Never delete receipts/registry manually to force this recovery.
 
+Repeated offline silent setup updates a newer version in place, repairs a damaged same version, and returns `18` only when that same version is healthy. An older setup leaves the newer installation unchanged unless `--allow-downgrade` is explicit. Do not use first-installation `--dir`, `--options` or `--set` as a relocation/reconfiguration mechanism.
+
+When uninstall reconstructs a lost receipt, it has no file inventory and can remove the entire recognized application folder. Preserve user-created files there before removal; external declared data follows the retention mode. Do not present ordinary unknown-file retention as applying to this case.
+
 Portable copies use their supported move behavior with the complete `_cyinstall/` folder and local user data. Installed-mode relocation rules do not replace that behavior.
 
 Maintain complete English/French human guides with stable IDs/anchors. Keep agent instructions separate from the human manual.
+
+Do not add `Co-authored-by:` trailers to commits in this repository.

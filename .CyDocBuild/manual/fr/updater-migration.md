@@ -5,7 +5,7 @@ description: Basculer les installations et les commandes de mise à jour vers un
 section: Développeurs
 parent: app-adoption
 order: 106
-sourceRevision: 7
+sourceRevision: 8
 previous: app-adoption
 next: integration
 ---
@@ -76,6 +76,8 @@ Dans CyInstaller 0.1.1, une première installation refuse un dossier cible **non
 Si la cible normale contient une installation gérée par un autre système, fermez ses processus, sauvegardez et préservez sa configuration/ses données hors du dossier du programme, puis exécutez la procédure vérifiée de désinstallation/migration ancienne **avant de lancer le setup CyInstaller**. Vérifiez que la cible est disponible sans supprimer de fichiers utilisateur non identifiés, puis installez dans le dossier normal de l’application. Si l’ancien programme occupe déjà un autre emplacement, la destination normale convient lorsqu’elle est vide ; vérifiez que son désinstalleur ne peut retirer la nouvelle destination ni supprimer les données partagées. Gardez l’identité, les emplacements de données et le périmètre personnel/machine stables. Un numéro de version ou une technologie d’installation n’a pas sa place dans le dossier d’installation par défaut.
 
 Pour les installations CyInstaller utilisant déjà un dossier avec un suffixe incorrect, corrigez les valeurs par défaut des nouvelles installations et préparez un déplacement pris en charge ou une désinstallation/réinstallation contrôlée avec conservation des données. Changer `install.default_dir` ne déplace pas une application installée. Ne renommez pas son dossier dans l’Explorateur et ne fabriquez pas de reçus/chemins de registre. Les copies portables conservent leur mécanisme distinct de déplacement de dossier pris en charge.
+
+Pour un déploiement scripté sur une application existante, un setup hors ligne plus récent peut être relancé avec `--silent` : il met à jour dans le dossier enregistré et conserve le périmètre et les options. Les paramètres de première installation `--dir`, `--options` et `--set` ne déplacent ni ne reconfigurent cette installation. Voir le [tableau du setup silencieux](doc:install#silent). Si vous choisissez une suppression avec un reçu perdu, sauvegardez les fichiers placés dans le dossier du programme : une désinstallation avec inventaire reconstruit peut supprimer tout ce dossier.
 
 ## Conserver la configuration et les données {#data}
 

@@ -5,7 +5,7 @@ description: Resolve common installation, update, signature and prerequisite err
 section: Manual
 parent: overview
 order: 50
-revision: 8
+revision: 9
 previous: updates
 next:
 ---
@@ -34,6 +34,8 @@ Record `cyinstall --version`, the command or setup action, operating system, arc
 
 **Success:** the setup reaches its summary for an allowed empty destination, with the original application data preserved separately.
 
+If this is the application’s own recognized CyInstaller folder, rerun the trusted setup at that destination: a valid same-application marker or the engine’s `former-install.json` can allow recovery without deleting unrelated files. A remaining active receipt with a missing application directory follows [setup recovery](doc:maintenance#recovery). Never manufacture a marker or append an installer suffix to bypass the destination check.
+
 ## An update cannot be downloaded or verified {#downloads}
 
 On Windows, a corporate proxy may authenticate using the current Windows session. This proxy authentication does not provide access to private GitHub releases and does not replace anonymously readable application assets.
@@ -59,6 +61,8 @@ On Windows, a corporate proxy may authenticate using the current Windows session
 **Remedy:** for an installed application, run `repair --dir` against its real directory or rerun the known same/newer offline setup. Complete the repair before modifying components. For a portable copy, restore a known portable archive and preserve its local data. If transaction rollback failed, retain `transaction.failed.json`, backups and logs for the maintainer; do not erase the remaining recovery evidence.
 
 **Success:** repair has rebuilt the file inventory and `verify` succeeds. A rebuilt receipt by itself is not proof that files were checked.
+
+To remove an application with a lost receipt, use its system uninstall entry or the engine’s `uninstall --app <id>`. It reconstructs the removal record offline when the installation can be identified. **Without a known inventory, the entire recognized program folder is removed**, including personal files placed there. Copy those files elsewhere before confirming; declared external data still follows the selected retention mode. See [uninstall behavior](doc:maintenance#uninstall).
 
 ## Protect data while recovering {#data}
 

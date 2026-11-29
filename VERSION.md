@@ -20,6 +20,15 @@
 - Complete application implementation and existing-updater migration guide, available in the manual and as standalone English/French Markdown.
 - CyDoc 0.2.0 manual reader, separate user/developer reading paths, guided installation/update tutorials and symptom-based recovery instructions.
 
+## Source updates on main
+
+These changes follow the published 0.1.1 build and require a current source build.
+
+- Reuse a recognized application folder left by normal uninstall, retaining files outside the package. Recover setup when its receipt and local manifest were lost, without accepting arbitrary occupied folders.
+- Uninstall without a receipt through the CLI or graphical/system entry points. Removal reconstructs the record offline; when its inventory is unknown, the whole recognized application folder is removed. External declared data follows the retention rules.
+- Rerun an offline setup silently on Windows or Linux: newer updates in place, identical repairs damage or returns `18` when healthy, older returns `0` without changing the installation unless `--allow-downgrade` is requested. Recorded scope, location and options are retained during update.
+- A newer packaged update can use its manifest when the old local copy is missing. A missing application directory uses setup reinstallation instead of package-update handling.
+
 ## Recent changes in 0.1.1
 
 - Setups recover stale registrations whose application folder disappeared and restore missing local manifests from a matching embedded copy. Uninstall reports failure when its active receipt or uninstall registration cannot be cleared.
@@ -53,7 +62,7 @@ See [updates](Documentation/Documentation.html#/en/updates), [recovery](Document
 - Rollback retains one previous installed version.
 - Portable Linux builds target glibc 2.28 and require compatible system/desktop libraries; musl and every desktop setup are not covered by that target.
 - Real-application migration, hosted workflow deployment and wider clean-machine/desktop coverage remain development work.
-- Studio and autonomous portable updates have been built and exercised on Windows x64 and an existing Ubuntu 24.04 x64 VM. The real CyMD portable editor was also exercised through its Help update menu, with a portable-aware adapter in an isolated application copy. This native Ubuntu build does not validate the separate glibc 2.28 release target or Linux arm64 runtime coverage.
+- Published Studio binaries are x64. Linux releases target glibc 2.28+ with compatible desktop libraries; arm64 remains a separate source-build target.
 
 The limits above are not an exhaustive list of bugs. Read [platform limits](Documentation/Documentation.html#/en/platforms) and [troubleshooting](Documentation/Documentation.html#/en/troubleshooting).
 

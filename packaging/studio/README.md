@@ -7,6 +7,8 @@ Its bundled `_cyinstall/` engine manages Studio; the sibling `cyinstall` and
 
 For a packaging-only repair, reuse the validated executables from the same release after comparing their hashes with the published payload. `package_studio.py build` packages those inputs without compiling them. Preserve the application version and regenerate all affected assets and checksums.
 
+The published 0.1.1 artifacts were built from commit `b214947`. Later setup/recovery fixes on `main` require rebuilding the engine and Studio from the current sources; a source or documentation push does not replace those published artifacts.
+
 When application code changes, build fresh executables on each target OS. From the repository root, using Python 3.11+:
 
 ```powershell

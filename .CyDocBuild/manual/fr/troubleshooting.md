@@ -5,7 +5,7 @@ description: Résoudre les erreurs courantes d’installation, de mise à jour, 
 section: Manuel
 parent: overview
 order: 50
-sourceRevision: 8
+sourceRevision: 9
 previous: updates
 next:
 ---
@@ -34,6 +34,8 @@ Relevez `cyinstall --version`, la commande ou l’action du setup, le système, 
 
 **Réussite :** l’assistant atteint son récapitulatif pour une destination vide autorisée, avec les données d’origine conservées séparément.
 
+S’il s’agit du dossier reconnu de cette application CyInstaller, relancez le setup de confiance vers cette destination : un marqueur valide de la même application ou le fichier `former-install.json` du moteur peut permettre la récupération sans supprimer les fichiers étrangers au paquet. Un reçu encore actif avec un dossier applicatif disparu relève de la [récupération par setup](doc:maintenance#recovery). Ne fabriquez pas de marqueur et n’ajoutez pas de suffixe d’installeur pour contourner le contrôle de destination.
+
 ## Une mise à jour ne se télécharge pas ou échoue à la vérification {#downloads}
 
 Sur Windows, un proxy d’entreprise peut s’authentifier avec la session Windows courante. Cette authentification du proxy ne donne pas accès aux releases GitHub privées et ne remplace pas des fichiers applicatifs accessibles anonymement.
@@ -59,6 +61,8 @@ Sur Windows, un proxy d’entreprise peut s’authentifier avec la session Windo
 **Corriger :** pour une application installée, lancez `repair --dir` sur son véritable dossier ou relancez le setup hors ligne connu de même version ou plus récent. Terminez la réparation avant de modifier les composants. Pour une copie portable, restaurez une archive portable connue en préservant ses données locales. Si le retour arrière transactionnel échoue, conservez `transaction.failed.json`, les sauvegardes et les journaux pour le mainteneur ; n’effacez pas les éléments restants nécessaires à la récupération.
 
 **Réussite :** la réparation a reconstruit l’inventaire et `verify` réussit. Un reçu reconstruit seul ne prouve pas que les fichiers ont été vérifiés.
+
+Pour retirer une application dont le reçu est perdu, utilisez son entrée de désinstallation système ou `uninstall --app <id>` du moteur. Il reconstruit le reçu de suppression hors ligne si l’installation peut être identifiée. **Sans inventaire connu, tout le dossier applicatif reconnu est supprimé**, y compris les fichiers personnels placés dedans. Copiez ces fichiers ailleurs avant de confirmer ; les données externes déclarées suivent toujours le mode de conservation choisi. Voir la [désinstallation](doc:maintenance#uninstall).
 
 ## Protéger les données pendant la récupération {#data}
 

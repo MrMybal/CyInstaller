@@ -5,7 +5,7 @@ description: Maintain an installed application and control which data is retaine
 section: Manual
 parent: overview
 order: 20
-revision: 6
+revision: 7
 previous: install
 next: updates
 ---
@@ -37,19 +37,25 @@ The graphical maintenance window offers repair as well. A missing receipt can be
 
 ## Recover an interrupted operation or damaged receipt {#recovery}
 
-On the next relevant operation, CyInstaller attempts recovery of an interrupted transaction before reading installation state. Keep its state directory, journal and backups together. A failed rollback preserves its backups and `transaction.failed.json` for diagnosis instead of repeatedly replaying the failed recovery.
+On the next relevant operation, CyInstaller recovers interrupted transactions before reading installation state. Keep its state directory, journal and backups together. If rollback fails, keep the backups and `transaction.failed.json` for diagnosis.
 
-An unreadable `receipt.json` is set aside as `receipt.damaged.json`. For an already managed installed application, `repair --dir` can rebuild the receipt from `_cyinstall/app-install.json` and the saved manifest, then restore and inventory the payload. Until this finishes, `verify` reports incomplete state (`13`, with `receipt_rebuilt` in JSON), and modification requires repair first.
+Choose the recovery path that matches what remains:
 
-Reopening a known offline setup against that managed directory can also recover it: the same version repairs, a newer version updates, and an older version is refused. This does not import an arbitrary nonempty legacy folder. The folder of the application itself never blocks its setup: an uninstallation keeps the files it did not install (and any it could not delete) and remembers that folder, so the next setup installs there again and keeps those files; an installation whose receipt and manifest copy are both lost is installed over in the same way. When the whole folder is gone and only an older setup is at hand, its window opens on maintenance so that the stale registration can be uninstalled first. An application whose receipt is lost can still be uninstalled, from the system settings or with `cyinstall uninstall`: a record is rebuilt for that purpose and, because it lists no file, the whole application folder is removed (data folders follow the usual rules); an entry left alone in the system settings, pointing to a folder that is gone, is simply cleared. Run again without a window, the setup of the installed version repairs a damaged installation and answers `ALREADY_INSTALLED` only when nothing is wrong. Network access may still be needed to obtain repair files when no local package is supplied.
+| What remains | Action | Result |
+| --- | --- | --- |
+| Receipt lost or unreadable; `_cyinstall/` metadata still usable | Run the trusted same-version setup or `repair --dir <installation-folder>`. | The engine rebuilds the receipt, restores the package and inventories its files. |
+| Receipt and manifest copy lost; the folder still has the same application's `_cyinstall/app-install.json` | Run the trusted setup and select that recognized folder. | Setup applies its own manifest file by file, retaining files outside its package. |
+| A normal CyInstaller uninstall left the application folder | Select that same folder in setup. | The engine recognizes its `former-install.json` record and preserves unrelated files. |
+| Entire application folder gone, but a receipt remains | Run a same-version or newer setup. | Reinstallation retains the recorded scope, compatible options, trust and data locations; it proposes the real application name under the previous parent. |
+| Local manifest lost, but the application and its receipt remain | Use a matching setup to repair, or a newer offline setup to update. | The package provides the missing manifest; the installed verification policy still applies. |
 
-Portable copies use a different recovery procedure: re-extract a known portable archive while preserving the declared local user-data folders. Installed-mode `repair`, `modify` and uninstall are not the portable maintenance interface; see [portable updates](doc:updates#portable).
+An unreadable receipt is retained as `receipt.damaged.json`. A rebuilt receipt is marked `rebuilt` until a complete repair or update restores its file inventory. Until then, `verify` reports incomplete state (`13`, with `receipt_rebuilt` in JSON). Complete recovery before changing components.
 
-If an incomplete uninstall left an active receipt but the **entire application directory is gone**, a trusted same-version or newer setup opens the installation wizard again. It retains the recorded scope, compatible options, trust and data locations, proposes the real application name under the previous parent, and still allows another destination. It does not overwrite an occupied folder or relocate a surviving installation. This holds on Linux without a window too: a `.run` setup of another version installs the application again instead of trying to update a folder that is gone. When the folder is there but its manifest copy is lost, a newer setup that carries its package still updates, with its own manifest standing in for the lost copy.
+For `repair --manifest <file>`, the supplied manifest must match the SHA-256 recorded in the receipt. That repair restores an exact copy; it does not accept a replacement verification policy. Network access may be needed to obtain the installed version's payload when no matching local package is supplied.
 
-If the directory survives but its local manifest is missing or invalid, a setup containing the exact manifest recorded by the receipt offers **Repair**. The engine verifies its recorded SHA-256 before restoring it transactionally. From the CLI, supply that exact file with `repair --manifest <file>`. A different manifest cannot replace the installed trust policy through this repair path.
+An older setup cannot reinstall a missing newer application. Its graphical maintenance window lets you remove the stale registration first. To keep the application, prefer a trusted same-version or newer setup. An unrelated occupied folder remains invalid; recovery neither renames a surviving installation nor makes arbitrary folders safe to overwrite.
 
-When that exact manifest is unavailable, standard uninstall remains available from the setup and retains settings/data before a fresh installation. Uninstall reports a failure if it cannot clear its active receipt or uninstall registration; removing the program files alone is not reported as success.
+Portable copies use a separate path: re-extract a trusted portable archive while preserving its declared local data folders. Installed-mode `repair`, `modify` and uninstall do not manage portable copies; see [portable updates](doc:updates#portable).
 
 ## Maintain a native Debian package {#debian}
 
@@ -74,11 +80,17 @@ Settings available for modification depend on the application manifest. See [opt
 
 A standard uninstall removes managed program files and integrations while retaining application data by default. A clean uninstall also processes the declared configuration, data, caches, logs and legacy leftovers. Read the displayed deletion summary before confirming.
 
+**If the receipt was lost and rebuilt for removal, the file inventory is unknown: uninstall removes the whole recognized application folder, including files stored next to its executable. Back up any projects or other files there before confirming.** Declared external configuration/data folders still follow the chosen retention mode. Recovering this removal record needs no network and works when the local manifest is also missing. A lone system uninstall entry pointing to a vanished directory can be cleared as well.
+
 ```sh
 cyinstall uninstall --app example.demo
 cyinstall uninstall --app example.demo --clean --keep config,data
 ```
 
 The second command requests a clean uninstall while retaining the `config` and `data` categories. Do not assume that arbitrary personal folders become safe deletion targets: the engine applies path guards and checks declared extra folders. Close running application processes when requested.
+
+With a complete receipt, standard uninstall keeps files that setup did not install. If a folder remains, CyInstaller remembers it in `former-install.json` so a later trusted setup can reuse that recognized destination.
+
+Uninstall reports failure if it cannot remove its active receipt or uninstall registration. Keep the reported error and log instead of assuming program-file removal completed the operation.
 
 Shared installations request administrator rights when a maintenance operation needs to change protected files. `--no-elevate` makes such a command fail instead of opening an elevation prompt.

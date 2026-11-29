@@ -4,7 +4,7 @@ title: Protocole JSON et codes de sortie
 description: Événements pour les programmes et résultats des processus.
 section: Référence
 order: 310
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Flux d’événements {#events}
@@ -49,11 +49,13 @@ Interprétez le code dans le contexte de la commande ; `100`–`103` indiquent d
 | `15` | `HOOK_FAILED` | Échec d’un hook. |
 | `16` | `ROLLED_BACK` | Opération annulée par retour arrière. |
 | `17` | `ROLLBACK_FAILED` | Échec du retour arrière. |
-| `18` | `ALREADY_INSTALLED` | Application déjà installée. |
+| `18` | `ALREADY_INSTALLED` | Application déjà installée ; un setup hors ligne de même version utilise ce code si aucune réparation n’est nécessaire. |
 | `100` | `UPDATE_AVAILABLE` | Mise à jour disponible. |
 | `101` | `SUCCESS_REBOOT_REQUIRED` | Succès, redémarrage nécessaire. |
 | `102` | `UPDATE_READY` | Mise à jour téléchargée et prête. |
 | `103` | `ROLLBACK_SUGGESTED` | Le suivi du démarrage propose un retour arrière. |
+
+Pour un setup hors ligne relancé, `0` peut aussi indiquer qu’une version proposée plus ancienne n’a pas été appliquée (`up_to_date`). `18` peut signifier que la même version installée est en bon état. Interprétez ces résultats avec les [règles du setup silencieux](doc:install#silent) ; une même version endommagée suit la réparation au lieu de renvoyer immédiatement `18`.
 
 ## Intégration robuste par processus {#process}
 

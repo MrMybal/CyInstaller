@@ -5,7 +5,7 @@ description: Follow the setup wizard and choose the installation scope, files an
 section: Manual
 parent: overview
 order: 10
-revision: 6
+revision: 7
 previous: overview
 next: maintenance
 ---
@@ -41,9 +41,9 @@ If a prerequisite requires a restart before installation can continue, the setup
 
 ## Silent installation {#silent}
 
-Silent setup errors are reported through the process result and exit code, without a graphical message box. In deployment scripts, wait for completion and distinguish cancellation (`6`), an already installed version (`18`) and successful restart-required completion (`101`).
+Silent setup reports errors through the process exit code without a graphical message box. Wait for completion and distinguish cancellation (`6`), restart-required success (`101`) and a healthy already-installed version (`18`).
 
-For managed deployment, use the publisher's setup with explicit answers:
+For a first installation, provide the permitted folder and answers:
 
 ```powershell
 .\DemoApp-1.0.0-win-x64-setup.exe --silent --install-prereqs --options answers.json
@@ -53,11 +53,19 @@ For managed deployment, use the publisher's setup with explicit answers:
 ./DemoApp-1.0.0-linux-x64-setup.run --silent --install-prereqs --options answers.json
 ```
 
-Prepare `answers.json` with the fields described in [options and components](doc:options#answers). Silent mode does not make an unsupported folder, invalid answer or denied elevation valid. For diagnosis, retain the exit code and use `--log`.
+Prepare `answers.json` as described in [options and components](doc:options#answers). Silent mode still checks the destination, answers and required permissions. Use `--log` when diagnosing a failure.
 
-Run again on a computer where the application is installed, a silent setup behaves the same on Windows and Linux. A newer setup updates the installation and keeps its recorded folder, scope and options; the options of a first installation (`--dir`, `--options`, `--set`) do not apply. The setup of the installed version repairs a damaged installation, and answers `18` when nothing is wrong. An older setup changes nothing and exits `0`, unless `--allow-downgrade` asks it to replace the newer version.
+When an **offline setup carrying its package** is rerun against a registered application whose directory still exists, Windows and Linux use the same rules:
 
-After installation, see [maintenance](doc:maintenance) and [updates](doc:updates).
+| Setup version | Behavior | Exit status |
+| --- | --- | --- |
+| Newer than installed | Update in the recorded directory, retaining scope and options. | `0` on success, or `101` when a restart is required. |
+| Same as installed | Repair missing/altered files, lost manifest metadata or a rebuilt receipt. Leave a healthy installation unchanged. | `0` after repair; `18` when no repair is needed. |
+| Older than installed | Leave the newer installation unchanged. | `0`, with `up_to_date`. |
+
+To request a downgrade explicitly, add `--allow-downgrade` to the older offline setup. The first-installation switches `--dir`, `--options` and `--set` do not relocate or reconfigure an installation during a silent update. Use [maintenance](doc:maintenance#modify) for settings changes and the supported migration path for relocation.
+
+If the entire application directory is missing, follow [installation recovery](doc:maintenance#recovery). For regular application updates use [updates](doc:updates).
 
 ## Install the Debian/Ubuntu package {#debian}
 

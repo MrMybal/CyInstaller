@@ -5,7 +5,7 @@ description: Maintenir une application installée et choisir les données à con
 section: Manuel
 parent: overview
 order: 20
-sourceRevision: 6
+sourceRevision: 7
 previous: install
 next: updates
 ---
@@ -37,19 +37,25 @@ La fenêtre de maintenance propose aussi la réparation. Un reçu manquant peut 
 
 ## Récupérer une opération interrompue ou un reçu endommagé {#recovery}
 
-Lors de l’opération suivante concernée, CyInstaller tente de récupérer une transaction interrompue avant de lire l’état de l’installation. Gardez ensemble son dossier d’état, son journal et ses sauvegardes. Un retour arrière en échec préserve les sauvegardes et `transaction.failed.json` pour le diagnostic, sans rejouer continuellement la récupération échouée.
+Lors de l’opération suivante concernée, CyInstaller récupère les transactions interrompues avant de lire l’état de l’installation. Gardez ensemble son dossier d’état, son journal et ses sauvegardes. Si le retour arrière échoue, conservez les sauvegardes et `transaction.failed.json` pour le diagnostic.
 
-Un `receipt.json` illisible est mis de côté sous `receipt.damaged.json`. Pour une application installée déjà gérée, `repair --dir` peut reconstruire le reçu depuis `_cyinstall/app-install.json` et le manifeste conservé, puis restaurer et inventorier le payload. Tant que cela n’est pas terminé, `verify` signale un état incomplet (`13`, avec `receipt_rebuilt` en JSON), et la modification nécessite d’abord une réparation.
+Choisissez le parcours selon les éléments encore présents :
 
-Relancer un setup hors ligne connu sur ce dossier géré permet également la récupération : même version pour réparer, version supérieure pour mettre à jour, version inférieure refusée. Ce mécanisme n’importe pas un ancien dossier non vide quelconque. Le dossier de l’application elle-même ne bloque jamais son setup : une désinstallation conserve les fichiers qu’elle n’a pas installés (et ceux qu’elle n’a pas pu supprimer) et mémorise ce dossier, si bien que le setup suivant s’y réinstalle en conservant ces fichiers ; une installation dont le reçu et la copie du manifeste sont tous deux perdus est réinstallée de la même façon. Si tout le dossier a disparu et que seul un setup plus ancien est disponible, sa fenêtre s’ouvre sur la maintenance pour désinstaller d’abord l’enregistrement resté en place. Une application dont le reçu est perdu reste désinstallable, depuis les paramètres du système ou avec `cyinstall uninstall` : un enregistrement est reconstruit pour cela et, comme il ne liste aucun fichier, tout le dossier de l’application est supprimé (les dossiers de données suivent les règles habituelles) ; une entrée restée seule dans les paramètres du système, pointant vers un dossier disparu, est simplement retirée. Relancé sans fenêtre, le setup de la version installée répare une installation abîmée et ne répond `ALREADY_INSTALLED` que si rien n’est à corriger. Le réseau peut rester nécessaire pour obtenir les fichiers de réparation si aucun paquet local n’est fourni.
+| État constaté | Action | Résultat |
+| --- | --- | --- |
+| Reçu perdu ou illisible ; métadonnées `_cyinstall/` encore utilisables | Lancez le setup de confiance de même version ou `repair --dir <dossier-installation>`. | Le moteur reconstruit le reçu, restaure le paquet et inventorie ses fichiers. |
+| Reçu et manifeste perdus ; le dossier contient encore `_cyinstall/app-install.json` pour la même application | Lancez le setup de confiance et sélectionnez ce dossier reconnu. | Le setup applique son propre manifeste fichier par fichier et conserve les fichiers extérieurs à son paquet. |
+| Une désinstallation normale de CyInstaller a laissé le dossier de l’application | Sélectionnez ce même dossier dans le setup. | Le moteur le reconnaît grâce à son enregistrement `former-install.json` et conserve les fichiers étrangers au paquet. |
+| Tout le dossier applicatif a disparu, mais un reçu reste présent | Lancez un setup de même version ou plus récent. | La réinstallation conserve le périmètre enregistré, les options compatibles, la confiance et les emplacements des données ; elle propose le vrai nom de l’application sous le parent précédent. |
+| Manifeste local perdu, mais application et reçu encore présents | Réparez avec un setup correspondant ou mettez à jour avec un setup hors ligne plus récent. | Le paquet fournit le manifeste manquant ; la politique de vérification installée reste applicable. |
 
-Les copies portables suivent un autre parcours : réextrayez une archive portable connue en préservant les dossiers locaux de données utilisateur déclarés. Les commandes de réparation, modification et désinstallation d’une installation classique ne constituent pas l’interface de maintenance portable ; voir les [mises à jour portables](doc:updates#portable).
+Un reçu illisible est conservé sous `receipt.damaged.json`. Un reçu reconstruit porte `rebuilt` jusqu’à ce qu’une réparation complète ou une mise à jour rétablisse l’inventaire de ses fichiers. Jusque-là, `verify` signale un état incomplet (`13`, avec `receipt_rebuilt` en JSON). Terminez la récupération avant de modifier les composants.
 
-Si une désinstallation incomplète a laissé un reçu actif alors que **tout le dossier de l’application a disparu**, un setup de confiance de même version ou plus récent rouvre l’assistant d’installation. Il conserve le périmètre enregistré, les options compatibles, la confiance et les emplacements des données, propose le vrai nom de l’application sous le parent précédent et permet toujours une autre destination. Il n’écrase pas un dossier occupé et ne déplace pas une installation encore présente. C’est aussi le cas sous Linux sans fenêtre : un setup `.run` d’une autre version réinstalle l’application au lieu de tenter de mettre à jour un dossier disparu. Lorsque le dossier est présent mais que sa copie du manifeste est perdue, un setup plus récent qui embarque son paquet met tout de même à jour, son propre manifeste tenant lieu de la copie perdue.
+Avec `repair --manifest <fichier>`, le manifeste fourni doit correspondre au SHA-256 enregistré dans le reçu. Cette réparation restaure une copie exacte ; elle n’accepte pas une politique de vérification de remplacement. Un accès réseau peut être nécessaire pour obtenir le payload de la version installée si aucun paquet local correspondant n’est fourni.
 
-Si le dossier existe mais que son manifeste local est absent ou invalide, un setup contenant le manifeste exact enregistré dans le reçu propose **Réparer**. Le moteur vérifie son SHA-256 enregistré avant de le restaurer dans une transaction. En CLI, fournissez ce fichier exact avec `repair --manifest <fichier>`. Un autre manifeste ne peut pas remplacer la politique de confiance installée par ce parcours de réparation.
+Un setup plus ancien ne peut pas réinstaller une application plus récente dont le dossier a disparu. Sa fenêtre de maintenance permet d’abord de retirer l’enregistrement résiduel. Pour conserver l’application, privilégiez un setup de confiance de même version ou plus récent. Un autre dossier occupé reste refusé ; la récupération ne renomme pas une installation encore présente et n’autorise pas l’écrasement de dossiers quelconques.
 
-Si ce manifeste exact n’est pas disponible, la désinstallation standard reste accessible depuis le setup et conserve les réglages/données avant une installation neuve. La désinstallation signale un échec si elle ne peut retirer son reçu actif ou son enregistrement de désinstallation ; supprimer seulement les fichiers du programme n’est pas annoncé comme une réussite.
+Les copies portables suivent un parcours distinct : réextrayez une archive portable de confiance en préservant ses dossiers locaux de données déclarés. Les commandes `repair`, `modify` et de désinstallation d’une installation classique ne gèrent pas les copies portables ; voir les [mises à jour portables](doc:updates#portable).
 
 ## Maintenir un paquet Debian natif {#debian}
 
@@ -74,11 +80,17 @@ Les réglages modifiables dépendent du manifeste de l’application. Voir les [
 
 Une désinstallation standard retire les fichiers du programme et les intégrations gérés, tout en conservant les données de l’application par défaut. Une désinstallation complète traite aussi la configuration, les données, caches, journaux et restes d’anciennes versions déclarés. Lisez le récapitulatif des suppressions avant de confirmer.
 
+**Si le reçu a été perdu puis reconstruit pour désinstaller, l’inventaire des fichiers est inconnu : la désinstallation supprime tout le dossier applicatif reconnu, y compris les fichiers placés à côté de son exécutable. Sauvegardez les projets ou autres fichiers présents avant de confirmer.** Les dossiers externes déclarés de configuration/données suivent toujours le mode de conservation choisi. La récupération de ce reçu de suppression ne nécessite aucun réseau et fonctionne même si le manifeste local manque aussi. Une entrée système isolée pointant vers un dossier disparu peut également être retirée.
+
 ```sh
 cyinstall uninstall --app example.demo
 cyinstall uninstall --app example.demo --clean --keep config,data
 ```
 
 La seconde commande demande une désinstallation complète en conservant les catégories `config` et `data`. Un dossier personnel quelconque ne devient pas automatiquement une cible de suppression autorisée : le moteur applique ses protections de chemins et vérifie les dossiers supplémentaires déclarés. Fermez les processus de l’application lorsque cela est demandé.
+
+Avec un reçu complet, la désinstallation standard conserve les fichiers que le setup n’a pas installés. Si un dossier reste présent, CyInstaller le mémorise dans `former-install.json` pour qu’un setup de confiance puisse ensuite réutiliser cette destination reconnue.
+
+La désinstallation signale un échec si elle ne peut supprimer son reçu actif ou son enregistrement de désinstallation. Conservez l’erreur et le journal plutôt que de supposer que la suppression des fichiers du programme a terminé l’opération.
 
 Une maintenance sur une installation partagée demande les droits administrateur lorsqu’elle doit modifier des fichiers protégés. `--no-elevate` fait échouer cette commande au lieu d’ouvrir une demande d’élévation.

@@ -180,7 +180,9 @@ Si `receipt.json` est malgré tout illisible, il est mis de côté (`receipt.dam
   au lieu de refuser un dossier non vide. Tout autre dossier occupé reste refusé ;
 - `uninstall` fonctionne aussi **sans reçu** : il le reconstruit depuis le dossier (ou l'entrée Applications et
   fonctionnalités), sans réseau, même si la copie du manifeste est perdue. Un reçu reconstruit ne listant aucun
-  fichier, c'est tout le dossier de l'application qui est supprimé. S'il ne reste que l'entrée Applications et
+  fichier, c'est tout le dossier de l'application qui est supprimé, y compris les fichiers personnels placés dedans :
+  les sauvegarder avant confirmation. Les dossiers externes déclarés suivent le mode de conservation choisi.
+  S'il ne reste que l'entrée Applications et
   fonctionnalités, pointant vers un dossier disparu, elle est retirée ;
 - un **setup relancé en silencieux** (`--silent`) sur la même version répare l'installation si elle est abîmée
   (fichier manquant ou modifié, copie du manifeste perdue, reçu reconstruit) ; sinon `ALREADY_INSTALLED`.

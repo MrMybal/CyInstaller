@@ -4,7 +4,7 @@ title: Command-line reference
 description: Public commands and options of cyinstall 0.1.1.
 section: Reference
 order: 300
-revision: 6
+revision: 7
 ---
 
 ## Using this reference {#usage}
@@ -12,6 +12,8 @@ revision: 6
 The blocks below are the executable’s literal English help output. `cyinstall.exe` is the Windows name; Linux uses `cyinstall`. Global options can be supplied before the command. The graphical executable has its own entry points (`install`, `maintenance`, `uninstall`, `update ui`, `startup`); it does not expose every CLI tool.
 
 Use `--json` for process integration, `--lang en` or `--lang fr` for human messages, and `--no-elevate` to prevent administrator prompts. Read the [JSON protocol](doc:protocol) before interpreting nonzero exit codes.
+
+Offline setup executables also accept `--silent`; an explicit downgrade uses `--silent --allow-downgrade`. These are setup entry-point switches, not extra options of `cyinstall install`. See the [version/exit-code matrix](doc:install#silent) before scripting a repeated setup.
 
 ## Global options {#global}
 

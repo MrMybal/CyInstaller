@@ -29,6 +29,8 @@ Un moteur commun d’installation et de mise à jour pour les développeurs qui 
 >
 > Les implémentations Windows et Linux sont disponibles dans les sources. Consultez les [notes de version et limites actuelles](VERSION.fr.md) avant de déployer une application.
 
+**Évolutions des sources sur `main` :** les guides actuels intègrent des correctifs ultérieurs de récupération et de setup silencieux. Les fichiers 0.1.1 téléchargeables correspondent encore à [la compilation publiée](https://github.com/MrMybal/CyInstaller/commit/b2149473c697264626901beb02ce7b2764ddf949). Compilez les sources actuelles pour inclure ces correctifs ultérieurs ; voir les [changements des sources](VERSION.fr.md#évolutions-des-sources-sur-main).
+
 [![Le véritable assistant Windows de CyInstaller présentant les réglages d’une application de démonstration](assets/screenshots/wizard-options-fr.png)](assets/screenshots/wizard-options-fr.png)
 
 ## Le rôle de CyInstaller

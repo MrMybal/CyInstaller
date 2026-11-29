@@ -136,3 +136,20 @@ Keep portable projects in Projects/ or outside the program folder; Projects/
 is preserved during updates. Studio distributions use GitHub-only verification
 from the public MrMybal/CyInstaller repository. Online checks and downloads
 use GitHub without an embedded credential or signing key.
+
+Setup recovery / Recuperation du setup
+------------------------------------
+EN: A repeated offline silent setup updates a newer version in place, repairs
+a damaged identical version, and returns 18 when that version is healthy.
+An older setup leaves the newer installation unchanged unless --allow-downgrade
+is explicit. Known application folders left by uninstall can be reused.
+With a lost receipt, uninstall can remove the whole recognized program folder:
+back up files stored there first. Declared external data follows retention rules.
+
+FR : Un setup hors ligne silencieux relance met a jour une version plus recente,
+repare une meme version endommagee et retourne 18 si celle-ci est en bon etat.
+Un setup plus ancien conserve l'installation plus recente sauf demande explicite
+--allow-downgrade. Un dossier applicatif reconnu laisse par desinstallation peut
+etre reutilise. Sans recu, la desinstallation peut supprimer tout le dossier du
+programme reconnu : sauvegarder d'abord les fichiers places dedans. Les donnees
+externes declarees suivent les regles de conservation.

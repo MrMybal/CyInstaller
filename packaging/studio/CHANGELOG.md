@@ -1,3 +1,9 @@
+## [Unreleased]
+
+- Reuse recognized application folders left by uninstall while keeping files outside the package.
+- Recover setup or offline uninstall when the receipt and local manifest are missing; explain full-folder removal when inventory is unknown.
+- Align Windows/Linux repeated silent setups: update newer, repair identical when damaged, keep newer installs unless downgrade is explicit.
+
 ## [0.1.1]
 
 - Recover setup after an incomplete uninstall or missing local manifest; validate removal of installation registration before reporting uninstall success.

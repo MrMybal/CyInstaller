@@ -6,6 +6,8 @@ Guide complet à suivre pour chaque application : [implémentation et remplaceme
 
 **Choix de l’emplacement :** Program Files n’est pas imposé. Gardez `install.allow_custom_dir: true` pour les setups Windows et Linux `.run`, avec validation des droits et du périmètre. Le dossier parent peut être choisi par l’utilisateur ; seul le nom proposé doit rester celui de l’application. Le `.deb` conserve son emplacement natif contrôlé par le paquet.
 
+Après une correction du moteur, régénérez les installateurs avec la CLI et l’interface correspondantes de la compilation corrigée ; réutilisez les binaires applicatifs inchangés. Un installateur déjà publié conserve son moteur embarqué. Pour les déploiements silencieux répétés et la conservation des données lors d’une récupération, voir [installation](../Documentation/Documentation.html#/fr/install/silent) et [maintenance](../Documentation/Documentation.html#/fr/maintenance/recovery).
+
 Ces fichiers se copient à la racine du repo de l'app. Le manifeste et le changelog suffisent pour générer localement. Si vous adaptez et activez le workflow facultatif, chaque tag `vX.Y.Z` produit une release GitHub complète : setup, setup en ligne, paquet et `update.json`, signé selon le mode choisi.
 
 L’automatisation nécessite une release du moteur réellement disponible et une référence de workflow accessible. Vérifier les accès et les fichiers publiés avant d’utiliser les valeurs d’exemple `@v1` et `0.1.1` ; les contraintes des dépôts privés sont détaillées dans le guide.

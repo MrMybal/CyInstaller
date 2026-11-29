@@ -20,6 +20,15 @@
 - Guide complet d’implémentation applicative et de remplacement d’un updater existant, dans le manuel et en Markdown autonome anglais/français.
 - Lecteur documentaire CyDoc 0.2.0, parcours utilisateur/développeur distincts, tutoriels guidés d’installation/mise à jour et dépannage par symptôme.
 
+## Évolutions des sources sur main
+
+Ces changements sont postérieurs à la compilation 0.1.1 publiée et nécessitent une compilation des sources actuelles.
+
+- Réutilisation d’un dossier applicatif reconnu laissé par une désinstallation normale, avec conservation des fichiers extérieurs au paquet. Récupération du setup après perte du reçu et du manifeste local, sans accepter un dossier occupé quelconque.
+- Désinstallation sans reçu depuis la CLI, l’interface ou les entrées système. Le reçu de suppression est reconstruit hors ligne ; si son inventaire est inconnu, tout le dossier applicatif reconnu est supprimé. Les données externes déclarées suivent les règles de conservation.
+- Relance silencieuse d’un setup hors ligne sous Windows ou Linux : une version plus récente met à jour sur place, une même version répare les dommages ou retourne `18` si tout est en bon état, une version plus ancienne retourne `0` sans modification sauf demande `--allow-downgrade`. Le périmètre, l’emplacement et les options enregistrés sont conservés pendant la mise à jour.
+- Une mise à jour depuis un paquet plus récent peut utiliser son manifeste si l’ancienne copie locale manque. Un dossier applicatif disparu relève de la réinstallation par setup plutôt que de la mise à jour depuis un paquet.
+
 ## Changements récents de la version 0.1.1
 
 - Les setups récupèrent les enregistrements dont le dossier applicatif a disparu et restaurent les manifestes locaux perdus depuis une copie embarquée correspondante. La désinstallation signale un échec si son reçu actif ou son enregistrement ne peut être retiré.
@@ -53,7 +62,7 @@ Consultez les [mises à jour](Documentation/Documentation.html#/fr/updates), la 
 - Le retour arrière conserve une seule version installée précédente.
 - Les compilations Linux portables ciblent glibc 2.28 et nécessitent des bibliothèques système/de bureau compatibles ; musl et chaque configuration graphique ne sont pas couverts par cette cible.
 - La migration d’une application réelle, le déploiement des workflows hébergés et la couverture élargie de machines vierges/bureaux restent des travaux de développement.
-- Le Studio et les mises à jour portables autonomes ont été compilés et exercés sur Windows x64 et dans une VM Ubuntu 24.04 x64 existante. Le véritable éditeur portable CyMD a aussi été exercé par son menu Aide, avec un connecteur adapté au portable dans une copie applicative isolée. Cette compilation Ubuntu native ne valide pas la cible de release glibc 2.28 ni l’exécution Linux arm64.
+- Les binaires Studio publiés sont x64. Les releases Linux ciblent glibc 2.28+ avec les bibliothèques graphiques compatibles ; arm64 reste une cible distincte de compilation depuis les sources.
 
 Les limites ci-dessus ne constituent pas une liste exhaustive des bugs. Consultez les [limites des plateformes](Documentation/Documentation.html#/fr/platforms) et le [dépannage](Documentation/Documentation.html#/fr/troubleshooting).
 

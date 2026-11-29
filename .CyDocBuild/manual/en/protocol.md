@@ -4,7 +4,7 @@ title: JSON protocol and exit codes
 description: Machine-readable events and process outcomes.
 section: Reference
 order: 310
-revision: 1
+revision: 2
 ---
 
 ## Event stream {#events}
@@ -49,11 +49,13 @@ Interpret the code in the context of the command; `100`–`103` convey update/re
 | `15` | `HOOK_FAILED` | Lifecycle hook failed. |
 | `16` | `ROLLED_BACK` | Operation rolled back. |
 | `17` | `ROLLBACK_FAILED` | Rollback failed. |
-| `18` | `ALREADY_INSTALLED` | Application already installed. |
+| `18` | `ALREADY_INSTALLED` | Application already installed; a repeated same-version offline setup uses this when no repair is needed. |
 | `100` | `UPDATE_AVAILABLE` | Update available. |
 | `101` | `SUCCESS_REBOOT_REQUIRED` | Success, restart required. |
 | `102` | `UPDATE_READY` | Update downloaded and ready. |
 | `103` | `ROLLBACK_SUGGESTED` | Startup health suggests rollback. |
+
+For a repeated offline setup, `0` can also mean an older offered version was left unapplied (`up_to_date`). `18` can mean the installed same version is healthy. Interpret these statuses with the [silent setup rules](doc:install#silent); a damaged same-version installation follows repair rather than returning `18` immediately.
 
 ## Robust process integration {#process}
 

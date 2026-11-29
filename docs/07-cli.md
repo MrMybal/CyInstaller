@@ -2,7 +2,7 @@
 
 `cyinstall` fournit les outils en console et le protocole JSON. `cyinstall-ui` possède les entrées graphiques
 `install`, `maintenance`, `uninstall`, `update ui` et `startup` ; il n’expose pas tous les outils CLI.
-La [référence actuelle](../Documentation/Documentation.html#/fr/cli) reprend l’aide réelle de la CLI.
+La [référence actuelle](../Documentation/Documentation.html#/fr/cli) reprend l’aide réelle de la CLI. Les paramètres `--silent` et `--silent --allow-downgrade` appartiennent aux exécutables de setup : voir le [tableau des relances silencieuses](../Documentation/Documentation.html#/fr/install/silent).
 Les noms portent le suffixe `.exe` sur Windows.
 
 ## 1. Sélection de l'app
@@ -54,7 +54,7 @@ cyinstall modify    --app <id> [--options <fichier.json>] [--set clé=valeur]...
                     [--payload <zip|URL>] [--sha256 <hash>] [--interactive] [--all-options]
 cyinstall verify    --app <id> [--json]
 cyinstall repair    --app <id> [--payload <zip|URL>] [--sha256 <hash>] [--full] [--reset-options] [--reset-config]
-                    [--interactive] [--dir <dossier d'installation>]   # --dir : reçu perdu (05 §7)
+                    [--manifest <copie exacte du manifeste>] [--interactive] [--dir <dossier d'installation>]   # --dir : reçu perdu (05 §7)
 cyinstall uninstall --app <id> [--clean] [--keep config,data] [--include user_files]
 cyinstall rollback  --app <id>
 ```
@@ -234,7 +234,7 @@ Utilisées par le moteur lui-même ; documentées pour le diagnostic, non destin
 | `15` | `HOOK_FAILED` | Un hook a échoué et l'opération a été annulée. |
 | `16` | `ROLLED_BACK` | Réservé. En cas d'échec, le code indique la **cause** (`4`, `12`…) et le système est revenu à son état initial ; seul `17` signale un retour arrière incomplet. |
 | `17` | `ROLLBACK_FAILED` | Échec **et** retour arrière incomplet : `repair` conseillé. |
-| `18` | `ALREADY_INSTALLED` | (`install`) L'app est déjà installée : utiliser *repair*, *update* ou *uninstall*. |
+| `18` | `ALREADY_INSTALLED` | (`install`) L’app est déjà installée ; pour un setup hors ligne silencieux de même version, aucune réparation n’est nécessaire. Une version plus récente du setup met à jour ; une plus ancienne conserve la version installée (`0`) sauf `--allow-downgrade`. |
 | `100` | `UPDATE_AVAILABLE` | (`check`) Une mise à jour est disponible. |
 | `101` | `SUCCESS_REBOOT_REQUIRED` | Succès, redémarrage nécessaire. |
 | `102` | `UPDATE_READY` | (`update --download-only`) Mise à jour téléchargée et prête à appliquer. |

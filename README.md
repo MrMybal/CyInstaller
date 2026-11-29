@@ -201,3 +201,10 @@ Retain the complete notices under [licenses/](licenses/). This table is an index
 - [CLI reference](Documentation/Documentation.html#/en/cli) · [Manifest reference](Documentation/Documentation.html#/en/manifest).
 - [Windows C++ client](client/cyinstall_client.hpp) · [Application templates](templates/README.md).
 - [Version notes and limitations](VERSION.md) · [Technical source documents](docs/README.md).
+
+<details>
+<summary>AI Usage</summary>
+
+Read the [integration instructions for agents](AGENTS.md) before adapting an application's installer. Preserve the real product name and normal installation directory, including during migration. Continue with the [complete integration and migration guide](Documentation/DocData/guides/CYINSTALLER-INTEGRATION.md).
+
+</details>

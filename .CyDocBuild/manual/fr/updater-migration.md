@@ -5,7 +5,7 @@ description: Basculer les installations et les commandes de mise à jour vers un
 section: Développeurs
 parent: app-adoption
 order: 106
-sourceRevision: 4
+sourceRevision: 5
 previous: app-adoption
 next: integration
 ---
@@ -55,7 +55,7 @@ Une installation déjà gérée dont le reçu a été perdu/endommagé possède 
 
 Dans CyInstaller 0.1.0, une première installation refuse un dossier cible **non vide**. Ce contrôle précède `legacy.actions` : déclarer l’ancien désinstalleur dans `legacy` ne permet donc pas d’installer dans son dossier encore occupé.
 
-Utilisez une destination distincte et stable pour la première migration, ou retirez séparément les anciens fichiers du programme par une procédure vérifiée avant le setup. Conservez dans les deux cas une sauvegarde externe des données. Ce fragment illustre une destination voisine pour une application nommée `MonApp` :
+**Conservez le nom et le dossier normaux de l’application.** N’ajoutez jamais `-CyInstaller`, `-Installer` ou `-Setup` pour contourner le contrôle du dossier non vide. Pour MonApp, le dossier par défaut est `MonApp`. Gardez les valeurs par défaut du moteur ou déclarez explicitement ces mêmes chemins fondés sur le nom de l’application :
 
 ```json
 {
@@ -63,15 +63,17 @@ Utilisez une destination distincte et stable pour la première migration, ou ret
     "scopes": ["user", "machine"],
     "default_scope": "user",
     "default_dir": {
-      "user": "{programs}/MonApp-CyInstaller",
-      "machine": "{programfiles}/MonApp-CyInstaller"
+      "user": "{programs}/{app.name}",
+      "machine": "{programfiles}/{app.name}"
     },
     "allow_custom_dir": true
   }
 }
 ```
 
-Adaptez le nom à l’identité de l’application et gardez l’emplacement choisi après migration. N’ajoutez pas un numéro de version au dossier et ne changez pas silencieusement le périmètre personnel/machine. Vérifiez que l’ancien désinstalleur ne peut retirer la nouvelle destination ou les dossiers de données partagés.
+Si la cible normale contient une installation gérée par un autre système, fermez ses processus, sauvegardez et préservez sa configuration/ses données hors du dossier du programme, puis exécutez la procédure vérifiée de désinstallation/migration ancienne **avant de lancer le setup CyInstaller**. Vérifiez que la cible est disponible sans supprimer de fichiers utilisateur non identifiés, puis installez dans le dossier normal de l’application. Si l’ancien programme occupe déjà un autre emplacement, la destination normale convient lorsqu’elle est vide ; vérifiez que son désinstalleur ne peut retirer la nouvelle destination ni supprimer les données partagées. Gardez l’identité, les emplacements de données et le périmètre personnel/machine stables. Un numéro de version ou une technologie d’installation n’a pas sa place dans le dossier d’installation par défaut.
+
+Pour les installations CyInstaller utilisant déjà un dossier avec un suffixe incorrect, corrigez les valeurs par défaut des nouvelles installations et préparez un déplacement pris en charge ou une désinstallation/réinstallation contrôlée avec conservation des données. Changer `install.default_dir` ne déplace pas une application installée. Ne renommez pas son dossier dans l’Explorateur et ne fabriquez pas de reçus/chemins de registre. Les copies portables conservent leur mécanisme distinct de déplacement de dossier pris en charge.
 
 ## Conserver la configuration et les données {#data}
 
@@ -87,7 +89,7 @@ Si les chemins doivent changer, prévoyez une migration contrôlée avec une pol
 
 Le traitement ancien peut aussi s’exécuter lors des mises à jour suivantes. Utilisez un marqueur d’ancienne installation qui ne correspond plus après une migration réussie, et rendez les actions sûres à réessayer. Un dossier de configuration conservé ou la nouvelle installation ne convient pas comme marqueur d’ancienne version.
 
-Ce **fragment Windows** illustre la récupération d’un dossier précis de données, suivie de l’ancien désinstalleur enregistré. Adaptez-le à l’application réelle et utilisez-le avec la destination vide distincte ci-dessus :
+Ce **fragment Windows** illustre la récupération d’un dossier précis de données, suivie de l’ancien désinstalleur enregistré. Il convient lorsque l’ancien programme occupe un autre emplacement et que la destination normale est déjà vide. Si l’ancien programme occupe cette destination, migrez les données nécessaires et désinstallez-le avant le setup comme expliqué ci-dessus ; ces actions ne contournent pas le contrôle de la cible :
 
 ```json
 {

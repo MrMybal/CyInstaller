@@ -201,3 +201,10 @@ Conservez les notices intégrales de [licenses/](licenses/). Ce tableau est un i
 - [Référence CLI](Documentation/Documentation.html#/fr/cli) · [Référence du manifeste](Documentation/Documentation.html#/fr/manifest).
 - [Client C++ Windows](client/cyinstall_client.hpp) · [Modèles d’application](templates/README.md).
 - [Notes de version et limites](VERSION.fr.md) · [Documents techniques des sources](docs/README.md).
+
+<details>
+<summary>AI Usage</summary>
+
+Lisez les [instructions d’intégration pour agents](AGENTS.md) avant d’adapter l’installeur d’une application. Conservez le vrai nom du produit et son dossier d’installation normal, y compris lors d’une migration. Poursuivez avec le [guide complet d’intégration et de migration](Documentation/DocData/guides/CYINSTALLER-INTEGRATION.fr.md).
+
+</details>

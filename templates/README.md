@@ -2,6 +2,8 @@
 
 Guide complet à suivre pour chaque application : [implémentation et remplacement de l’updater actuel](../Documentation/DocData/guides/CYINSTALLER-INTEGRATION.fr.md). Il couvre notamment le premier setup, les dossiers cibles vides, la conservation des données et le retrait des anciens mécanismes de mise à jour.
 
+**Règle obligatoire de nommage :** conservez le vrai nom de l’application dans `app.name`, son dossier d’installation par défaut, ses raccourcis et le nom affiché pour sa désinstallation. N’ajoutez jamais `-CyInstaller`, `-Installer` ou `-Setup` : MonApp s’installe dans `MonApp`. Omettez `install.default_dir` si `{programs}/{app.name}` et `{programfiles}/{app.name}` conviennent. Un ancien dossier occupé nécessite une migration vérifiée avant le premier setup, pas un nouveau suffixe ; corriger la valeur par défaut ne déplace pas une installation existante. Voir les [instructions pour agents](../AGENTS.md) et la [procédure de migration](../Documentation/Documentation.html#/fr/updater-migration/directory).
+
 Ces fichiers se copient à la racine du repo de l'app. Le manifeste et le changelog suffisent pour générer localement. Si vous adaptez et activez le workflow facultatif, chaque tag `vX.Y.Z` produit une release GitHub complète : setup, setup en ligne, paquet et `update.json`, signé selon le mode choisi.
 
 L’automatisation nécessite une release du moteur réellement disponible et une référence de workflow accessible. Vérifier les accès et les fichiers publiés avant d’utiliser les valeurs d’exemple `@v1` et `0.1.0` ; les contraintes des dépôts privés sont détaillées dans le guide.

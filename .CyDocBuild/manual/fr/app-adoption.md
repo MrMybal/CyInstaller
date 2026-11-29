@@ -5,7 +5,7 @@ description: Définir un fournisseur unique de mises à jour, préparer l’appl
 section: Développeurs
 parent: quickstart
 order: 105
-sourceRevision: 9
+sourceRevision: 10
 previous: quickstart
 next: updater-migration
 ---
@@ -33,6 +33,8 @@ Gardez un seul adaptateur/service dans l’application et faites-y passer toutes
 ## Fixer le contrat de l’application {#contract}
 
 Relevez l’identifiant permanent, l’éditeur, la SemVer actuelle, les plateformes, le chemin de l’exécutable, la disposition installée, les dossiers de configuration/données, les prérequis et l’installeur existant. Conservez un `app.id` CyInstaller déjà établi et sa clé de confiance. Une nouvelle application reçoit son propre identifiant permanent ; la version du moteur reste indépendante de celle de l’application.
+
+**Conservez le vrai nom de l’application.** Adopter CyInstaller n’ajoute pas `-CyInstaller`, `-Installer` ou `-Setup` à `app.name`, au dossier d’installation par défaut, aux raccourcis ou au nom affiché dans la désinstallation Windows. MonApp s’installe dans `MonApp`. Les valeurs normales sont `{programs}/{app.name}` et `{programfiles}/{app.name}` ; omettez `install.default_dir` sauf besoin réel d’un autre emplacement propre au produit. Préservez les identifiants existants et les chemins des données utilisateur. Le moteur reste sous `_cyinstall/` et ses exécutables techniques gardent leurs noms. Consultez la [migration du dossier](doc:updater-migration#directory) si la cible normale est occupée ou si un ancien paquet utilisait un suffixe incorrect.
 
 Choisissez le dépôt désigné par `source.github` comme **dépôt de distribution de l’application**. Il contient `update.json`, sa signature lorsqu’elle est activée, les payloads et les moteurs par plateforme. Il peut différer du dépôt des sources si la publication des fichiers est organisée séparément.
 

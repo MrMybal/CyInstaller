@@ -5,7 +5,7 @@ description: Move existing installations and update entry points to one engine w
 section: Developers
 parent: app-adoption
 order: 106
-revision: 4
+revision: 5
 previous: app-adoption
 next: integration
 ---
@@ -55,7 +55,7 @@ An already managed installation whose receipt was lost/damaged has a recovery pa
 
 In CyInstaller 0.1.0, fresh installation rejects a **nonempty** target directory. This check happens before `legacy.actions`, so putting an old uninstaller in `legacy` does not make installation into its occupied folder possible.
 
-Use a distinct, stable destination for the first migration, or perform a separate, verified removal of the old program files before starting setup. Keep an external backup of application data either way. This fragment illustrates a sibling destination for an application named `MonApp`:
+**Keep the normal application name and installation directory.** Never append `-CyInstaller`, `-Installer` or `-Setup` to bypass the nonempty-directory check. MonApp's default folder is `MonApp`. Leave the engine defaults in place, or declare the same application-based paths explicitly:
 
 ```json
 {
@@ -63,15 +63,17 @@ Use a distinct, stable destination for the first migration, or perform a separat
     "scopes": ["user", "machine"],
     "default_scope": "user",
     "default_dir": {
-      "user": "{programs}/MonApp-CyInstaller",
-      "machine": "{programfiles}/MonApp-CyInstaller"
+      "user": "{programs}/{app.name}",
+      "machine": "{programfiles}/{app.name}"
     },
     "allow_custom_dir": true
   }
 }
 ```
 
-Adapt the name to the application's identity and keep the chosen location stable after migration. Do not insert a version number into the installation directory or silently switch the user/machine scope. Check that the old uninstaller cannot remove the new destination or shared data directories.
+If the canonical target contains an installation managed by another system, first close its processes, back up and preserve its configuration/data outside the program folder, and run the verified legacy uninstall/migration procedure **before starting CyInstaller setup**. Confirm the target is available without deleting unclassified user files, then install into the normal application directory. If the old program already uses another location, the canonical destination can be used when empty; ensure its uninstaller cannot remove the new destination or shared data. Keep application identity, data locations and user/machine scope stable. A version number or installer technology does not belong in the default installation folder.
+
+For existing CyInstaller installations already using an incorrect suffixed folder, fix the defaults for new installations and prepare supported relocation or controlled uninstall/reinstall with data preservation. Changing `install.default_dir` does not relocate an installed application. Do not rename its folder in Explorer or fabricate receipts/registry paths. Portable copies retain their separate supported folder-move behavior.
 
 ## Preserve configuration and data {#data}
 
@@ -87,7 +89,7 @@ If paths must change, use a controlled migration with a documented conflict poli
 
 Legacy handling can also run during later updates. Use an old-installation marker that stops matching after a successful migration, and make the actions safe to retry. A preserved configuration directory or the new installation directory is not a suitable legacy marker.
 
-This **Windows fragment** shows migration from a specific old data directory followed by the registered old uninstaller. It must be adapted to the real application and used with the separate empty destination above:
+This **Windows fragment** shows migration from a specific old data directory followed by the registered old uninstaller. It applies when the old program uses a different location and the canonical destination is already empty. If the old program occupies that destination, migrate the required data and uninstall before setup as explained above; these actions cannot bypass the target check:
 
 ```json
 {

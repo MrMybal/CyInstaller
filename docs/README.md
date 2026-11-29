@@ -1,7 +1,7 @@
 # CyInstaller — Documents techniques
 
 > Manuel actuel : [Documentation.html en français](../Documentation/Documentation.html#/fr/overview) · [English](../Documentation/Documentation.html#/en/overview).
-> Version des sources : **0.1.0, en développement**. Implémentations Windows x64 et Linux x64/arm64 ; macOS non implémenté.
+> Version des sources : **0.1.1, en développement**. Implémentations Windows x64 et Linux x64/arm64 ; macOS non implémenté.
 
 Ces fichiers conservent les descriptions techniques et la feuille de route du projet. Le manuel HTML est le point d’entrée pour les parcours utilisateur et développeur ; la feuille de route contient aussi des notes historiques de développement.
 

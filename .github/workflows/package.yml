@@ -8,7 +8,7 @@
 #     uses: MrMybal/CyInstaller/.github/workflows/package.yml@v1
 #     with:
 #       artifact: app-win-x64
-#       cyinstaller_version: "0.1.0"
+#       cyinstaller_version: "0.1.1"
 #     secrets:
 #       CYINSTALLER_SIGNING_KEY: ${{ secrets.CYINSTALLER_SIGNING_KEY }}
 #

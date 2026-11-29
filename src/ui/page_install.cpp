@@ -38,13 +38,16 @@ void App::init_install()
     const auto loaded = load_manifest_file(cfg_.manifest_file);
     if (!loaded.ok()) throw Error(ExitCode::InvalidManifest, loaded.error_summary());
     manifest_ = *loaded.manifest;
-    scope_    = cfg_.scope.value_or(manifest_->install.default_scope);
+    const auto registered = find_installed(manifest_->app.id, cfg_.scope);
+    if (registered && registered->package_name.empty() && detail::installation_folder_missing(*registered)) receipt_ = registered;
+    scope_    = receipt_ ? receipt_->scope : cfg_.scope.value_or(manifest_->install.default_scope);
     if (std::find(manifest_->windows.archs.begin(), manifest_->windows.archs.end(), arch_) == manifest_->windows.archs.end() &&
         arch_ == "arm64")
         arch_ = "x64";
-    components_ = detail::select_components(*manifest_, std::nullopt, nullptr);
+    components_ = detail::select_components(*manifest_, std::nullopt, receipt_ ? &receipt_->components : nullptr);
     refresh_install_defaults();
-    options_.values = options_.defaults;
+    options_.values = receipt_ ? detail::current_options(*manifest_, *receipt_) : options_.defaults;
+    if (receipt_) dir_ = path_to_utf8(receipt_->install_dir.parent_path() / path_from_utf8(manifest_->app.name));
 
     if (!cfg_.payload.empty() && cfg_.repo.empty()) {
         try {
@@ -142,6 +145,11 @@ void App::page_welcome()
     const auto& m = *manifest_;
     cyui::heading((std::string(T("Welcome to the installation of")) + " " + m.app.name).c_str(), 2);
     cyui::space(6);
+    if (receipt_) {
+        cyui::callout(cyui::Tone::warning, T("The registered application folder is missing. This setup can reinstall the application while retaining its settings and data locations."));
+        ImGui::TextWrapped("%s", path_to_utf8(receipt_->install_dir).c_str());
+        cyui::space(8);
+    }
     const std::string desc = m.app.description.get(cfg_.lang);
     if (!desc.empty()) {
         ImGui::TextWrapped("%s", desc.c_str());
@@ -249,7 +257,7 @@ void App::page_folder()
 {
     cyui::heading(T("Installation folder"), 2);
     cyui::space(6);
-    if (manifest_->install.scopes.size() > 1) {
+    if (!receipt_ && manifest_->install.scopes.size() > 1) {
         const char* labels[] = {T("Just for me"), T("For all users")};
         int         current  = scope_ == Scope::User ? 0 : 1;
         if (cyui::segmented("##scope", labels, 2, &current)) {

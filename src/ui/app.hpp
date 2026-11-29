@@ -198,6 +198,8 @@ private:
 
     // Maintenance.
     std::optional<Receipt>  receipt_;
+    bool                    manifest_missing_ = false;
+    bool                    manifest_recovery_ = false;
     bool                    repair_full_ = false;
     bool                    repair_reset_config_ = false;
     int                     uninstall_mode_ = 0;   // 0 standard, 1 complete, 2 custom

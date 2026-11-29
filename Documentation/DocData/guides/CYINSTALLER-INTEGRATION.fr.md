@@ -2,7 +2,7 @@
 
 [English](CYINSTALLER-INTEGRATION.md) · [Français](CYINSTALLER-INTEGRATION.fr.md) · [Manuel HTML](../../Documentation.html#/fr/app-adoption)
 
-Guide développeur pour CyInstaller 0.1.0. Appliquer à une application à la fois, depuis son manifeste et son intégration jusqu’au premier basculement et aux mises à jour suivantes.
+Guide développeur pour CyInstaller 0.1.1. Appliquer à une application à la fois, depuis son manifeste et son intégration jusqu’au premier basculement et aux mises à jour suivantes.
 
 - [Implémentation dans une application](#app-adoption)
 - [Remplacement d’un updater existant](#updater-migration)
@@ -281,9 +281,11 @@ Pour une transition automatique, vérifiez le setup par le mécanisme de confian
 
 ### Choisir un dossier d’installation valide
 
+Si une désinstallation précédente a laissé un reçu alors que tout le dossier applicatif enregistré est absent, le setup permet une [réinstallation depuis son propre paquet](../../Documentation.html#/fr/maintenance/recovery) en conservant le périmètre, la confiance, les options et les emplacements des données. Le dossier proposé utilise le vrai nom de l’application sous le parent précédent. Cette récupération ne renomme pas une installation encore présente et ne nécessite pas de supprimer manuellement son reçu/registre.
+
 Une installation déjà gérée dont le reçu a été perdu/endommagé possède un parcours de récupération : un setup connu de même version la répare, et un plus récent la met à jour grâce aux métadonnées `_cyinstall/`. Cette exception ne transforme pas un ancien dossier occupé quelconque en destination valide pour une première installation. Voir la [récupération du reçu](../../Documentation.html#/fr/maintenance/recovery).
 
-Dans CyInstaller 0.1.0, une première installation refuse un dossier cible **non vide**. Ce contrôle précède `legacy.actions` : déclarer l’ancien désinstalleur dans `legacy` ne permet donc pas d’installer dans son dossier encore occupé.
+Dans CyInstaller 0.1.1, une première installation refuse un dossier cible **non vide**. Ce contrôle précède `legacy.actions` : déclarer l’ancien désinstalleur dans `legacy` ne permet donc pas d’installer dans son dossier encore occupé.
 
 **Conservez le nom et le dossier normaux de l’application.** N’ajoutez jamais `-CyInstaller`, `-Installer` ou `-Setup` pour contourner le contrôle du dossier non vide. Pour MonApp, le dossier par défaut est `MonApp`. Gardez les valeurs par défaut du moteur ou déclarez explicitement ces mêmes chemins fondés sur le nom de l’application :
 

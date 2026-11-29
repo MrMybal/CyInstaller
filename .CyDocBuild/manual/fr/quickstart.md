@@ -4,12 +4,12 @@ title: Distribuer votre première application
 description: Générer une première release locale sans clé, puis ajouter la signature si nécessaire.
 section: Développeurs
 order: 100
-sourceRevision: 5
+sourceRevision: 6
 previous: overview
 next: app-adoption
 ---
 
-**Objectif :** transformer une application déjà compilée en setup hors ligne, l’installer dans un dossier isolé et vérifier que CyInstaller la gère. Ce tutoriel crée des fichiers locaux ; il ne nécessite pas de publier une release GitHub. Les versions applicatives `1.0.0` et `1.1.0` ci-dessous sont des exemples, indépendants de la version `0.1.0` du moteur.
+**Objectif :** transformer une application déjà compilée en setup hors ligne, l’installer dans un dossier isolé et vérifier que CyInstaller la gère. Ce tutoriel crée des fichiers locaux ; il ne nécessite pas de publier une release GitHub. Les versions applicatives `1.0.0` et `1.1.0` ci-dessous sont des exemples, indépendants de la version `0.1.1` du moteur.
 
 **Avant de commencer :** disposez d’une paire CLI/interface correspondante, d’une application exécutable sur cette plateforme, d’une identité applicative permanente et d’une destination d’installation d’essai. Utilisez des données de démonstration.
 

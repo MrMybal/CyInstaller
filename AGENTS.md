@@ -20,6 +20,8 @@ If the canonical destination contains a legacy installation, back up and preserv
 
 For a managed installation already using a suffixed path, correct the defaults for new installs and prepare supported relocation or controlled uninstall/reinstall for existing users, preserving data, scope, identity and trust. Changing `install.default_dir` does not move an installed application. Never rename its folder in Explorer or fabricate receipts/registry paths to pretend migration occurred.
 
+When the entire registered application folder is absent after an incomplete uninstall, use the engine’s supported setup reinstallation flow. It preserves the recorded scope, trust, options and data locations, while proposing the real application name under the previous parent. A surviving installation with a lost manifest can be repaired from an exact setup copy verified against its receipt hash. Never delete receipts/registry manually to force this recovery.
+
 Portable copies use their supported move behavior with the complete `_cyinstall/` folder and local user data. Installed-mode relocation rules do not replace that behavior.
 
 Maintain complete English/French human guides with stable IDs/anchors. Keep agent instructions separate from the human manual.

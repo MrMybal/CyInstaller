@@ -4,14 +4,14 @@ title: CyInstaller
 description: Installer, maintenir et mettre à jour les applications avec un moteur commun.
 section: Manuel
 order: 0
-sourceRevision: 6
+sourceRevision: 7
 previous:
 next: install
 ---
 
 ## Un moteur pour vos applications {#start}
 
-CyInstaller 0.1.0 est un moteur d’installation et de mise à jour destiné aux développeurs qui distribuent leurs applications par les releases GitHub. Un manifeste décrit les fichiers, réglages, composants, prérequis et intégrations système de chaque application. Le moteur applique ce manifeste en ligne de commande ou dans un assistant graphique.
+CyInstaller 0.1.1 est un moteur d’installation et de mise à jour destiné aux développeurs qui distribuent leurs applications par les releases GitHub. Un manifeste décrit les fichiers, réglages, composants, prérequis et intégrations système de chaque application. Le moteur applique ce manifeste en ligne de commande ou dans un assistant graphique.
 
 L’implémentation cible Windows x64 et Linux x64/arm64. Windows utilise CyUI avec DirectX 11 ; Linux utilise CyUI avec SDL3. Le projet est en développement. macOS n’est pas implémenté. Voir les [plateformes et limites actuelles](doc:platforms).
 

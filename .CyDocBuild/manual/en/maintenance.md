@@ -5,7 +5,7 @@ description: Maintain an installed application and control which data is retaine
 section: Manual
 parent: overview
 order: 20
-revision: 3
+revision: 4
 previous: install
 next: updates
 ---
@@ -44,6 +44,12 @@ An unreadable `receipt.json` is set aside as `receipt.damaged.json`. For an alre
 Reopening a known offline setup against that managed directory can also recover it: the same version repairs, a newer version updates, and an older version is refused. This does not import an arbitrary nonempty legacy folder. Network access may still be needed to obtain repair files when no local package is supplied.
 
 Portable copies use a different recovery procedure: re-extract a known portable archive while preserving the declared local user-data folders. Installed-mode `repair`, `modify` and uninstall are not the portable maintenance interface; see [portable updates](doc:updates#portable).
+
+If an incomplete uninstall left an active receipt but the **entire application directory is gone**, a trusted same-version or newer setup opens the installation wizard again. It retains the recorded scope, compatible options, trust and data locations, proposes the real application name under the previous parent, and still allows another destination. It does not overwrite an occupied folder or relocate a surviving installation.
+
+If the directory survives but its local manifest is missing or invalid, a setup containing the exact manifest recorded by the receipt offers **Repair**. The engine verifies its recorded SHA-256 before restoring it transactionally. From the CLI, supply that exact file with `repair --manifest <file>`. A different manifest cannot replace the installed trust policy through this repair path.
+
+When that exact manifest is unavailable, standard uninstall remains available from the setup and retains settings/data before a fresh installation. Uninstall reports a failure if it cannot clear its active receipt or uninstall registration; removing the program files alone is not reported as success.
 
 ## Maintain a native Debian package {#debian}
 

@@ -5,7 +5,7 @@ description: Move existing installations and update entry points to one engine w
 section: Developers
 parent: app-adoption
 order: 106
-revision: 5
+revision: 6
 previous: app-adoption
 next: integration
 ---
@@ -51,9 +51,11 @@ For an automatic transition, verify the setup through the established trusted pu
 
 ## Choose a valid installation directory {#directory}
 
+If a previous uninstall left a receipt but the whole registered application folder is absent, the setup supports [reinstallation from its own package](doc:maintenance#recovery), preserving scope, trust, options and data locations. The proposed folder uses the real application name under the previous parent. This recovery does not rename a surviving installation or require manually deleting its receipt/registry.
+
 An already managed installation whose receipt was lost/damaged has a recovery path: a known same-version setup repairs it, and a newer one updates it using its `_cyinstall/` metadata. This exception does not make an arbitrary occupied legacy directory a valid first-install destination. See [receipt recovery](doc:maintenance#recovery).
 
-In CyInstaller 0.1.0, fresh installation rejects a **nonempty** target directory. This check happens before `legacy.actions`, so putting an old uninstaller in `legacy` does not make installation into its occupied folder possible.
+In CyInstaller 0.1.1, fresh installation rejects a **nonempty** target directory. This check happens before `legacy.actions`, so putting an old uninstaller in `legacy` does not make installation into its occupied folder possible.
 
 **Keep the normal application name and installation directory.** Never append `-CyInstaller`, `-Installer` or `-Setup` to bypass the nonempty-directory check. MonApp's default folder is `MonApp`. Leave the engine defaults in place, or declare the same application-based paths explicitly:
 

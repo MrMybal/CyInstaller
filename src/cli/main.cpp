@@ -655,6 +655,7 @@ int main(int argc, char** cargv)
     repair->add_option("--app", repair_req.app_id, "Application id (default: the application of this _cyinstall folder)");
     repair->add_option("--payload", repair_req.payload, "Package of the installed version (default: GitHub release)");
     repair->add_option("--sha256", repair_req.payload_sha256, "Expected SHA-256 of the package");
+    repair->add_option("--manifest", repair_req.manifest_file, "Exact manifest of the installed version, verified against its recorded hash");
     repair->add_flag("--full", repair_req.full, "Reinstall every file");
     std::string repair_dir;
     repair->add_option("--dir", repair_dir, "Lost receipt: the installation folder (default: the Apps & features entry)");

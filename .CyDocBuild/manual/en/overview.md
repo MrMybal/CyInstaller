@@ -4,14 +4,14 @@ title: CyInstaller
 description: Install, maintain and update applications with one shared engine.
 section: Manual
 order: 0
-revision: 6
+revision: 7
 previous:
 next: install
 ---
 
 ## One engine for your applications {#start}
 
-CyInstaller 0.1.0 is an installation and update engine for developers distributing applications through GitHub releases. An application manifest describes files, settings, components, prerequisites and system integration. The engine applies that manifest through a command line or a graphical wizard.
+CyInstaller 0.1.1 is an installation and update engine for developers distributing applications through GitHub releases. An application manifest describes files, settings, components, prerequisites and system integration. The engine applies that manifest through a command line or a graphical wizard.
 
 The implementation targets Windows x64 and Linux x64/arm64. Windows uses CyUI with DirectX 11; Linux uses CyUI with SDL3. The project is in development. macOS is not implemented. See [platforms and current limits](doc:platforms).
 

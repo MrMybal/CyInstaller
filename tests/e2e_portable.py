@@ -160,7 +160,11 @@ if args.updater_ui:
     run(updater,'--lang','en','--capture-dir',captures)
     deadline=time.monotonic()+90
     while time.monotonic()<deadline:
-        state=json.loads((copy_b/'_cyinstall'/'state'/'receipt.json').read_text())
+        try:
+            state=json.loads((copy_b/'_cyinstall'/'state'/'receipt.json').read_text())
+        except (FileNotFoundError, json.JSONDecodeError):
+            time.sleep(.1)   # the detached updater temporarily moves its engine/state directory
+            continue
         if state['version']=='1.1.0' and len(list(captures.glob('*.png')))>=2:break
         time.sleep(.1)
     else:raise AssertionError('The standalone portable updater did not complete its update')

@@ -338,7 +338,7 @@ json run_repair(const RepairRequest& req, OperationContext& ctx)
         }
         rebuild_receipt(req, ctx.events);
     }
-    Opened           o = open_installation(req.app_id, req.scope, ctx.events);
+    Opened           o = open_installation(req.app_id, req.scope, ctx.events, true, req.manifest_file);
     Receipt&         r = o.receipt;
     const Manifest&  m = o.manifest;
     // A receipt rebuilt beside a local package does not know the package of its release: learnt now,
@@ -440,10 +440,15 @@ json run_repair(const RepairRequest& req, OperationContext& ctx)
             }
         }
 
-        if (report.engine_missing || req.full || rebuilt) {
-            const fs::path manifest_copy = r.install_dir / kEngineFolder / L"cyinstaller.json";
+        const auto recorded_engine = SemVer::parse(r.engine_version);
+        const auto running_engine = SemVer::parse(kEngineVersion);
+        const bool newer_engine = !recorded_engine || (running_engine && *recorded_engine < *running_engine);
+        if (report.engine_missing || req.full || rebuilt || !req.manifest_file.empty() || newer_engine) {
+            const fs::path manifest_copy = req.manifest_file.empty() ? r.install_dir / kEngineFolder / L"cyinstaller.json" : req.manifest_file;
             detail::copy_engine(req.engine_dir.empty() ? current_executable().parent_path() : req.engine_dir,
                                 manifest_copy, r.install_dir / kEngineFolder, tx);
+            r.engine_version = std::string(kEngineVersion);
+            r.engine_protocol = kProtocol;
         }
 
         // Integrations are re-applied as a whole: existing ones are left untouched.

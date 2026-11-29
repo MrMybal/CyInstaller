@@ -283,7 +283,16 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
     }
 
     // Local state: settings.json survives a standard uninstallation (docs/05-installer.md §5).
-    lock.reset();
+    // Removing program files is not a successful uninstall while its registration survives.
+    // Keep the operation lock until the authoritative receipt has actually been removed.
+    const auto registration = registry_location(r.scope, "Software/Microsoft/Windows/CurrentVersion/Uninstall/" + r.app_id);
+    if (registry_key_exists(registration))
+        throw Error(ExitCode::Error, "application files were removed, but the uninstall registration could not be cleared");
+    std::error_code receipt_error;
+    const auto record = receipt_path(r.scope, r.app_id);
+    fs::remove(record, receipt_error);
+    if (receipt_error || fs::exists(record))
+        throw Error(ExitCode::Error, "application files were removed, but the installation record could not be cleared");
     const bool      keep_settings = !req.clean || !req.keep.empty();
     std::error_code ec;
     // The per-user part (machine-wide installations) is that of the user who uninstalls.
@@ -292,14 +301,15 @@ json run_uninstall(const UninstallRequest& req, OperationContext& ctx)
     for (const fs::path& state : states) {
         if (!fs::exists(state, ec)) continue;
         std::vector<std::string> errors;
-        if (keep_settings && fs::exists(state / L"settings.json", ec)) {
-            for (const auto& entry : fs::directory_iterator(state, ec))
-                if (!iequals(entry.path().filename().wstring(), L"settings.json")) remove_tree(entry.path(), errors);
-        } else {
-            remove_tree(state, errors);
+        for (const auto& entry : fs::directory_iterator(state, ec)) {
+            const auto name = entry.path().filename().wstring();
+            if (iequals(name, L"lock") || (keep_settings && iequals(name, L"settings.json"))) continue;
+            remove_tree(entry.path(), errors);
         }
         for (const auto& e : errors) ev.log(LogLevel::Warn, e);
     }
+    lock.reset();
+    for (const auto& state : states) sys::remove_empty_directory(state);   // never remove a new install's files
 
     if (!req.relocation_dir.empty()) deferred.push_back({req.relocation_dir, true});
     schedule_delayed_delete(deferred);

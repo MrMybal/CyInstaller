@@ -5,7 +5,7 @@ description: Résoudre les erreurs courantes d’installation, de mise à jour, 
 section: Manuel
 parent: overview
 order: 50
-sourceRevision: 7
+sourceRevision: 8
 previous: updates
 next:
 ---
@@ -28,7 +28,7 @@ Relevez `cyinstall --version`, la commande ou l’action du setup, le système, 
 
 ## Un premier setup refuse la destination {#directory}
 
-**Vérification :** s’agit-il d’une première installation dans un dossier contenant déjà des fichiers ? CyInstaller 0.1.0 le refuse avant les actions anciennes.
+**Vérification :** s’agit-il d’une première installation dans un dossier contenant déjà des fichiers ? CyInstaller 0.1.1 le refuse avant les actions anciennes.
 
 **Solution :** choisissez une destination vide distincte, ou appliquez la procédure vérifiée de désinstallation ancienne après sauvegarde. Ne supprimez pas le dossier aveuglément. Une installation déjà gérée passe par la maintenance/mise à jour. Voir les [destinations de migration](doc:updater-migration#directory).
 

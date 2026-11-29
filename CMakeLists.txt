@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(CyInstaller
-    VERSION 0.1.0
+    VERSION 0.1.1
     DESCRIPTION "Installer and updater engine for GitHub-hosted applications"
     LANGUAGES C CXX)
 

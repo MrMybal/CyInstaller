@@ -8,7 +8,7 @@ Guide complet à suivre pour chaque application : [implémentation et remplaceme
 
 Ces fichiers se copient à la racine du repo de l'app. Le manifeste et le changelog suffisent pour générer localement. Si vous adaptez et activez le workflow facultatif, chaque tag `vX.Y.Z` produit une release GitHub complète : setup, setup en ligne, paquet et `update.json`, signé selon le mode choisi.
 
-L’automatisation nécessite une release du moteur réellement disponible et une référence de workflow accessible. Vérifier les accès et les fichiers publiés avant d’utiliser les valeurs d’exemple `@v1` et `0.1.0` ; les contraintes des dépôts privés sont détaillées dans le guide.
+L’automatisation nécessite une release du moteur réellement disponible et une référence de workflow accessible. Vérifier les accès et les fichiers publiés avant d’utiliser les valeurs d’exemple `@v1` et `0.1.1` ; les contraintes des dépôts privés sont détaillées dans le guide.
 
 ```
 templates/

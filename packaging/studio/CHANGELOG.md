@@ -1,3 +1,7 @@
+## [0.1.1]
+
+- Recover setup after an incomplete uninstall or missing local manifest; validate removal of installation registration before reporting uninstall success.
+
 ## [0.1.0]
 
 - Native English/French editor for CyInstaller application manifests and release settings.

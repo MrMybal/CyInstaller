@@ -150,9 +150,20 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
     // without a receipt would otherwise make this one fail with "the folder is not empty".
     detail::recover_interrupted(m.app.id, std::nullopt, ctx.events);
 
-    if (auto existing = find_installed(m.app.id))
-        throw Error(ExitCode::AlreadyInstalled, m.app.name + " " + existing->version + " is already installed in " +
-                                                    narrow(existing->install_dir.wstring()));
+    const auto existing = find_installed(m.app.id);
+    if (existing) {
+        if (existing->portable || !existing->package_name.empty() || !detail::installation_folder_missing(*existing))
+            throw Error(ExitCode::AlreadyInstalled, m.app.name + " " + existing->version + " is already installed in " +
+                                                        narrow(existing->install_dir.wstring()));
+        validate_signing_transition(installed_signing_policy(*existing), m.signing);
+        if (m.github != existing->github || m.app.publisher != existing->publisher)
+            throw Error(ExitCode::IntegrityFailed, "reinstallation must preserve the recorded publisher and release repository");
+        const auto installed = SemVer::parse(existing->version);
+        if (!installed || *version < *installed)
+            throw Error(ExitCode::InvalidArgs, "use the same or a newer setup to reinstall a missing application");
+        if (req.scope && *req.scope != existing->scope)
+            throw Error(ExitCode::InvalidArgs, "reinstallation must preserve the recorded installation scope");
+    }
 
     Receipt r;
     r.app_id    = m.app.id;
@@ -161,8 +172,8 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
     r.publisher = m.app.publisher;
     r.version   = version->to_string();
     r.arch      = pick_arch(m);
-    r.scope     = req.scope.value_or(m.install.default_scope);
-    r.channel   = req.channel.empty() ? m.update.default_channel : req.channel;
+    r.scope     = existing ? existing->scope : req.scope.value_or(m.install.default_scope);
+    r.channel   = req.channel.empty() ? (existing ? existing->channel : m.update.default_channel) : req.channel;
     r.github    = m.github;
     if (std::find(m.install.scopes.begin(), m.install.scopes.end(), r.scope) == m.install.scopes.end())
         throw Error(ExitCode::InvalidArgs,
@@ -176,12 +187,12 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
     // Options: defaults (base variables only), then the provided values, then the questions.
     Variables  vars     = detail::base_variables(m, r.scope, r.version, r.arch);
     const json defaults = default_option_values(m, vars);
-    r.options           = detail::validated_options(m, defaults, req.options);
+    r.options           = detail::validated_options(m, existing ? detail::current_options(m, *existing) : defaults, req.options);
     if (req.ask && ctx.prompt.interactive())
         r.options = detail::validated_options(m, defaults, ctx.prompt.ask_options(m, r.options, req.ask_all, ctx.lang));
     add_option_variables(vars, r.options);
 
-    r.components = detail::select_components(m, req.components, nullptr);
+    r.components = detail::select_components(m, req.components, existing ? &existing->components : nullptr);
     if (req.ask && ctx.prompt.interactive() && !m.components.empty())
         r.components = detail::select_components(m, ctx.prompt.ask_components(m, r.components, ctx.lang), nullptr);
 
@@ -190,23 +201,32 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
         if (!m.install.allow_custom_dir) throw Error(ExitCode::InvalidArgs, m.app.name + " does not allow a custom folder");
         r.install_dir = normalize_path(fs::absolute(*req.install_dir));
     } else {
-        r.install_dir = vars.resolve_path(m.install.default_dir.at(r.scope));
+        r.install_dir = existing ? existing->install_dir.parent_path() / path_from_utf8(m.app.name)
+                                : vars.resolve_path(m.install.default_dir.at(r.scope));
     }
     vars.set_path("install_dir", r.install_dir);
     r.paths.config = vars.resolve_path(m.paths.config);
     r.paths.data   = vars.resolve_path(m.paths.data);
     r.paths.cache  = vars.resolve_path(m.paths.cache);
     r.paths.logs   = vars.resolve_path(m.paths.logs);
+    if (existing) r.paths = existing->paths;
     vars.set_path("paths.config", r.paths.config);
     vars.set_path("paths.data", r.paths.data);
     vars.set_path("paths.cache", r.paths.cache);
     vars.set_path("paths.logs", r.paths.logs);
-    for (const auto& e : m.paths.extra) r.paths.extra.emplace_back(vars.resolve_path(e.path), e.category);
-    if (auto taken_over = take_over_existing(m, r, *version, req, ctx)) return *taken_over;
+    if (!existing)
+        for (const auto& e : m.paths.extra) r.paths.extra.emplace_back(vars.resolve_path(e.path), e.category);
+    if (!existing)
+        if (auto taken_over = take_over_existing(m, r, *version, req, ctx)) return *taken_over;
     check_install_dir(m, r.scope, r.install_dir);
 
     // --- Operation ----------------------------------------------------------------------------
     OperationLock        lock(r.scope, m.app.id, "install");
+    if (existing) {
+        const auto current = find_installed(m.app.id);
+        if (!current || current->to_json() != existing->to_json() || !detail::installation_folder_missing(*current))
+            throw Error(ExitCode::AlreadyInstalled, "the installation changed while the setup was open; restart the setup");
+    }
     detail::OperationLog oplog(ctx.events, detail::operation_log_path(r.scope, m.app.id, "install"));
     EventSink&           ev = oplog.events();
     ev.start("install", m.app.id);
@@ -264,7 +284,7 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
         ctx.cancel.throw_if_cancelled();
 
         // A previous installation made by another installer.
-        detail::run_legacy(m, vars, hc, ctx, ev);
+        if (!existing) detail::run_legacy(m, vars, hc, ctx, ev);
 
         // Extract next to the destination, then move into place.
         fs::path staging = r.install_dir;
@@ -309,11 +329,13 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
         ev.step("integrate", StepStatus::Start, "Creating shortcuts and registering the application");
         apply_integrations({m, vars, r.options, r.scope, ctx.lang}, r.integrations, tx, ev);
         r.integrations.push_back(detail::register_uninstall_entry(m, r, tx));
+        if (existing) detail::remove_obsolete_integrations(r, existing->integrations, r.integrations, tx, ev);
         ev.step("integrate", StepStatus::Done);
 
         // State.
         ev.step("finalize", StepStatus::Start, "Saving installation state");
-        r.installed_at = r.updated_at = utc_now_iso8601();
+        r.updated_at = utc_now_iso8601();
+        r.installed_at = existing ? existing->installed_at : r.updated_at;
         r.engine_version              = std::string(kEngineVersion);
         r.engine_protocol             = kProtocol;
         r.manifest_sha256             = sha256_file(req.manifest_file);
@@ -324,8 +346,11 @@ json run_install(const InstallRequest& req, OperationContext& ctx)
         hc = detail::hook_context(r, "install", ctx);
         detail::run_hook("post_install", m, vars, hc, r.install_dir, ev);
 
-        save_receipt(r);
-        tx.undo_delete_file(receipt_path(r.scope, r.app_id));
+        if (existing) detail::save_receipt_tx(r, tx);
+        else {
+            save_receipt(r);
+            tx.undo_delete_file(receipt_path(r.scope, r.app_id));
+        }
         tx.commit();
         ev.step("finalize", StepStatus::Done);
 

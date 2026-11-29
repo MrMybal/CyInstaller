@@ -5,7 +5,7 @@ description: Maintenir une application installée et choisir les données à con
 section: Manuel
 parent: overview
 order: 20
-sourceRevision: 3
+sourceRevision: 4
 previous: install
 next: updates
 ---
@@ -44,6 +44,12 @@ Un `receipt.json` illisible est mis de côté sous `receipt.damaged.json`. Pour 
 Relancer un setup hors ligne connu sur ce dossier géré permet également la récupération : même version pour réparer, version supérieure pour mettre à jour, version inférieure refusée. Ce mécanisme n’importe pas un ancien dossier non vide quelconque. Le réseau peut rester nécessaire pour obtenir les fichiers de réparation si aucun paquet local n’est fourni.
 
 Les copies portables suivent un autre parcours : réextrayez une archive portable connue en préservant les dossiers locaux de données utilisateur déclarés. Les commandes de réparation, modification et désinstallation d’une installation classique ne constituent pas l’interface de maintenance portable ; voir les [mises à jour portables](doc:updates#portable).
+
+Si une désinstallation incomplète a laissé un reçu actif alors que **tout le dossier de l’application a disparu**, un setup de confiance de même version ou plus récent rouvre l’assistant d’installation. Il conserve le périmètre enregistré, les options compatibles, la confiance et les emplacements des données, propose le vrai nom de l’application sous le parent précédent et permet toujours une autre destination. Il n’écrase pas un dossier occupé et ne déplace pas une installation encore présente.
+
+Si le dossier existe mais que son manifeste local est absent ou invalide, un setup contenant le manifeste exact enregistré dans le reçu propose **Réparer**. Le moteur vérifie son SHA-256 enregistré avant de le restaurer dans une transaction. En CLI, fournissez ce fichier exact avec `repair --manifest <fichier>`. Un autre manifeste ne peut pas remplacer la politique de confiance installée par ce parcours de réparation.
+
+Si ce manifeste exact n’est pas disponible, la désinstallation standard reste accessible depuis le setup et conserve les réglages/données avant une installation neuve. La désinstallation signale un échec si elle ne peut retirer son reçu actif ou son enregistrement de désinstallation ; supprimer seulement les fichiers du programme n’est pas annoncé comme une réussite.
 
 ## Maintenir un paquet Debian natif {#debian}
 

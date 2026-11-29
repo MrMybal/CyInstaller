@@ -8,6 +8,7 @@
 //   Common: --lang fr|en, --scope user|machine, --capture-dir D [--choice C] (screenshots for tests)
 
 #include "app.hpp"
+#include "op_common.hpp"
 
 #include <cyi/error.hpp>
 #include <cyi/fs_safety.hpp>
@@ -310,7 +311,9 @@ int main(int argc, char** cargv)
             cfg.app_id = info->value("app_id", "");
             cfg.setup  = std::move(setup);
             const auto installed = find_installed(cfg.app_id, cfg.scope);
-            cfg.mode             = installed ? Mode::Maintenance : Mode::Install;
+            const bool missing = installed && installed->package_name.empty() && detail::installation_folder_missing(*installed);
+            cfg.mode             = installed && !missing ? Mode::Maintenance : Mode::Install;
+            if (missing) cfg.scope = installed->scope;
             cfg.wait_for_elevated = !setup_files.empty();
             // The elevated setup extracts itself again (Windows) or uses the same files (Linux, waited for).
             if (const auto c = silent ? std::optional<int>() : elevate_for(installed, cfg.wait_for_elevated)) {

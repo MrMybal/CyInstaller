@@ -299,6 +299,7 @@ json register_uninstall_entry(const Manifest& m, const Receipt& r, Transaction& 
     const RegistryLocation where =
         registry_location(r.scope, "Software/Microsoft/Windows/CurrentVersion/Uninstall/" + m.app.id);
     const bool             existed = registry_key_exists(where);
+    if (auto snapshot = registry_snapshot(where)) tx.undo_restore_registry_key(where.hive, where.key, *snapshot);
     const RegistryLocation loc     = write_uninstall_entry(r.scope, e);
     json                   record  = {{"type", "registry_key"}, {"hive", loc.hive}, {"key", loc.key}};
     if (!existed) tx.undo_remove_integration(record);
@@ -313,6 +314,23 @@ std::optional<Manifest> load_installed_manifest(const Receipt& r)
     auto loaded = load_manifest_file(file);
     if (!loaded.ok()) return std::nullopt;
     if(r.portable)apply_portable_policy(*loaded.manifest);
+    return std::move(loaded.manifest);
+}
+
+bool installation_folder_missing(const Receipt& r)
+{
+    std::error_code ec;
+    const auto status = fs::symlink_status(r.install_dir, ec);
+    return (!ec || ec == std::errc::no_such_file_or_directory) && status.type() == fs::file_type::not_found;
+}
+
+std::optional<Manifest> load_repair_manifest(const Receipt& r, const fs::path& file)
+{
+    std::error_code ec;
+    if (r.manifest_sha256.empty() || !fs::is_regular_file(file, ec) || !iequals(sha256_file(file), r.manifest_sha256))
+        return std::nullopt;
+    auto loaded = load_manifest_file(file);
+    if (!loaded.ok() || loaded.manifest->app.id != r.app_id) return std::nullopt;
     return std::move(loaded.manifest);
 }
 
@@ -392,7 +410,8 @@ void recover_interrupted(const std::string& app_id, std::optional<Scope> scope, 
     }
 }
 
-Opened open_installation(const std::string& app_id, std::optional<Scope> scope, EventSink& events, bool require_admin)
+Opened open_installation(const std::string& app_id, std::optional<Scope> scope, EventSink& events, bool require_admin,
+                         const fs::path& repair_manifest)
 {
     recover_interrupted(app_id, scope, events);
     auto r = find_installed(app_id, scope);
@@ -402,6 +421,11 @@ Opened open_installation(const std::string& app_id, std::optional<Scope> scope, 
     if (r->package_name.empty() && fs::is_regular_file(r->install_dir / kEngineFolder / "deb-install.json"))
         throw Error(ExitCode::IntegrityFailed, "this directory is owned by a Debian package; restore its native registration before maintenance");
     auto m = load_installed_manifest(*r);
+    if (!repair_manifest.empty()) {
+        auto candidate = load_repair_manifest(*r, repair_manifest);
+        if (!candidate) throw Error(ExitCode::IntegrityFailed, "the repair manifest does not match the recorded installation");
+        if (!m) m = std::move(candidate);
+    }
     if (!m && !r->package_name.empty()) {
         Manifest native;
         native.app.id = r->app_id; native.app.name = r->name; native.github = r->github;

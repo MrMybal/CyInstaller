@@ -4,12 +4,12 @@ title: Package your first application
 description: Generate a first local release without a key, then add signing if needed.
 section: Developers
 order: 100
-revision: 5
+revision: 6
 previous: overview
 next: app-adoption
 ---
 
-**Goal:** turn an already built application into an offline setup, install it in an isolated folder and verify that CyInstaller manages it. This tutorial creates local files; it does not require publishing a GitHub release. Application versions `1.0.0` and `1.1.0` below are examples, independent of engine version `0.1.0`.
+**Goal:** turn an already built application into an offline setup, install it in an isolated folder and verify that CyInstaller manages it. This tutorial creates local files; it does not require publishing a GitHub release. Application versions `1.0.0` and `1.1.0` below are examples, independent of engine version `0.1.1`.
 
 **Before starting:** have a matching CLI/UI pair, an application build you can run on this platform, a permanent application identity and a disposable installation destination. Work with demonstration data.
 

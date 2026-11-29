@@ -14,9 +14,9 @@
     </td>
     <td width="300" align="right" valign="top">
       <p><sub>Application license</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Version</sub><br><a href="VERSION.md"><strong>0.1.0</strong></a><br><strong>IN DEVELOPMENT</strong></p>
+      <p><sub>Version</sub><br><a href="VERSION.md"><strong>0.1.1</strong></a><br><strong>IN DEVELOPMENT</strong></p>
       <p><sub>Windows x64<br>Linux x64 · arm64</sub></p>
-      <p><a href="https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.0">Download Studio 0.1.0</a></p>
+      <p><a href="https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.1">Download Studio 0.1.1</a></p>
     </td>
   </tr>
 </table>
@@ -25,7 +25,7 @@
 
 A shared installer and updater engine for developers distributing applications through GitHub releases. Describe your application once, then create native setups, update metadata with optional signing and a consistent maintenance experience.
 
-> **IN DEVELOPMENT · 0.1.0**
+> **IN DEVELOPMENT · 0.1.1**
 >
 > Windows and Linux implementations are available in the source tree. Read the [version notes and current limits](VERSION.md) before deploying an application.
 
@@ -57,14 +57,16 @@ The screenshots use a demonstration application. Available pages and options com
 
 ## Installation
 
-Download [Studio 0.1.0](https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.0) for your platform:
+Download [Studio 0.1.1](https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.1) for your platform:
 
 | Platform | Install | Portable |
 | --- | --- | --- |
-| Windows x64 | [Setup .exe](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-win-x64-setup.exe) | [Portable .zip](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-win-x64-portable.zip) |
-| Linux x64 | [Installer .run](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-linux-x64-setup.run) · [Debian/Ubuntu .deb](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-linux-x64.deb) | [Portable .zip](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-linux-x64-portable.zip) |
+| Windows x64 | [Setup .exe](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.1/CyInstallerStudio-0.1.1-win-x64-setup.exe) | [Portable .zip](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.1/CyInstallerStudio-0.1.1-win-x64-portable.zip) |
+| Linux x64 | [Installer .run](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.1/CyInstallerStudio-0.1.1-linux-x64-setup.run) · [Debian/Ubuntu .deb](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.1/CyInstallerStudio-0.1.1-linux-x64.deb) | [Portable .zip](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.1/CyInstallerStudio-0.1.1-linux-x64-portable.zip) |
 
 Run the installer, or extract the complete portable archive and start `CyInstallerStudio`. Choose **Update Studio…** in its sidebar for this copy's updater; portable copies can also launch `CyInstallerUpdate`. Keep portable projects in the preserved `Projects/` folder or outside the program directory. The Windows and `.run` installers let you select another installation directory; Program Files is not required. Native `.deb` installations keep their package-owned location. Studio uses GitHub-only verification without a signing key and reads the public release repository without credentials.
+
+After an incomplete uninstall, the setup can reinstall a missing application directory while retaining its settings and data locations. A lost local manifest can be restored from its verified setup copy. See [installation recovery](Documentation/Documentation.html#/en/maintenance/recovery).
 
 The downloadable Studio builds are x64. Linux builds target glibc 2.28+; arm64 remains a separate source build target. To use the engine directly, keep `cyinstall` and `cyinstall-ui` together, or follow the source instructions below. Reading the [complete manual](Documentation/Documentation.html#/en/overview) requires only a browser: open the local HTML file and keep its entire `DocData/` folder beside it.
 
@@ -132,7 +134,7 @@ cyinstall manifest validate .cyinstaller/cyinstaller.json
 cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0
 ```
 
-The application's version `1.0.0` in this example is independent of CyInstaller's `0.1.0`. On Linux, use a Linux engine and application folder. Follow the [complete quickstart](Documentation/Documentation.html#/en/quickstart) for target selection, optional signing and publication. To sign with Ed25519, create a key outside the repository, configure its public key in the manifest and add `--key` to the release command. Creating a release key in Studio selects Ed25519. Imported manifests without `signing.mode` retain Ed25519 behavior.
+The application's version `1.0.0` in this example is independent of CyInstaller's `0.1.1`. On Linux, use a Linux engine and application folder. Follow the [complete quickstart](Documentation/Documentation.html#/en/quickstart) for target selection, optional signing and publication. To sign with Ed25519, create a key outside the repository, configure its public key in the manifest and add `--key` to the release command. Creating a release key in Studio selects Ed25519. Imported manifests without `signing.mode` retain Ed25519 behavior.
 
 ### Linux .run and .deb installers
 

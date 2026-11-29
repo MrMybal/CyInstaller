@@ -126,6 +126,10 @@ nlohmann::json register_uninstall_entry(const Manifest& m, const Receipt& r, Tra
 
 // The manifest copy of an installation (_cyinstall/cyinstaller.json).
 std::optional<Manifest> load_installed_manifest(const Receipt& r);
+// Only an absent directory qualifies; inaccessible folders and dangling links do not.
+bool installation_folder_missing(const Receipt& r);
+// A setup may restore exactly the manifest recorded by the installation, never a new policy.
+std::optional<Manifest> load_repair_manifest(const Receipt& r, const fs::path& file);
 
 HookContext hook_context(const Receipt& r, std::string_view operation, const OperationContext& ctx);
 
@@ -165,7 +169,8 @@ void recover_interrupted(const std::string& app_id, std::optional<Scope> scope, 
 // The receipt and the manifest copy of an installation, after recover_interrupted. Throws
 // NotInstalled / ElevationDenied / InvalidManifest.
 // `require_admin` = false: the operation only reads the installation (update --download-only).
-Opened open_installation(const std::string& app_id, std::optional<Scope> scope, EventSink& events, bool require_admin = true);
+Opened open_installation(const std::string& app_id, std::optional<Scope> scope, EventSink& events, bool require_admin = true,
+                         const fs::path& repair_manifest = {});
 
 // The receipt of an installation whose receipt was lost or damaged, rebuilt from its folder
 // (op_maintenance.cpp) and saved, marked `rebuilt`. Throws NotInstalled when no folder is found.

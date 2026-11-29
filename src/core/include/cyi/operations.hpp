@@ -65,6 +65,7 @@ struct RepairRequest {
     std::optional<Scope> scope;
     std::string          payload;          // local .zip or URL; empty = GitHub release of the installed version
     std::string          payload_sha256;
+    fs::path             manifest_file;    // optional exact copy verified against the receipt's manifest hash
     fs::path             install_dir;      // lost receipt: the installation folder (default: Apps & features entry)
     bool                 full          = false;   // reinstall every file
     bool                 reset_options = false;

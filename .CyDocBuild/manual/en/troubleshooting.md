@@ -5,7 +5,7 @@ description: Resolve common installation, update, signature and prerequisite err
 section: Manual
 parent: overview
 order: 50
-revision: 7
+revision: 8
 previous: updates
 next:
 ---
@@ -28,7 +28,7 @@ Record `cyinstall --version`, the command or setup action, operating system, arc
 
 ## A first setup refuses the destination {#directory}
 
-**Check:** is this a fresh installation into a folder that already contains files? CyInstaller 0.1.0 rejects it before running legacy actions.
+**Check:** is this a fresh installation into a folder that already contains files? CyInstaller 0.1.1 rejects it before running legacy actions.
 
 **Remedy:** choose a distinct empty destination, or carry out the verified old-uninstall procedure after backing up the data. Do not delete the folder blindly. An already managed installation should use its maintenance/update path. See [migration destinations](doc:updater-migration#directory).
 

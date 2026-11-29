@@ -33,6 +33,16 @@ cyi_apply_compile_options(cyi_fake_gh)
 add_executable(cyi_sample_app sample_app/main.cpp)
 cyi_apply_compile_options(cyi_sample_app)
 
+find_package(Python3 COMPONENTS Interpreter QUIET)
+find_program(CYI_RECOVERY_XVFB Xvfb)
+if(Python3_Interpreter_FOUND AND CYI_BUILD_UI AND (WIN32 OR CYI_RECOVERY_XVFB))
+    add_test(NAME setup_recovery
+        COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/e2e_setup_recovery.py"
+                --cli "$<TARGET_FILE:cyinstall>" --sample-app "$<TARGET_FILE:cyi_sample_app>"
+                --work-dir "${CMAKE_CURRENT_BINARY_DIR}/setup_recovery")
+    set_tests_properties(setup_recovery PROPERTIES RUN_SERIAL TRUE TIMEOUT 600)
+endif()
+
 if(NOT WIN32)
     # Linux: end-to-end tests in Python (tests/e2e_linux), in a sandbox.
     find_package(Python3 COMPONENTS Interpreter REQUIRED)

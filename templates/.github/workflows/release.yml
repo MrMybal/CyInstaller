@@ -43,7 +43,7 @@ jobs:
       contents: write
     with:
       artifact: app-win-x64
-      cyinstaller_version: "0.1.0"        # engine shipped with the application (pinned)
+      cyinstaller_version: "0.1.1"        # engine shipped with the application (pinned)
       websetup: true
       # draft: true                       # to review the release before publishing it
     secrets:

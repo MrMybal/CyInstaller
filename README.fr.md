@@ -14,9 +14,9 @@
     </td>
     <td width="300" align="right" valign="top">
       <p><sub>Licence de l’application</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Version</sub><br><a href="VERSION.fr.md"><strong>0.1.0</strong></a><br><strong>EN DÉVELOPPEMENT</strong></p>
+      <p><sub>Version</sub><br><a href="VERSION.fr.md"><strong>0.1.1</strong></a><br><strong>EN DÉVELOPPEMENT</strong></p>
       <p><sub>Windows x64<br>Linux x64 · arm64</sub></p>
-      <p><a href="https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.0">Télécharger Studio 0.1.0</a></p>
+      <p><a href="https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.1">Télécharger Studio 0.1.1</a></p>
     </td>
   </tr>
 </table>
@@ -25,7 +25,7 @@
 
 Un moteur commun d’installation et de mise à jour pour les développeurs qui distribuent leurs applications par les releases GitHub. Décrivez votre application une fois, puis créez des setups natifs, des métadonnées de mise à jour avec signature facultative et une maintenance cohérente.
 
-> **EN DÉVELOPPEMENT · 0.1.0**
+> **EN DÉVELOPPEMENT · 0.1.1**
 >
 > Les implémentations Windows et Linux sont disponibles dans les sources. Consultez les [notes de version et limites actuelles](VERSION.fr.md) avant de déployer une application.
 
@@ -57,14 +57,16 @@ Les captures utilisent une application de démonstration. Les pages et options d
 
 ## Installation
 
-Téléchargez [Studio 0.1.0](https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.0) pour votre plateforme :
+Téléchargez [Studio 0.1.1](https://github.com/MrMybal/CyInstaller/releases/tag/v0.1.1) pour votre plateforme :
 
 | Plateforme | Installation | Portable |
 | --- | --- | --- |
-| Windows x64 | [Setup .exe](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-win-x64-setup.exe) | [Portable .zip](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-win-x64-portable.zip) |
-| Linux x64 | [Installateur .run](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-linux-x64-setup.run) · [Debian/Ubuntu .deb](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-linux-x64.deb) | [Portable .zip](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.0/CyInstallerStudio-0.1.0-linux-x64-portable.zip) |
+| Windows x64 | [Setup .exe](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.1/CyInstallerStudio-0.1.1-win-x64-setup.exe) | [Portable .zip](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.1/CyInstallerStudio-0.1.1-win-x64-portable.zip) |
+| Linux x64 | [Installateur .run](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.1/CyInstallerStudio-0.1.1-linux-x64-setup.run) · [Debian/Ubuntu .deb](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.1/CyInstallerStudio-0.1.1-linux-x64.deb) | [Portable .zip](https://github.com/MrMybal/CyInstaller/releases/download/v0.1.1/CyInstallerStudio-0.1.1-linux-x64-portable.zip) |
 
 Lancez l’installeur, ou extrayez toute l’archive portable et démarrez `CyInstallerStudio`. Choisissez **Mettre à jour le Studio…** dans sa barre latérale pour ouvrir l’updater de cette copie ; les copies portables peuvent aussi lancer `CyInstallerUpdate`. Gardez les projets portables dans le dossier préservé `Projects/` ou hors du dossier du programme. Les setups Windows et `.run` permettent de choisir un autre dossier d’installation ; Program Files n’est pas obligatoire. Les installations `.deb` conservent leur emplacement contrôlé par le paquet. Le Studio utilise la vérification GitHub sans clé de signature et consulte le dépôt public de releases sans identifiant.
+
+Après une désinstallation incomplète, le setup peut réinstaller un dossier applicatif disparu en conservant les réglages et les emplacements des données. Un manifeste local perdu peut être restauré depuis sa copie vérifiée dans le setup. Voir la [récupération d’installation](Documentation/Documentation.html#/fr/maintenance/recovery).
 
 Les binaires Studio proposés sont x64. Linux cible glibc 2.28+ ; arm64 reste une cible de compilation distincte depuis les sources. Pour utiliser directement le moteur, gardez `cyinstall` et `cyinstall-ui` ensemble, ou suivez les instructions de compilation ci-dessous. Le [manuel complet](Documentation/Documentation.html#/fr/overview) se lit dans un navigateur : ouvrez le HTML local et conservez tout son dossier `DocData/` à côté.
 
@@ -132,7 +134,7 @@ cyinstall manifest validate .cyinstaller/cyinstaller.json
 cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md --app-dir dist/win-x64 --version 1.0.0 --out out/v1.0.0
 ```
 
-La version applicative `1.0.0` de cet exemple est indépendante de la version `0.1.0` de CyInstaller. Sur Linux, utilisez un moteur et un dossier d’application Linux. Suivez le [démarrage complet](Documentation/Documentation.html#/fr/quickstart) pour sélectionner la cible, signer si souhaité et publier. Pour Ed25519, créez une clé hors du dépôt, renseignez sa clé publique dans le manifeste et ajoutez `--key` à la commande de release. Créer une clé de release dans le Studio sélectionne Ed25519. Les manifestes importés sans `signing.mode` conservent le comportement Ed25519.
+La version applicative `1.0.0` de cet exemple est indépendante de la version `0.1.1` de CyInstaller. Sur Linux, utilisez un moteur et un dossier d’application Linux. Suivez le [démarrage complet](Documentation/Documentation.html#/fr/quickstart) pour sélectionner la cible, signer si souhaité et publier. Pour Ed25519, créez une clé hors du dépôt, renseignez sa clé publique dans le manifeste et ajoutez `--key` à la commande de release. Créer une clé de release dans le Studio sélectionne Ed25519. Les manifestes importés sans `signing.mode` conservent le comportement Ed25519.
 
 ### Installateurs Linux .run et .deb
 

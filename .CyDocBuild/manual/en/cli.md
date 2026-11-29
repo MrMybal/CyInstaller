@@ -1,10 +1,10 @@
 ---
 id: cli
 title: Command-line reference
-description: Public commands and options of cyinstall 0.1.0.
+description: Public commands and options of cyinstall 0.1.1.
 section: Reference
 order: 300
-revision: 5
+revision: 6
 ---
 
 ## Using this reference {#usage}
@@ -159,6 +159,7 @@ Options:
   --app TEXT                  Application id (default: the application of this _cyinstall folder)
   --payload TEXT              Package of the installed version (default: GitHub release)
   --sha256 TEXT               Expected SHA-256 of the package
+  --manifest TEXT             Exact manifest of the installed version, verified against its recorded hash
   --full                      Reinstall every file
   --dir TEXT                  Lost receipt: the installation folder (default: the Apps & features entry)
   --reset-options             Go back to the default option values

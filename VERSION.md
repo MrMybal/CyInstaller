@@ -1,4 +1,4 @@
-# CyInstaller 0.1.0
+# CyInstaller 0.1.1
 
 [Français](VERSION.fr.md) · [README](README.md) · [Manual](Documentation/Documentation.html#/en/overview)
 
@@ -20,7 +20,11 @@
 - Complete application implementation and existing-updater migration guide, available in the manual and as standalone English/French Markdown.
 - CyDoc 0.2.0 manual reader, separate user/developer reading paths, guided installation/update tutorials and symptom-based recovery instructions.
 
-## Recent changes in 0.1.0
+## Recent changes in 0.1.1
+
+- Setups recover stale registrations whose application folder disappeared and restore missing local manifests from a matching embedded copy. Uninstall reports failure when its active receipt or uninstall registration cannot be cleared.
+
+## Previous changes in 0.1.0
 
 - Studio is distributed as a Windows x64 setup, Linux x64 `.run`/`.deb` and managed portable archives for both systems. Its sidebar opens its own updater and preserves the project's normal save/close flow. Linux binaries target glibc 2.28+.
 - Studio's own releases use GitHub-only verification from `MrMybal/CyInstaller`. The repository is public and online checks/downloads use anonymous requests. Linux arm64 remains a separate source build target.

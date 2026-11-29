@@ -20,7 +20,19 @@ void App::init_maintenance()
     receipt_ = find_installed(cfg_.app_id, cfg_.scope);
     if (!receipt_) throw Error(ExitCode::NotInstalled, cfg_.app_id + " is not installed");
     manifest_ = detail::load_installed_manifest(*receipt_);
-    if (!manifest_) throw Error(ExitCode::InvalidManifest, "the manifest copy of the installation is missing: reinstall the application");
+    manifest_missing_ = !manifest_;
+    if (!manifest_ && cfg_.setup) {
+        manifest_ = detail::load_repair_manifest(*receipt_, cfg_.manifest_file);
+        manifest_recovery_ = manifest_.has_value();
+    }
+    if (!manifest_) {
+        Manifest fallback;
+        fallback.app.id = receipt_->app_id;
+        fallback.app.name = receipt_->name;
+        fallback.app.file_name = receipt_->file_name;
+        fallback.app.publisher = receipt_->publisher;
+        manifest_ = std::move(fallback);   // display/uninstall only; never invent hooks or a trust policy
+    }
     scope_      = receipt_->scope;
     arch_       = receipt_->arch;
     components_ = receipt_->components;
@@ -59,6 +71,10 @@ void App::page_maintenance()
     cyui::textDim("%s %s", T("is installed in"), narrow(r.install_dir.wstring()).c_str());
     ImGui::PopTextWrapPos();
     cyui::space(10);
+    if (manifest_missing_)
+        cyui::callout(cyui::Tone::warning, manifest_recovery_
+            ? T("This setup contains the recorded installation manifest. Choose Repair to restore the missing metadata.")
+            : T("Installation metadata is missing or damaged. Standard uninstall remains available and keeps your settings and data; then run the setup again."));
 
     struct Choice {
         Action      action;
@@ -69,11 +85,11 @@ void App::page_maintenance()
     const bool newer_setup = cfg_.setup && SemVer::parse(cfg_.version) && *SemVer::parse(cfg_.version) > *SemVer::parse(r.version);
     const bool older_setup = cfg_.setup && !cfg_.payload.empty() && SemVer::parse(cfg_.version) &&
                              *SemVer::parse(cfg_.version) < *SemVer::parse(r.version);
-    if (newer_setup && r.package_name.empty()) choices.push_back({Action::Upgrade, T("Update"), T("Install the version contained in this setup.")});
-    if (r.package_name.empty()) choices.push_back({Action::Modify, T("Modify"), T("Change the settings or the installed components.")});
-    choices.push_back({Action::Repair, T("Repair"), T("Restore missing or damaged files, shortcuts and registrations.")});
+    if (!manifest_missing_ && newer_setup && r.package_name.empty()) choices.push_back({Action::Upgrade, T("Update"), T("Install the version contained in this setup.")});
+    if (!manifest_missing_ && r.package_name.empty()) choices.push_back({Action::Modify, T("Modify"), T("Change the settings or the installed components.")});
+    if (!manifest_missing_ || manifest_recovery_) choices.push_back({Action::Repair, T("Repair"), T("Restore missing or damaged files, shortcuts and registrations.")});
     choices.push_back({Action::Uninstall, T("Uninstall"), T("Remove the application from this computer.")});
-    if (older_setup && r.package_name.empty())
+    if (!manifest_missing_ && older_setup && r.package_name.empty())
         choices.push_back({Action::Upgrade, T("Install this older version"),
                            T("Replace the installed version by the older one contained in this setup.")});
 
@@ -227,7 +243,11 @@ json App::run_repair_task(OperationContext& ctx)
     r.scope        = receipt_->scope;
     r.full         = repair_full_;
     r.reset_config = repair_reset_config_;
-    if (cfg_.setup && !cfg_.payload.empty() && cfg_.version == receipt_->version) r.payload = cfg_.payload;
+    if (cfg_.setup && !cfg_.payload.empty() && cfg_.version == receipt_->version) {
+        r.payload = cfg_.payload;
+        r.payload_sha256 = cfg_.payload_sha256;
+    }
+    if (manifest_recovery_) r.manifest_file = cfg_.manifest_file;
     r.engine_dir      = cfg_.engine_dir;
     r.relocation_dir  = cfg_.relocation_dir;
     r.install_prereqs = true;

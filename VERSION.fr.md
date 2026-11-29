@@ -1,4 +1,4 @@
-# CyInstaller 0.1.0
+# CyInstaller 0.1.1
 
 [English](VERSION.md) · [README](README.fr.md) · [Manuel](Documentation/Documentation.html#/fr/overview)
 
@@ -20,7 +20,11 @@
 - Guide complet d’implémentation applicative et de remplacement d’un updater existant, dans le manuel et en Markdown autonome anglais/français.
 - Lecteur documentaire CyDoc 0.2.0, parcours utilisateur/développeur distincts, tutoriels guidés d’installation/mise à jour et dépannage par symptôme.
 
-## Changements récents de la version 0.1.0
+## Changements récents de la version 0.1.1
+
+- Les setups récupèrent les enregistrements dont le dossier applicatif a disparu et restaurent les manifestes locaux perdus depuis une copie embarquée correspondante. La désinstallation signale un échec si son reçu actif ou son enregistrement ne peut être retiré.
+
+## Changements précédents de la version 0.1.0
 
 - Le Studio est distribué en setup Windows x64, `.run`/`.deb` Linux x64 et archives portables gérées pour les deux systèmes. Sa barre latérale ouvre son propre updater et préserve le parcours normal d’enregistrement/fermeture du projet. Les binaires Linux ciblent glibc 2.28+.
 - Les releases du Studio utilisent la vérification GitHub sans clé depuis `MrMybal/CyInstaller`. Le dépôt est public et les recherches/téléchargements en ligne utilisent des requêtes anonymes. Linux arm64 reste une cible de compilation distincte depuis les sources.

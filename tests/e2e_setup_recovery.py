@@ -1,0 +1,260 @@
+"""Real setup/maintenance regressions: stale uninstall state and lost local manifests."""
+import argparse
+import ctypes
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import select
+import subprocess
+import tempfile
+import time
+
+p = argparse.ArgumentParser()
+p.add_argument('--cli', required=True, type=Path)
+p.add_argument('--sample-app', required=True, type=Path)
+p.add_argument('--work-dir', required=True, type=Path)
+p.add_argument('--case', default='all')
+p.add_argument('--previous-cli', type=Path, help='Optional older engine for the healthy same-version repair scenario')
+a = p.parse_args()
+cli = a.cli.resolve()
+win = os.name == 'nt'
+suffix = '.exe' if win else ''
+platform = 'win-x64' if win else 'linux-x64'
+app_id = 'example.setuprecovery.' + ('windows' if win else 'linux')
+a.work_dir.mkdir(parents=True, exist_ok=True)
+work = Path(tempfile.mkdtemp(prefix='setup-recovery-', dir=a.work_dir)).resolve()
+manifest = {
+    'schema_version': 1,
+    'app': {'id': app_id, 'name': 'Recovery Demo', 'file_name': 'RecoveryDemo', 'publisher': 'Example'},
+    'source': {'github': 'example/recovery-demo'},
+    'platforms': {'windows': {'archs': ['x64'], 'main_executable': 'RecoveryDemo.exe'},
+                  'linux': {'archs': ['x64'], 'main_executable': 'RecoveryDemo'}},
+    'install': {'scopes': ['user', 'machine'], 'default_scope': 'user', 'allow_custom_dir': True},
+    'options': [{'id': 'remember', 'type': 'bool', 'label': {'en': 'Remember', 'fr': 'Mémoriser'}, 'default': False}],
+    'signing': {'mode': 'github'}
+}
+man = work / 'cyinstaller.json'
+man.write_text(json.dumps(manifest), encoding='utf-8')
+dist = work / 'dist'
+dist.mkdir()
+shutil.copy2(a.sample_app, dist / ('RecoveryDemo' + suffix))
+changelog = work / 'CHANGELOG.md'
+changelog.write_text('## [1.0.0]\n\n- Setup recovery fixture.\n', encoding='utf-8')
+release = work / 'release'
+environment = dict(os.environ, CYI_SANDBOX=str(work / 'package-sandbox'), CYI_TEST_NO_ELEVATION='1')
+
+def run(program, *args, expected=0):
+    result = subprocess.run([str(program), *map(str, args)], env=environment, capture_output=True, timeout=180)
+    if expected is not None:
+        assert result.returncode == expected, (result.returncode, expected, result.stdout.decode(errors='replace')[-3000:], result.stderr.decode(errors='replace')[-3000:])
+    return result
+
+def engine(*args, expected=0):
+    return run(cli, '--json', '--non-interactive', *args, expected=expected)
+
+engine('release', '--manifest', man, '--app-dir', dist, '--changelog', changelog, '--version', '1.0.0',
+       '--platform', platform, '--out', release, '--no-websetup')
+setup = release / ('RecoveryDemo-1.0.0-' + platform + ('-setup.exe' if win else '-setup.run'))
+payload = release / ('RecoveryDemo-1.0.0-' + platform + '.zip')
+published_manifest = release / 'cyinstaller.json'
+
+def fresh(case, install_manifest=published_manifest):
+    global environment
+    folder = work / case
+    environment = dict(os.environ, CYI_SANDBOX=str(folder / 'sandbox'), CYI_TEST_NO_ELEVATION='1')
+    target = folder / 'Applications' / 'Recovery Demo-CyInstaller'  # reproduce an old incorrectly named package
+    installer = a.previous_cli.resolve() if a.previous_cli and case == 'healthy-repair' else cli
+    run(installer, '--json', '--non-interactive', 'install', '--manifest', install_manifest, '--payload', payload, '--version', '1.0.0', '--dir', target,
+        '--set', 'remember=true', '--defaults')
+    records = list((folder / 'sandbox').rglob('receipt.json'))
+    assert len(records) == 1, records
+    record = records[0]
+    receipt = json.loads(record.read_bytes())
+    for key in ['config', 'data']:
+        data = Path(receipt['paths'][key]); data.mkdir(parents=True, exist_ok=True)
+        (data / 'keep.txt').write_text('keep ' + key, encoding='utf-8')
+    (record.parent / 'settings.json').write_text('{"channel":"beta"}', encoding='utf-8')
+    return folder, target, record, receipt
+
+def preserved(record, old):
+    receipt = json.loads(record.read_bytes())
+    assert receipt['app_id'] == old['app_id'] and receipt['options']['remember'] is True
+    assert receipt['paths'] == old['paths'] and receipt['scope'] == old['scope']
+    assert receipt['signing'] == old['signing'] and receipt['source'] == old['source']
+    for key in ['config', 'data']:
+        assert (Path(old['paths'][key]) / 'keep.txt').read_text() == 'keep ' + key
+    return receipt
+
+def remove_owned(target):
+    assert target.resolve().is_relative_to(work) and not target.is_symlink()
+    shutil.rmtree(target)  # simulate an incomplete uninstall; never touch a real installation
+
+def uninstall(record, old):
+    engine('uninstall', '--app', app_id, '--yes')
+    assert not record.exists(), 'uninstall left an active installation receipt'
+    assert (record.parent / 'settings.json').is_file()
+    for key in ['config', 'data']:
+        assert (Path(old['paths'][key]) / 'keep.txt').read_text() == 'keep ' + key
+    if win:
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\CyInstaller-Sandbox\HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall' + chr(92) + app_id):
+                raise AssertionError('uninstall left its Windows registration')
+        except FileNotFoundError:
+            pass
+
+def missing_folder():
+    folder, target, record, old = fresh('missing-folder')
+    remove_owned(target)
+    run(setup, '--capture-dir', folder / 'shots', '--lang', 'fr')
+    receipt = preserved(record, old)
+    installed = target.parent / 'Recovery Demo'
+    assert Path(receipt['install_dir']) == installed
+    assert (installed / ('RecoveryDemo' + suffix)).is_file()
+    engine('verify', '--app', app_id)
+    uninstall(record, old)
+
+def custom_folder():
+    folder, target, record, old = fresh('custom-folder')
+    remove_owned(target)
+    chosen = folder / 'Another parent' / 'Recovery Demo'
+    chosen.mkdir(parents=True)
+    document = chosen / 'keep-document.txt'; document.write_text('not owned by the installer')
+    run(setup, '--silent', '--dir', chosen, expected=2)
+    assert json.loads(record.read_bytes()) == old and document.read_text() == 'not owned by the installer'
+    chosen = folder / 'Free parent' / 'Recovery Demo'
+    run(setup, '--silent', '--dir', chosen)
+    assert Path(preserved(record, old)['install_dir']) == chosen
+    uninstall(record, old)
+
+def missing_manifest(invalid=False):
+    folder, target, record, old = fresh('invalid-manifest' if invalid else 'missing-manifest')
+    local = target / '_cyinstall/cyinstaller.json'
+    if invalid: local.write_text('{damaged', encoding='utf-8')
+    else: local.unlink()
+    run(setup, '--capture-dir', folder / 'shots', '--choice', 'repair', '--lang', 'fr')
+    assert hashlib.sha256(local.read_bytes()).hexdigest() == old['manifest_sha256']
+    preserved(record, old)
+    engine('verify', '--app', app_id)
+    uninstall(record, old)
+
+def damaged_uninstall():
+    folder, target, record, old = fresh('damaged-uninstall')
+    (target / '_cyinstall/cyinstaller.json').unlink()
+    run(target / '_cyinstall' / ('cyinstall-ui' + suffix), 'uninstall', '--app', app_id, '--capture-dir', folder / 'shots', '--lang', 'fr')
+    # Windows hands over to a detached engine copy; wait for that real process's effects.
+    deadline = time.monotonic() + 120
+    while record.exists() and time.monotonic() < deadline: time.sleep(0.1)
+    assert not record.exists(), 'the graphical uninstaller left its receipt'
+    assert not (target / ('RecoveryDemo' + suffix)).exists()
+    for key in ['config', 'data']: assert (Path(old['paths'][key]) / 'keep.txt').is_file()
+    run(setup, '--silent', '--dir', folder / 'Reinstalled' / 'Recovery Demo')
+    engine('verify', '--app', app_id)
+    engine('uninstall', '--app', app_id, '--yes')
+    assert not record.exists()
+
+def trust():
+    folder, target, record, old = fresh('trust')
+    local = target / '_cyinstall/cyinstaller.json'; local.unlink()
+    changed = json.loads(published_manifest.read_bytes()); changed['source']['github'] = 'other/repository'
+    other = folder / 'other.json'; other.write_text(json.dumps(changed), encoding='utf-8')
+    engine('repair', '--app', app_id, '--manifest', other, '--payload', payload, expected=4)
+    assert not local.exists()
+    remove_owned(target)
+    engine('install', '--manifest', other, '--payload', payload, '--version', '1.0.0', '--defaults', expected=4)
+    assert json.loads(record.read_bytes()) == old
+    engine('install', '--manifest', published_manifest, '--payload', payload, '--version', '0.9.0', '--defaults', expected=2)
+    engine('install', '--manifest', published_manifest, '--payload', payload, '--version', '1.0.0', '--defaults')
+    preserved(record, old); uninstall(record, old)
+
+def locked_receipt():
+    if not win: return
+    from ctypes import wintypes
+    folder, target, record, old = fresh('locked-receipt')
+    api = ctypes.WinDLL('kernel32', use_last_error=True)
+    api.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    api.CreateFileW.restype = wintypes.HANDLE
+    api.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = api.CreateFileW(str(record), 0x80000000, 1, None, 3, 0x80, None)
+    assert handle != ctypes.c_void_p(-1).value
+    try:
+        result = engine('uninstall', '--app', app_id, '--yes', expected=None)
+        assert result.returncode != 0, 'uninstall falsely reported success while its receipt was locked'
+        assert record.exists()
+    finally:
+        api.CloseHandle(handle)
+    run(setup, '--silent', '--dir', folder / 'Recovered' / 'Recovery Demo')
+    preserved(record, old); uninstall(record, old)
+
+def failed_reinstall():
+    folder, target, record, old = fresh('failed-reinstall')
+    remove_owned(target)
+    changed = json.loads(published_manifest.read_bytes())
+    changed['hooks'] = {'post_install': {'run': '{install_dir}/missing-recovery-hook', 'on_failure': 'abort'}}
+    broken = folder / 'broken.json'; broken.write_text(json.dumps(changed), encoding='utf-8')
+    engine('install', '--manifest', broken, '--payload', payload, '--version', '1.0.0', '--defaults', expected=15)
+    assert json.loads(record.read_bytes()) == old, 'failed reinstall discarded the previous record'
+    assert not (target.parent / 'Recovery Demo').exists()
+    if win:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\CyInstaller-Sandbox\HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall' + chr(92) + app_id) as registry:
+            assert Path(winreg.QueryValueEx(registry, 'InstallLocation')[0]) == target
+    engine('install', '--manifest', published_manifest, '--payload', payload, '--version', '1.0.0', '--defaults')
+    preserved(record, old); uninstall(record, old)
+
+def healthy_repair():
+    folder, target, record, old = fresh('healthy-repair')
+    run(setup, '--capture-dir', folder / 'shots', '--choice', 'repair', '--lang', 'fr')
+    receipt = preserved(record, old)
+    bundled = target / '_cyinstall' / ('cyinstall' + suffix)
+    assert hashlib.sha256(bundled.read_bytes()).digest() == hashlib.sha256(cli.read_bytes()).digest()
+    if a.previous_cli:
+        assert receipt['engine']['version'] != old['engine']['version'], 'repair did not record the upgraded engine'
+    engine('verify', '--app', app_id); uninstall(record, old)
+
+def signed_trust():
+    private = work / 'private-fixture-key'
+    result = engine('keygen', '--out', private)
+    public = [json.loads(line) for line in result.stdout.decode().splitlines() if line.startswith('{')][-1]['public_key']
+    signed = json.loads(published_manifest.read_bytes())
+    signed['signing'] = {'mode': 'ed25519', 'publisher_key': public}
+    file = work / 'signed.json'; file.write_text(json.dumps(signed), encoding='utf-8')
+    folder, target, record, old = fresh('signed-trust', file)
+    remove_owned(target)
+    engine('install', '--manifest', published_manifest, '--payload', payload, '--version', '1.0.0', '--defaults', expected=4)
+    assert json.loads(record.read_bytes()) == old, 'reinstall weakened the signing authority'
+    uninstall(record, old)
+
+cases = {'missing-folder': missing_folder, 'custom-folder': custom_folder, 'missing-manifest': missing_manifest,
+         'invalid-manifest': lambda: missing_manifest(True), 'damaged-uninstall': damaged_uninstall,
+         'trust': trust, 'locked-receipt': locked_receipt, 'failed-reinstall': failed_reinstall,
+         'healthy-repair': healthy_repair, 'signed-trust': signed_trust}
+assert a.case == 'all' or a.case in cases
+xserver = None
+try:
+    if not win:
+        read_fd, write_fd = os.pipe()
+        xlog = (work / 'xvfb.log').open('wb')
+        xserver = subprocess.Popen(['Xvfb', '-displayfd', str(write_fd), '-screen', '0', '1280x1024x24', '-nolisten', 'tcp', '-ac'],
+                                   pass_fds=(write_fd,), stdout=xlog, stderr=xlog)
+        os.close(write_fd)
+        assert select.select([read_fd], [], [], 30)[0], 'private Xvfb display did not start'
+        number = os.read(read_fd, 128).decode().strip(); os.close(read_fd)
+        assert number.isdigit(), 'Xvfb failed to allocate a display'
+        runtime = work / 'runtime'; runtime.mkdir(mode=0o700)
+        os.environ.update(DISPLAY=':' + number, XDG_RUNTIME_DIR=str(runtime), SDL_VIDEODRIVER='x11')
+        os.environ.pop('XAUTHORITY', None); os.environ.pop('WAYLAND_DISPLAY', None)
+    for name, test in cases.items():
+        if a.case not in ['all', name]: continue
+        if name == 'locked-receipt' and not win:
+            print('Skipped locked-receipt: Windows sharing-lock behavior.', flush=True); continue
+        print('Testing', name, flush=True); test(); print('Passed', name, flush=True)
+    print('Setup recovery and uninstall checks passed.', flush=True)
+finally:
+    if xserver:
+        xserver.terminate()
+        try: xserver.wait(timeout=15)
+        except subprocess.TimeoutExpired: xserver.kill(); xserver.wait()
+        xlog.close()
